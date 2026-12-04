@@ -49,6 +49,36 @@ impl wprs_feeds::FeedContext for Ctx {
     fn is_admin(&self) -> bool {
         self.request_uri.starts_with(b"/wp-admin/")
     }
+    fn post_password_cookie_matches(&mut self, post_password: &[u8]) -> bool {
+        if post_password.is_empty() {
+            return true;
+        }
+        let siteurl = match wprs_options::get(self, "siteurl", None) {
+            Ok(wprs_php::Value::String(s)) => s,
+            _ => return false,
+        };
+        let cookie_name = format!(
+            "wp-postpass_{}",
+            wprs_auth::cookie::CookieNames::new(&siteurl).hash
+        );
+        let Some((_, cookie_val)) = self
+            .cookies
+            .iter()
+            .find(|(n, _)| *n == cookie_name.as_bytes())
+        else {
+            return false;
+        };
+        if wprs_auth::pluggable::check_password(post_password, cookie_val) {
+            return true;
+        }
+        if let Ok(hash_str) = std::str::from_utf8(cookie_val)
+            && (hash_str.starts_with("$P$") || hash_str.starts_with("$H$"))
+        {
+            return wprs_auth::class_phpass::PasswordHash::new(8, true)
+                .check_password(post_password, hash_str);
+        }
+        false
+    }
     fn kses_one_attr(
         &mut self,
         attr: &[u8],

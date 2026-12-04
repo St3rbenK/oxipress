@@ -151,6 +151,11 @@ pub trait FeedContext:
     fn is_admin(&self) -> bool {
         false
     }
+    /// Returns true when the current request's `wp-postpass_<COOKIEHASH>` cookie
+    /// unlocks `post_password`.
+    fn post_password_cookie_matches(&mut self, _post_password: &[u8]) -> bool {
+        false
+    }
     /// wp_kses_one_attr( $attr, $element ) for do_shortcodes_in_html_tags();
     /// None refuses.
     fn kses_one_attr(

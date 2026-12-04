@@ -75,10 +75,13 @@ pub fn get_permalink<C: FeedContext>(ctx: &mut C, post: &Row) -> Result<Vec<u8>,
     crate::permalinks::get_permalink(ctx, post)
 }
 
-/// post-template.php::post_password_required for a request without the
-/// wp-postpass cookie (password cookies are not ported).
+/// post-template.php::post_password_required, consulting the request's
+/// `wp-postpass_<COOKIEHASH>` cookie when present.
 pub fn post_password_required<C: FeedContext>(ctx: &mut C, post: &Row) -> bool {
-    let required = post_field(post, "post_password").is_some_and(|p| !p.is_empty());
+    let required = match post_field(post, "post_password") {
+        Some(pw) if !pw.is_empty() => !ctx.post_password_cookie_matches(pw),
+        _ => false,
+    };
     if !ctx.hooks().observes_filter("post_password_required") {
         ctx.hooks()
             .record_unobserved_filter("post_password_required");

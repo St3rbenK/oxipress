@@ -1772,15 +1772,6 @@ pub fn serve<C: RestContext + 'static>(
     if wprs_auth::capabilities::CapabilityContext::current_user_id(ctx) != 0 {
         return unsupported("a current user set before REST authentication");
     }
-    // Post-password and commenter cookies change some responses; their
-    // handling and application-password authentication are not ported.
-    if ctx
-        .cookie_names()
-        .iter()
-        .any(|name| name.starts_with(b"wp-postpass_") || name.starts_with(b"comment_author_"))
-    {
-        return unsupported("post-password and commenter cookies on REST requests");
-    }
     let jsonp_enabled = apply_filters(ctx, "rest_jsonp_enabled", Value::Bool(true), &[]).to_bool();
     // $_GET['_jsonp'] is a callback only when truthy.
     let jsonp_callback: Option<Value> = get
