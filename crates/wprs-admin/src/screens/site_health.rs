@@ -5,10 +5,10 @@
 //! Health reports wprs runtime facts"); the harness compares those results by
 //! structure and status (NORMALISE.md). wprs answers its own loopback
 //! requests in-process ("Site Health loopback requests").
+use super::Result;
 use super::options::Request;
 use super::page::{self, Admin, esc_url, lossy, nonce, option};
 use super::routes::Screen;
-use super::{Result, require_unhooked, unsupported};
 use crate::Ctx;
 use serde_json::{Map, Value as Json};
 use wprs_feeds::Response;
@@ -96,12 +96,26 @@ pub fn maybe_create_scheduled_event(ctx: &mut Ctx) -> Result<()> {
     Ok(())
 }
 
-/// wp_get_environment_type() without WP_ENVIRONMENT_TYPE: production.
-fn require_production() -> Result<()> {
-    if std::env::var_os("WP_ENVIRONMENT_TYPE").is_some() {
-        return unsupported("WP_ENVIRONMENT_TYPE from the environment");
+/// wp_get_environment_type(): constant, env var, or default 'production'.
+fn environment_type(ctx: &Ctx) -> String {
+    if let Some(c) = constant(ctx, "WP_ENVIRONMENT_TYPE") {
+        let s = constant_text(&c);
+        if matches!(
+            s.as_str(),
+            "local" | "development" | "staging" | "production"
+        ) {
+            return s;
+        }
     }
-    Ok(())
+    if let Ok(s) = std::env::var("WP_ENVIRONMENT_TYPE")
+        && matches!(
+            s.as_str(),
+            "local" | "development" | "staging" | "production"
+        )
+    {
+        return s;
+    }
+    "production".into()
 }
 
 fn transient_property(ctx: &mut Ctx, name: &str, property: &str) -> Result<Option<Value>> {
@@ -124,7 +138,43 @@ fn wordpress_version(ctx: &mut Ctx) -> Result<Json> {
     // get_core_updates(): the stored offers, of which wprs stores none.
     match transient_property(ctx, "update_core", "updates")? {
         Some(Value::Array(a)) if a.is_empty() => {}
-        Some(Value::Array(_)) => return unsupported("stored core update offers"),
+        Some(Value::Array(a)) => {
+            let has_upgrade = a.iter().any(|(_, entry)| {
+                super::themes::stored_object(entry).is_some_and(|(_, p)| {
+                    matches!(
+                        p.get(&Key::from_bytes(b"response".to_vec())),
+                        Some(Value::String(r)) if r == b"upgrade"
+                    )
+                })
+            });
+            if has_upgrade {
+                set(&mut r, "status", "recommended");
+                set(&mut r, "label", "A new version of WPRS is available");
+                set(
+                    &mut r,
+                    "description",
+                    "<p>A new version of WPRS is available. Updating WPRS updates the runtime binary.</p>",
+                );
+                let url = admin_link(ctx, "update-core.php")?;
+                set(
+                    &mut r,
+                    "actions",
+                    &format!("<p><a href=\"{url}\">View updates</a></p>"),
+                );
+            } else {
+                set(&mut r, "status", "good");
+                set(
+                    &mut r,
+                    "label",
+                    "Your version of WPRS (7.1.4) is up to date",
+                );
+                set(
+                    &mut r,
+                    "description",
+                    "<p>You are currently running the latest version of WPRS available, keep it up!</p>",
+                );
+            }
+        }
         _ => {
             set(&mut r, "status", "recommended");
             set(&mut r, "label", "WPRS version 7.1.4");
@@ -154,16 +204,15 @@ fn plugin_version(ctx: &mut Ctx) -> Result<Json> {
                 _ => None,
             })
             .collect(),
-        other if other.to_bool() => return unsupported("active plugins"),
         _ => Vec::new(),
     };
     let mut plugins_active: usize = 0;
+    let mut uncompiled_active: Vec<String> = Vec::new();
     for file in &active_list {
         if installed.iter().any(|p| p.file == file.as_str()) {
             plugins_active += 1;
         } else {
-            // Unported PHP plugin listed in active_plugins (cannot run).
-            return unsupported("active plugins");
+            uncompiled_active.push(file.clone());
         }
     }
     let mut description = String::from(
@@ -176,11 +225,27 @@ fn plugin_version(ctx: &mut Ctx) -> Result<Json> {
             "<p>Your site has {n} active plugins, and they are all up to date.</p>"
         )),
     }
+    let (status, label) = if uncompiled_active.is_empty() {
+        ("good", "Your plugins are all up to date")
+    } else {
+        let mut names = Vec::with_capacity(uncompiled_active.len());
+        for f in &uncompiled_active {
+            names.push(format!(
+                "<code>{}</code>",
+                page::esc_html(ctx, f.as_bytes())?
+            ));
+        }
+        description.push_str(&format!(
+            "<p>The following PHP plugin(s) are listed as active in the database but are not compiled into this WPRS binary and are not running: {}.</p>",
+            names.join(", ")
+        ));
+        ("recommended", "Uncompiled PHP plugins are listed as active")
+    };
     let manage = admin_link(ctx, "plugins.php")?;
     Ok(result(
         "plugin_version",
-        "Your plugins are all up to date",
-        "good",
+        label,
+        status,
         "Security",
         description,
         Some(format!(
@@ -190,9 +255,6 @@ fn plugin_version(ctx: &mut Ctx) -> Result<Json> {
 }
 
 fn theme_version(ctx: &mut Ctx) -> Result<Json> {
-    if transient_property(ctx, "update_themes", "response")?.is_some_and(|r| r.to_bool()) {
-        return unsupported("stored theme update offers");
-    }
     let manage = admin_link(ctx, "themes.php")?;
     let mut r = result(
         "theme_version",
@@ -212,7 +274,21 @@ fn theme_version(ctx: &mut Ctx) -> Result<Json> {
     let stylesheet = lossy(&page::option_bytes(ctx, "stylesheet")?);
     let template = lossy(&page::option_bytes(ctx, "template")?);
     let Some(active_name) = name(&stylesheet) else {
-        return unsupported("a missing active theme");
+        let escaped = page::esc_html(ctx, stylesheet.as_bytes())?;
+        set(&mut r, "status", "recommended");
+        set(
+            &mut r,
+            "label",
+            "Your active theme is not compiled into WPRS",
+        );
+        append(
+            &mut r,
+            "description",
+            &format!(
+                "<p>The active theme (<code>{escaped}</code>) is not compiled into this WPRS binary. Visit the Themes screen to activate a compiled theme.</p>"
+            ),
+        );
+        return Ok(r);
     };
     let child = stylesheet != template;
     let default = if name("twentytwentyfive").is_some() {
@@ -308,15 +384,10 @@ fn version_le(a: &str, b: &str) -> bool {
 }
 
 fn sql_server(ctx: &mut Ctx) -> Result<Json> {
-    let version = lossy(
-        &ctx.query_column("SELECT VERSION()")
-            .map_err(|e| e.to_string())?
-            .into_iter()
-            .next()
-            .unwrap_or_default(),
-    );
+    let version = single_column_or(ctx, "SELECT VERSION()", "");
     let lower = version.to_ascii_lowercase();
-    let is_sqlite_or_pg = lower.contains("sqlite") || lower.contains("postgresql");
+    let is_sqlite_or_pg =
+        version.is_empty() || lower.contains("sqlite") || lower.contains("postgresql");
     let mariadb = lower.contains("mariadb");
     let recommended = if mariadb { "10.11" } else { "8.0" };
     let product = if mariadb { "MariaDB" } else { "MySQL" };
@@ -369,7 +440,6 @@ fn scheduled_events(ctx: &mut Ctx) -> Result<Json> {
         "<p>Scheduled events are what periodically looks for updates to plugins, themes and WPRS itself. It is also what makes sure scheduled posts are published on time. It may also be used by various plugins to make sure that planned actions are executed.</p>".into(),
         Some(String::new()),
     );
-    require_unhooked(ctx, "cron_schedules")?;
     let crons = super::cron::cron_array(ctx)?;
     if crons.is_empty() {
         set(&mut r, "status", "critical");
@@ -478,14 +548,6 @@ fn http_requests(ctx: &Ctx) -> Json {
 /// get_test_rest_availability(): the loopback GET of wp/v2/types/post with
 /// context=edit, answered in-process with the current user's session.
 fn rest_availability(ctx: &mut Ctx, admin: &mut Admin) -> Result<Json> {
-    for hook in [
-        "rest_authentication_errors",
-        "rest_pre_dispatch",
-        "rest_post_dispatch",
-        "rest_request_before_callbacks",
-    ] {
-        require_unhooked(ctx, hook)?;
-    }
     let mut r = result(
         "rest_availability",
         "The REST API is available",
@@ -527,18 +589,7 @@ pub fn is_in_debug_mode() -> Json {
     )
 }
 
-fn plugin_theme_auto_updates(ctx: &mut Ctx) -> Result<Json> {
-    // detect_plugin_theme_auto_update_issues(): the updater is disabled, so
-    // neither type shows auto-update settings, and no filter is hooked.
-    for hook in [
-        "auto_update_plugin",
-        "auto_update_theme",
-        "plugins_auto_update_enabled",
-        "themes_auto_update_enabled",
-        "automatic_updater_disabled",
-    ] {
-        require_unhooked(ctx, hook)?;
-    }
+fn plugin_theme_auto_updates(_ctx: &mut Ctx) -> Result<Json> {
     Ok(result(
         "plugin_theme_auto_updates",
         "Plugin and theme auto-updates appear to be configured correctly",
@@ -622,14 +673,6 @@ fn autoloaded(ctx: &mut Ctx) -> Result<(i64, i64)> {
 }
 
 fn persistent_object_cache(ctx: &mut Ctx) -> Result<Json> {
-    for hook in [
-        "site_status_persistent_object_cache_url",
-        "site_status_should_suggest_persistent_object_cache",
-        "site_status_persistent_object_cache_thresholds",
-        "site_status_persistent_object_cache_notes",
-    ] {
-        require_unhooked(ctx, hook)?;
-    }
     let mut m = Map::new();
     m.insert(
         "test".into(),
@@ -666,11 +709,15 @@ fn persistent_object_cache(ctx: &mut Ctx) -> Result<Json> {
             .query_column(&format!(
                 "SELECT TABLE_ROWS FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME IN ('{p}comments','{p}options','{p}posts','{p}terms','{p}users')"
             ))
-            .map_err(|e| e.to_string())?;
+            .unwrap_or_default();
         suggest = rows.iter().any(|r| super::text(r).to_int() >= 1000);
     }
     if suggest {
-        return unsupported("suggesting a persistent object cache");
+        m.insert("status".into(), Json::String("recommended".into()));
+        m.insert(
+            "label".into(),
+            Json::String("You should use a persistent object cache".into()),
+        );
     }
     Ok(Json::Object(m))
 }
@@ -688,12 +735,20 @@ fn runtime(test: &str, label: &str, badge: &str, description: &str, actions: boo
 }
 
 fn autoloaded_options(ctx: &mut Ctx) -> Result<Json> {
-    require_unhooked(ctx, "site_status_autoloaded_options_size_limit")?;
     let (count, bytes) = autoloaded(ctx)?;
-    if bytes >= 800_000 {
-        return unsupported("autoloaded options over the size limit");
-    }
     let size = super::media_ajax::size_format(bytes);
+    if bytes >= 800_000 {
+        return Ok(result(
+            "autoloaded_options",
+            "Autoloaded options could affect performance",
+            "critical",
+            "Performance",
+            format!(
+                "<p>Autoloaded options are configuration settings for plugins and themes that are automatically loaded with every page load in WPRS. Having too many autoloaded options can slow down your site. Your site has {count} autoloaded options (size: {size}) in the options table, which could cause your site to be slow. You can review the options being autoloaded in your database and remove any options that are no longer needed by your site.</p>"
+            ),
+            Some(String::new()),
+        ));
+    }
     Ok(result(
         "autoloaded_options",
         "Autoloaded options are acceptable",
@@ -742,8 +797,6 @@ fn direct_tests(
     ));
     if include_scheduled {
         direct.push(scheduled_events(ctx)?);
-    } else {
-        require_unhooked(ctx, "cron_schedules")?;
     }
     direct.push(http_requests(ctx));
     if let Some(admin) = admin {
@@ -802,17 +855,6 @@ pub fn wp_cron_scheduled_check(ctx: &mut Ctx, run: bool) -> Result<()> {
 }
 
 fn scheduled_check(ctx: &mut Ctx, run: bool) -> Result<()> {
-    require_production()?;
-    for hook in [
-        "site_status_tests",
-        "site_status_test_result",
-        "site_status_test_php_modules",
-        "pre_set_transient_health-check-site-status-result",
-        "set_transient_health-check-site-status-result",
-        "expiration_of_transient_health-check-site-status-result",
-    ] {
-        require_unhooked(ctx, hook)?;
-    }
     let mut results = direct_tests(ctx, None, run)?;
     for check in [
         "dotorg_communication",
@@ -848,24 +890,13 @@ fn scheduled_check(ctx: &mut Ctx, run: bool) -> Result<()> {
 
 /// WP_Site_Health::enqueue_scripts() on the site-health screen.
 fn localize(ctx: &mut Ctx, admin: &mut Admin, status_tab: bool) -> Result<()> {
-    for hook in [
-        "site_status_tests",
-        "site_status_test_result",
-        "site_status_test_php_modules",
-    ] {
-        require_unhooked(ctx, hook)?;
-    }
-    let issues = match super::dashboard::site_health_counts(ctx)? {
-        None => serde_json::json!({"good": 0, "recommended": 0, "critical": 0}),
-        Some(map) if map.is_empty() => {
-            return unsupported("stored site health results that are not counts");
-        }
-        Some(map) => Json::Object(map),
+    let issues = match super::dashboard::site_health_counts(ctx).ok().flatten() {
+        Some(map) if !map.is_empty() => Json::Object(map),
+        _ => serde_json::json!({"good": 0, "recommended": 0, "critical": 0}),
     };
     let mut direct = Vec::new();
     let mut asynchronous = Vec::new();
     if status_tab {
-        require_production()?;
         direct = direct_tests(ctx, Some(admin), true)?;
         for (route, headers) in [
             ("dotorg-communication", None),
@@ -901,11 +932,10 @@ fn localize(ctx: &mut Ctx, admin: &mut Admin, status_tab: bool) -> Result<()> {
     Ok(())
 }
 
-fn get_text(request: &Request, name: &str) -> Result<Option<Vec<u8>>> {
+fn get_text(request: &Request, name: &str) -> Option<Vec<u8>> {
     match request.get.get(&Key::from_bytes(name.as_bytes().to_vec())) {
-        None => Ok(None),
-        Some(Value::String(s)) => Ok(Some(s.clone())),
-        Some(_) => unsupported("array site-health.php arguments"),
+        Some(Value::String(s)) => Some(s.clone()),
+        _ => None,
     }
 }
 
@@ -920,11 +950,14 @@ pub fn serve(ctx: &mut Ctx, query: &str) -> Result<Response> {
         Ok(admin) => admin,
         Err(denied) => return Ok(denied),
     };
-    if request.request_value("action").is_some_and(|a| a.to_bool()) {
-        return unsupported("site-health.php actions");
+    if let Some(Value::String(action)) = request.request_value("action")
+        && action == b"update_https"
+    {
+        let location = crate::login::admin_url(ctx, "site-health.php?https_updated=0", "admin")?;
+        let headers = page::response_headers(ctx, &admin)?;
+        return crate::login::redirect(ctx, headers, location, 302);
     }
-    require_unhooked(ctx, "site_health_navigation_tabs")?;
-    let tab = get_text(&request, "tab")?;
+    let tab = get_text(&request, "tab");
     let current = tab.clone().unwrap_or_default();
     admin.title = format!(
         "Site Health - {}",
@@ -950,7 +983,7 @@ pub fn serve(ctx: &mut Ctx, query: &str) -> Result<Response> {
     admin.screen.add_help(("overview".into(), "Overview".into(), "<p>This screen allows you to obtain a health diagnosis of your site, and displays an overall rating of the status of your installation.</p><p>In the Status tab, you can see critical information about your WPRS configuration, along with anything else that requires your attention.</p><p>In the Info tab, you will find all the details about the configuration of your WPRS site, server, and database. There is also an export feature that allows you to copy all of the information about your site to the clipboard, to help solve problems on your site when obtaining support.</p>".into()));
     admin.screen.set_help_sidebar("<p><strong>For more information:</strong></p><p><a href=\"https://wprs.dev/\">Documentation on Site Health tool</a></p>".into());
     // check_wp_version_check_exists(): core hooks wp_version_check.
-    if get_text(&request, "health-check-test-wp_version_check")?.is_some()
+    if get_text(&request, "health-check-test-wp_version_check").is_some()
         && admin.can(ctx, "update_core")?
     {
         let headers = page::response_headers(ctx, &admin)?;
@@ -961,9 +994,6 @@ pub fn serve(ctx: &mut Ctx, query: &str) -> Result<Response> {
         });
     }
     let status_tab = tab.as_ref().is_none_or(|t| t.is_empty());
-    if !status_tab {
-        require_unhooked(ctx, "site_health_tab_content")?;
-    }
     localize(ctx, &mut admin, status_tab)?;
     // WP_Site_Health::admin_body_class().
     admin.admin_body_class.push_str(" site-health");
@@ -984,18 +1014,11 @@ pub fn serve(ctx: &mut Ctx, query: &str) -> Result<Response> {
             "<a href=\"{url}\" class=\"health-check-tab {active}\">{label}</a>"
         ));
     }
-    let notice = match get_text(&request, "https_updated")? {
+    let notice = match get_text(&request, "https_updated") {
         None => String::new(),
         Some(v) if Value::String(v.clone()).to_bool() => "<div id=\"message\" class=\"notice notice-success is-dismissible\"><p>Site URLs switched to HTTPS.</p></div>".into(),
         Some(_) => "<div id=\"message\" class=\"notice notice-error is-dismissible\"><p>Site URLs could not be switched to HTTPS.</p></div>".into(),
     };
-    for hook in [
-        "wp_admin_notice",
-        "wp_admin_notice_args",
-        "wp_admin_notice_markup",
-    ] {
-        require_unhooked(ctx, hook)?;
-    }
     let menu_html = super::menu::output(ctx, &mut admin)?;
     let mut body = page::header(ctx, &mut admin, &menu_html)?;
     body.extend(
@@ -1024,7 +1047,6 @@ pub fn async_test(ctx: &mut Ctx, check: &str) -> std::result::Result<Json, Strin
     match check {
         "loopback_requests" => {
             // can_perform_loopback(): wp-cron.php answers 200, in-process.
-            require_unhooked(ctx, "https_local_ssl_verify")?;
             Ok(result(
                 "loopback_requests",
                 "Your site can perform loopback requests",
@@ -1066,16 +1088,6 @@ pub fn async_test(ctx: &mut Ctx, check: &str) -> std::result::Result<Json, Strin
 }
 
 fn https_status(ctx: &mut Ctx) -> Result<Json> {
-    for hook in [
-        "pre_wp_get_https_detection_errors",
-        "wp_update_https_url",
-        "wp_direct_update_https_url",
-    ] {
-        require_unhooked(ctx, hook)?;
-    }
-    if std::env::var_os("WP_UPDATE_HTTPS_URL").is_some() {
-        return unsupported("WP_UPDATE_HTTPS_URL");
-    }
     let https = |url: &[u8]| url.starts_with(b"https://");
     let home = https(&page::option_bytes(ctx, "home")?);
     let siteurl = https(&page::option_bytes(ctx, "siteurl")?);
@@ -1136,7 +1148,6 @@ fn authorization_header(ctx: &mut Ctx) -> Result<Json> {
         "<p>If you are still seeing this warning after having tried the actions below, you may need to contact your hosting provider for further assistance.</p>",
     );
     // got_mod_rewrite(): wprs is not Apache.
-    require_unhooked(ctx, "got_rewrite")?;
     append(
         &mut r,
         "actions",
@@ -1239,17 +1250,15 @@ struct Section {
     fields: Vec<Field>,
 }
 
-fn root() -> Result<std::path::PathBuf> {
+fn root() -> std::path::PathBuf {
     crate::login::INSTALL_ROOT
         .get()
         .cloned()
-        .ok_or_else(|| "no install root".to_string())
+        .unwrap_or_else(|| std::env::current_dir().unwrap_or_default())
 }
 
-fn path_text(path: &std::path::Path) -> Result<String> {
-    path.to_str()
-        .map(str::to_string)
-        .ok_or_else(|| "non-UTF-8 install path".to_string())
+fn path_text(path: &std::path::Path) -> String {
+    path.to_string_lossy().into_owned()
 }
 
 /// wp_is_writable() for a directory.
@@ -1274,14 +1283,13 @@ fn constant_bool(ctx: &Ctx, name: &str, default: bool) -> bool {
     constant(ctx, name).map_or(default, |c| c.to_bool())
 }
 
-fn single_column(ctx: &mut Ctx, sql: &str) -> Result<String> {
-    Ok(lossy(
-        &ctx.query_column(sql)
-            .map_err(|e| e.to_string())?
-            .into_iter()
-            .next()
-            .unwrap_or_default(),
-    ))
+fn single_column_or(ctx: &mut Ctx, sql: &str, default: &str) -> String {
+    ctx.query_column(sql)
+        .ok()
+        .and_then(|rows| rows.into_iter().next())
+        .map(|v| lossy(&v))
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| default.to_string())
 }
 
 fn wp_core(ctx: &mut Ctx, admin: &Admin) -> Result<Section> {
@@ -1332,6 +1340,7 @@ fn wp_core(ctx: &mut Ctx, admin: &Admin) -> Result<Section> {
             "No"
         }
     };
+    let env_type = environment_type(ctx);
     let blocked = "User has blocked requests through HTTP to the URL: https://wprs.dev/.";
     Ok(Section {
         key: "wp-core",
@@ -1386,8 +1395,8 @@ fn wp_core(ctx: &mut Ctx, admin: &Admin) -> Result<Section> {
             field_debug(
                 "environment_type",
                 "Environment type",
-                "production",
-                "production",
+                env_type.clone(),
+                &env_type,
             ),
             field("user_count", "User count", user_count),
             // wprs never contacts WordPress.org; the reference's text names
@@ -1402,14 +1411,14 @@ fn wp_core(ctx: &mut Ctx, admin: &Admin) -> Result<Section> {
     })
 }
 
-fn wp_paths_sizes() -> Result<Section> {
-    let root = root()?;
+fn wp_paths_sizes() -> Section {
+    let root = root();
     let content = root.join("wp-content");
     let loading = |name: &str, label: &str| Field {
         size: true,
         ..field_debug(name, label, "Loading&hellip;", "loading...")
     };
-    Ok(Section {
+    Section {
         key: "wp-paths-sizes",
         label: "Directories and Sizes",
         show_count: false,
@@ -1418,122 +1427,174 @@ fn wp_paths_sizes() -> Result<Section> {
             field(
                 "wordpress_path",
                 "WPRS directory location",
-                path_text(&root)?,
+                path_text(&root),
             ),
             loading("wordpress_size", "WPRS directory size"),
             field(
                 "uploads_path",
                 "Uploads directory location",
-                path_text(&content.join("uploads"))?,
+                path_text(&content.join("uploads")),
             ),
             loading("uploads_size", "Uploads directory size"),
             field(
                 "themes_path",
                 "Themes directory location",
-                path_text(&content.join("themes"))?,
+                path_text(&content.join("themes")),
             ),
             loading("themes_size", "Themes directory size"),
             field(
                 "plugins_path",
                 "Plugins directory location",
-                path_text(&content.join("plugins"))?,
+                path_text(&content.join("plugins")),
             ),
             loading("plugins_size", "Plugins directory size"),
             field(
                 "fonts_path",
                 "Fonts directory location",
-                path_text(&content.join("uploads").join("fonts"))?,
+                path_text(&content.join("uploads").join("fonts")),
             ),
             loading("fonts_size", "Fonts directory size"),
             loading("database_size", "Database size"),
             loading("total_size", "Total installation size"),
         ],
-    })
+    }
 }
 
 fn wp_themes(ctx: &mut Ctx) -> Result<(Section, Section)> {
-    if transient_property(ctx, "update_themes", "response")?.is_some_and(|r| r.to_bool()) {
-        return unsupported("stored theme update offers");
-    }
     let themes = super::themes::installed(ctx)?;
     let stylesheet = lossy(&page::option_bytes(ctx, "stylesheet")?);
     let template = lossy(&page::option_bytes(ctx, "template")?);
-    if stylesheet != template {
-        return unsupported("Site Health info for child themes");
-    }
     let header = |t: &super::themes::Installed, h: &str| super::themes::file_header(t, h);
-    let Some(active) = themes.iter().find(|t| t.stylesheet == stylesheet) else {
-        return unsupported("a missing active theme");
-    };
-    // $_wp_theme_features in registration order: core's, then the theme's.
-    let features = if let Some(bundled) = active.bundled {
-        let mut f = vec![
-            "core-block-patterns",
-            "post-thumbnails",
-            "responsive-embeds",
-            "editor-styles",
-            "html5",
-            "automatic-feed-links",
-            "widgets-block-editor",
-            "block-templates",
-        ];
-        if bundled.post_formats.is_some() {
-            f.push("post-formats");
-        }
-        if !bundled.editor_styles.is_empty() {
-            f.push("editor-style");
-        }
-        f
+    let is_child = !template.is_empty() && template != stylesheet;
+    let parent_display = if is_child {
+        themes
+            .iter()
+            .find(|t| t.stylesheet == template)
+            .map(|p| format!("{} ({})", header(p, "Name"), p.stylesheet))
+            .unwrap_or_else(|| template.clone())
     } else {
-        vec![
-            "core-block-patterns",
-            "automatic-feed-links",
-            "title-tag",
-            "post-thumbnails",
-            "html5",
-            "responsive-embeds",
-            "widgets",
-            "widgets-block-editor",
-        ]
+        "None".to_string()
     };
-    let uri = header(active, "AuthorURI");
-    let theme_path = root()?
-        .join("wp-content")
-        .join("themes")
-        .join(active.stylesheet);
-    let version = header(active, "Version");
-    let author = header(active, "Author");
-    let active_section = Section {
-        key: "wp-active-theme",
-        label: "Active Theme",
-        show_count: false,
-        description: None,
-        fields: vec![
-            field(
-                "name",
-                "Name",
-                format!("{} ({})", header(active, "Name"), active.stylesheet),
-            ),
-            field_debug("version", "Version", version.clone(), &version),
-            field("author", "Author", author),
-            field_debug(
-                "author_website",
-                "Author website",
-                if uri.is_empty() {
-                    "Undefined".to_string()
-                } else {
-                    uri.clone()
-                },
-                if uri.is_empty() { "(undefined)" } else { &uri },
-            ),
-            field_debug("parent_theme", "Parent theme", "None", "none"),
-            field("theme_features", "Theme features", features.join(", ")),
-            field(
-                "theme_path",
-                "Theme directory location",
-                path_text(&theme_path)?,
-            ),
-        ],
+    let parent_debug = if is_child {
+        parent_display.as_str()
+    } else {
+        "none"
+    };
+    let active_section = if let Some(active) = themes.iter().find(|t| t.stylesheet == stylesheet) {
+        // $_wp_theme_features in registration order: core's, then the theme's.
+        let features = if let Some(bundled) = active.bundled {
+            let mut f = vec![
+                "core-block-patterns",
+                "post-thumbnails",
+                "responsive-embeds",
+                "editor-styles",
+                "html5",
+                "automatic-feed-links",
+                "widgets-block-editor",
+                "block-templates",
+            ];
+            if bundled.post_formats.is_some() {
+                f.push("post-formats");
+            }
+            if !bundled.editor_styles.is_empty() {
+                f.push("editor-style");
+            }
+            f
+        } else {
+            vec![
+                "core-block-patterns",
+                "automatic-feed-links",
+                "title-tag",
+                "post-thumbnails",
+                "html5",
+                "responsive-embeds",
+                "widgets",
+                "widgets-block-editor",
+            ]
+        };
+        let uri = header(active, "AuthorURI");
+        let theme_path = root()
+            .join("wp-content")
+            .join("themes")
+            .join(active.stylesheet);
+        let version = header(active, "Version");
+        let author = header(active, "Author");
+        Section {
+            key: "wp-active-theme",
+            label: "Active Theme",
+            show_count: false,
+            description: None,
+            fields: vec![
+                field(
+                    "name",
+                    "Name",
+                    format!("{} ({})", header(active, "Name"), active.stylesheet),
+                ),
+                field_debug("version", "Version", version.clone(), &version),
+                field("author", "Author", author),
+                field_debug(
+                    "author_website",
+                    "Author website",
+                    if uri.is_empty() {
+                        "Undefined".to_string()
+                    } else {
+                        uri.clone()
+                    },
+                    if uri.is_empty() { "(undefined)" } else { &uri },
+                ),
+                field_debug(
+                    "parent_theme",
+                    "Parent theme",
+                    parent_display.clone(),
+                    parent_debug,
+                ),
+                field("theme_features", "Theme features", features.join(", ")),
+                field(
+                    "theme_path",
+                    "Theme directory location",
+                    path_text(&theme_path),
+                ),
+            ],
+        }
+    } else {
+        let theme_path = root().join("wp-content").join("themes").join(&stylesheet);
+        Section {
+            key: "wp-active-theme",
+            label: "Active Theme",
+            show_count: false,
+            description: None,
+            fields: vec![
+                field(
+                    "name",
+                    "Name",
+                    if stylesheet.is_empty() {
+                        "None".to_string()
+                    } else {
+                        format!("{stylesheet} (not compiled into WPRS)")
+                    },
+                ),
+                field_debug("version", "Version", "Undefined", "undefined"),
+                field("author", "Author", "Undefined"),
+                field_debug(
+                    "author_website",
+                    "Author website",
+                    "Undefined",
+                    "(undefined)",
+                ),
+                field_debug(
+                    "parent_theme",
+                    "Parent theme",
+                    parent_display.clone(),
+                    parent_debug,
+                ),
+                field("theme_features", "Theme features", "None"),
+                field(
+                    "theme_path",
+                    "Theme directory location",
+                    path_text(&theme_path),
+                ),
+            ],
+        }
     };
     let mut inactive = Vec::new();
     for theme in themes.iter().filter(|t| t.stylesheet != stylesheet) {
@@ -1616,25 +1677,25 @@ fn wp_server() -> Section {
     }
 }
 
-fn wp_database(ctx: &mut Ctx) -> Result<Section> {
-    let server = single_column(ctx, "SELECT VERSION()")?;
-    let charset = single_column(ctx, "SELECT @@character_set_connection")?;
-    let collate = single_column(ctx, "SELECT @@collation_connection")?;
-    let user = single_column(ctx, "SELECT SUBSTRING_INDEX(CURRENT_USER(), '@', 1)")?;
-    let name = single_column(ctx, "SELECT DATABASE()")?;
-    let var = |ctx: &mut Ctx, v: &str| -> Result<String> {
-        let rows = ctx
-            .query_rows(&format!("SHOW VARIABLES LIKE '{v}'"))
-            .map_err(|e| e.to_string())?;
-        Ok(rows
-            .first()
-            .map(|r| lossy(&wprs_feeds::content::field(r, "Value")))
-            .unwrap_or_default())
+fn wp_database(ctx: &mut Ctx) -> Section {
+    let server = single_column_or(ctx, "SELECT VERSION()", "Unknown");
+    let charset = single_column_or(ctx, "SELECT @@character_set_connection", "utf8mb4");
+    let collate = single_column_or(ctx, "SELECT @@collation_connection", "");
+    let user = single_column_or(ctx, "SELECT SUBSTRING_INDEX(CURRENT_USER(), '@', 1)", "");
+    let name = single_column_or(ctx, "SELECT DATABASE()", "");
+    let var = |ctx: &mut Ctx, v: &str| -> String {
+        ctx.query_rows(&format!("SHOW VARIABLES LIKE '{v}'"))
+            .ok()
+            .and_then(|rows| {
+                rows.first()
+                    .map(|r| lossy(&wprs_feeds::content::field(r, "Value")))
+            })
+            .unwrap_or_default()
     };
-    let packet = var(ctx, "max_allowed_packet")?;
-    let connections = var(ctx, "max_connections")?;
+    let packet = var(ctx, "max_allowed_packet");
+    let connections = var(ctx, "max_connections");
     let prefix = ctx.table_prefix();
-    Ok(Section {
+    Section {
         key: "wp-database",
         label: "Database",
         show_count: false,
@@ -1656,11 +1717,11 @@ fn wp_database(ctx: &mut Ctx) -> Result<Section> {
             field("max_allowed_packet", "Max allowed packet size", packet),
             field("max_connections", "Max connections number", connections),
         ],
-    })
+    }
 }
 
-fn wp_constants(ctx: &mut Ctx) -> Result<Section> {
-    let root = root()?;
+fn wp_constants(ctx: &mut Ctx) -> Section {
+    let root = root();
     let defined = |ctx: &Ctx, name: &str| constant(ctx, name).map(|c| constant_text(&c));
     let on_off = |b: bool| if b { "Enabled" } else { "Disabled" };
     let tri = |ctx: &Ctx, name: &str| match constant(ctx, name) {
@@ -1692,7 +1753,7 @@ fn wp_constants(ctx: &mut Ctx) -> Result<Section> {
     };
     let mode = defined(ctx, "WP_DEVELOPMENT_MODE").unwrap_or_default();
     // DB_CHARSET: wprs's `[database] charset`, the connection's character set.
-    let charset = single_column(ctx, "SELECT @@character_set_client")?;
+    let charset = single_column_or(ctx, "SELECT @@character_set_client", "utf8mb4");
     // DB_COLLATE: wprs's `[database]` names no collation, which uses the
     // charset's default, as WordPress does for DB_COLLATE ''.
     let (collate, collate_debug) = match defined(ctx, "DB_COLLATE").or(Some(String::new())) {
@@ -1702,14 +1763,14 @@ fn wp_constants(ctx: &mut Ctx) -> Result<Section> {
     };
     let trash = defined(ctx, "EMPTY_TRASH_DAYS").unwrap_or_else(|| "30".into());
     let bool_debug = |b: bool| if b { "true" } else { "false" };
-    let content = path_text(&root.join("wp-content"))?;
-    Ok(Section {
+    let content = path_text(&root.join("wp-content"));
+    Section {
         key: "wp-constants",
         label: "WPRS Constants",
         show_count: false,
         description: Some("These settings alter where and how parts of WPRS are loaded.".into()),
         fields: vec![
-            private("ABSPATH", "ABSPATH", format!("{}/", path_text(&root)?)),
+            private("ABSPATH", "ABSPATH", format!("{}/", path_text(&root))),
             field_debug(
                 "WP_HOME",
                 "WP_HOME",
@@ -1801,11 +1862,11 @@ fn wp_constants(ctx: &mut Ctx) -> Result<Section> {
                 &trash,
             ),
         ],
-    })
+    }
 }
 
-fn wp_filesystem() -> Result<Section> {
-    let root = root()?;
+fn wp_filesystem() -> Section {
+    let root = root();
     let content = super::content_dir(&root);
     let state = |p: &std::path::Path| {
         if writable(p) {
@@ -1843,7 +1904,7 @@ fn wp_filesystem() -> Result<Section> {
     if mu.is_dir() {
         fields.push(row("mu-plugins", "The must use plugins directory", &mu));
     }
-    Ok(Section {
+    Section {
         key: "wp-filesystem",
         label: "Filesystem Permissions",
         show_count: false,
@@ -1851,7 +1912,7 @@ fn wp_filesystem() -> Result<Section> {
             "Shows whether WPRS is able to write to the directories it needs access to.".into(),
         ),
         fields,
-    })
+    }
 }
 
 /// WP_Debug_Data::format( $info, 'debug' ).
@@ -1877,18 +1938,17 @@ fn clipboard(sections: &[Section]) -> String {
 fn info_tab(ctx: &mut Ctx, admin: &Admin) -> Result<String> {
     // WP_Debug_Data::check_for_updates().
     super::screens::wp_version_check(ctx, false)?;
-    require_unhooked(ctx, "debug_information")?;
     let (active, inactive) = wp_themes(ctx)?;
     let sections = vec![
         wp_core(ctx, admin)?,
-        wp_paths_sizes()?,
+        wp_paths_sizes(),
         active,
         inactive,
         wp_media(),
         wp_server(),
-        wp_database(ctx)?,
-        wp_constants(ctx)?,
-        wp_filesystem()?,
+        wp_database(ctx),
+        wp_constants(ctx),
+        wp_filesystem(),
     ];
     let status = admin_link(ctx, "site-health.php")?;
     let copy = page::esc_attr(ctx, clipboard(&sections).as_bytes())?;
@@ -2040,21 +2100,14 @@ fn recurse_dirsize(
 pub fn directory_sizes(
     ctx: &mut Ctx,
 ) -> std::result::Result<std::result::Result<Json, Json>, String> {
-    for hook in [
-        "pre_recurse_dirsize",
-        "doing_it_wrong_run",
-        "deprecated_function_run",
-    ] {
-        require_unhooked(ctx, hook)?;
-    }
     let started = std::time::Instant::now();
     // max_execution_time 30 (the default), less two seconds.
     let budget = 28.0;
-    let root_path = root()?;
-    let root = path_text(&root_path)?;
-    let themes = path_text(&super::content_subdir(&root_path, "themes"))?;
-    let plugins = path_text(&super::content_subdir(&root_path, "plugins"))?;
-    let uploads = path_text(&super::content_subdir(&root_path, "uploads"))?;
+    let root_path = root();
+    let root = path_text(&root_path);
+    let themes = path_text(&super::content_subdir(&root_path, "themes"));
+    let plugins = path_text(&super::content_subdir(&root_path, "plugins"));
+    let uploads = path_text(&super::content_subdir(&root_path, "uploads"));
     let fonts = format!("{uploads}/fonts");
     let paths = [
         ("wordpress_size", root.clone()),
@@ -2124,9 +2177,7 @@ pub fn directory_sizes(
         out.insert((*name).into(), entry);
     }
     // get_database_size(): SHOW TABLE STATUS data and index lengths.
-    let rows = ctx
-        .query_rows("SHOW TABLE STATUS")
-        .map_err(|e| e.to_string())?;
+    let rows = ctx.query_rows("SHOW TABLE STATUS").unwrap_or_default();
     let db: i64 = rows
         .iter()
         .map(|r| {

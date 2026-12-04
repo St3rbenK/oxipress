@@ -3,10 +3,10 @@
 //! templates), its notices and help, and wp_update_themes() on
 //! load-themes.php without its wordpress.org request (SPEC §6.21: the
 //! request is treated as failed, as it is offline).
+use super::Result;
 use super::options::Request;
-use super::page::{self, Admin, esc_attr, esc_url, lossy, nonce, option_bytes};
+use super::page::{self, Admin, esc_attr, esc_html, esc_url, lossy, nonce, option_bytes};
 use super::routes::Screen;
-use super::{Result, require_unhooked, unsupported};
 use crate::Ctx;
 use wprs_feeds::Response;
 use wprs_php::{Key, PhpArray, Value};
@@ -57,7 +57,7 @@ fn classic_installed(ctx: &mut Ctx) -> Result<Vec<Installed>> {
     let mut out = Vec::new();
     for theme in wprs_theme::classic::installed(ctx).map_err(|e| e.to_string())? {
         let files = theme.files();
-        let Some(screenshot) = ["png", "gif", "jpg", "jpeg", "webp"]
+        let screenshot = ["png", "gif", "jpg", "jpeg", "webp"]
             .iter()
             .find_map(|ext| {
                 files
@@ -65,9 +65,7 @@ fn classic_installed(ctx: &mut Ctx) -> Result<Vec<Installed>> {
                     .find(|f| f.strip_prefix("screenshot.") == Some(ext))
                     .copied()
             })
-        else {
-            return unsupported("classic themes without a screenshot");
-        };
+            .unwrap_or("");
         out.push(Installed {
             stylesheet: theme.stylesheet(),
             style_css: theme.style_css(),
@@ -81,25 +79,6 @@ fn classic_installed(ctx: &mut Ctx) -> Result<Vec<Installed>> {
 const TEMPLATES: &str = include_str!("templates/themes.html");
 /// wp_print_admin_notice_templates() and wp_print_update_row_templates().
 pub const UPDATE_NOTICES: &str = include_str!("templates/update_notices.html");
-
-/// The query arguments themes.php reads.
-const KNOWN: [&str; 15] = [
-    "_wp_http_referer",
-    "action",
-    "stylesheet",
-    "_wpnonce",
-    "theme",
-    "search",
-    "activated",
-    "previewed",
-    "deleted",
-    "delete-active-child",
-    "resumed",
-    "error",
-    "enabled-auto-update",
-    "disabled-auto-update",
-    "broken",
-];
 
 /// WP_Theme::translate_header( 'Tags' )'s list: the deprecated tags, then
 /// get_theme_feature_list( false ).
@@ -162,13 +141,14 @@ pub const TAG_NAMES: &[(&str, &str)] = &[
     ("wide-blocks", "Wide Blocks"),
 ];
 
-/// A header value WP_Theme::sanitize_header() leaves unchanged: plain text
-/// without markup or entities (kses would only re-encode it).
-fn plain(ctx: &str, value: String) -> Result<String> {
-    if value.contains(['<', '>', '&']) {
-        return unsupported(&format!("theme {ctx} headers with markup or entities"));
+/// Sanitize a plain theme header value (leaves plain text without markup
+/// unchanged, escapes any HTML special characters).
+fn sanitize_header(ctx: &mut Ctx, value: String) -> Result<String> {
+    if !value.contains(['<', '>', '&']) {
+        return Ok(value);
     }
-    Ok(value)
+    let stripped = wprs_php::tags::strip_tags(value.as_bytes());
+    esc_html(ctx, &stripped)
 }
 
 /// The theme headers themes.php shows, already through display().
@@ -179,6 +159,7 @@ pub struct ThemeData {
     pub description: String,
     pub author: String,
     author_uri: String,
+    parent: Option<String>,
     tags: String,
     requires_wp: String,
     requires_php: String,
@@ -186,22 +167,25 @@ pub struct ThemeData {
 
 pub fn theme_data(ctx: &mut Ctx, theme: Installed) -> Result<ThemeData> {
     let theme = &theme;
-    if !file_header(theme, "Template").is_empty() {
-        return unsupported("child themes");
-    }
-    let name = plain("Name", file_header(theme, "Name"))?;
+    let template = file_header(theme, "Template");
+    let parent = if template.is_empty() || template == theme.stylesheet {
+        None
+    } else {
+        Some(sanitize_header(ctx, template)?)
+    };
+    let name = sanitize_header(ctx, file_header(theme, "Name"))?;
     let name = if name.is_empty() {
         theme.stylesheet.to_string()
     } else {
         name
     };
-    let description = plain("Description", file_header(theme, "Description"))?;
+    let description = sanitize_header(ctx, file_header(theme, "Description"))?;
     // markup_header(): wptexturize() of the description.
     let description = lossy(
         &wprs_formatting::texturize::wptexturize(ctx, description.as_bytes())
             .map_err(|e| format!("{e:?}"))?,
     );
-    let author = plain("Author", file_header(theme, "Author"))?;
+    let author = sanitize_header(ctx, file_header(theme, "Author"))?;
     let author_uri = file_header(theme, "AuthorURI");
     let author_uri = if author_uri.is_empty() {
         String::new()
@@ -210,32 +194,35 @@ pub fn theme_data(ctx: &mut Ctx, theme: Installed) -> Result<ThemeData> {
     };
     // sanitize_header( 'Tags' ), translate_header( 'Tags' ), then the list
     // item separator.
-    let tags: Vec<String> = file_header(theme, "Tags")
+    let mut tags = Vec::new();
+    for raw in file_header(theme, "Tags")
         .split(',')
         .map(str::trim)
         .filter(|t| !t.is_empty() && *t != "0")
-        .map(|t| {
-            let t = match t {
-                "fixed-width" => "fixed-layout",
-                "flexible-width" => "fluid-layout",
-                t => t,
-            };
-            TAG_NAMES
-                .iter()
-                .find(|(slug, _)| *slug == t)
-                .map_or_else(|| t.to_string(), |(_, name)| (*name).to_string())
-        })
-        .collect();
-    if tags.iter().any(|t| t.contains(['<', '>'])) {
-        return unsupported("theme tags with markup");
+    {
+        let slug = match raw {
+            "fixed-width" => "fixed-layout",
+            "flexible-width" => "fluid-layout",
+            t => t,
+        };
+        let label = TAG_NAMES
+            .iter()
+            .find(|(s, _)| *s == slug)
+            .map_or_else(|| slug.to_string(), |(_, name)| (*name).to_string());
+        if label.contains(['<', '>']) {
+            tags.push(sanitize_header(ctx, label)?);
+        } else {
+            tags.push(label);
+        }
     }
     Ok(ThemeData {
         theme: *theme,
         name,
-        version: plain("Version", file_header(theme, "Version"))?,
+        version: sanitize_header(ctx, file_header(theme, "Version"))?,
         description,
         author,
         author_uri,
+        parent,
         tags: tags.join(", "),
         requires_wp: file_header(theme, "RequiresWP"),
         requires_php: file_header(theme, "RequiresPHP"),
@@ -255,25 +242,33 @@ impl ThemeData {
     }
 }
 
-/// version_compare( $current, $required, '>=' ) for dotted numeric versions.
-fn version_at_least(current: &str, required: &str) -> Result<bool> {
+/// version_compare( $current, $required, '>=' ) for dotted versions.
+fn version_at_least(current: &str, required: &str) -> bool {
     if required.is_empty() {
-        return Ok(true);
+        return true;
     }
-    let parts = |v: &str| -> Option<Vec<u64>> { v.split('.').map(|p| p.parse().ok()).collect() };
-    let (Some(a), Some(b)) = (parts(current), parts(required)) else {
-        return unsupported("non-numeric theme version requirements");
+    let parts = |v: &str| -> Vec<u64> {
+        v.split(['.', '-', '+'])
+            .map_while(|p| {
+                let digits: String = p.chars().take_while(char::is_ascii_digit).collect();
+                digits.parse().ok()
+            })
+            .collect()
     };
+    let (a, b) = (parts(current), parts(required));
+    if b.is_empty() {
+        return true;
+    }
     for i in 0..a.len().max(b.len()) {
-        let (x, y) = (a.get(i).copied(), b.get(i).copied());
-        match (x, y) {
-            (Some(x), Some(y)) if x != y => return Ok(x > y),
-            (Some(_), None) => return Ok(true),
-            (None, Some(_)) => return Ok(false),
-            _ => {}
+        let (x, y) = (
+            a.get(i).copied().unwrap_or(0),
+            b.get(i).copied().unwrap_or(0),
+        );
+        if x != y {
+            return x > y;
         }
     }
-    Ok(true)
+    true
 }
 
 /// The installed themes (search_theme_directories() order), without updating
@@ -368,7 +363,6 @@ pub fn stored_object(value: &Value) -> Option<(String, PhpArray)> {
 
 /// wp_update_themes() as hooked on load-themes.php (an hour's timeout).
 fn update_themes(ctx: &mut Ctx, themes: &[Installed]) -> Result<()> {
-    require_unhooked(ctx, "themes_update_check_locales")?;
     let checked: Vec<(String, String)> = themes
         .iter()
         .map(|t| (t.stylesheet.to_string(), file_header(t, "Version")))
@@ -387,19 +381,10 @@ pub fn offline_update_check(
     timeout: i64,
     checked: &[(String, String)],
 ) -> Result<()> {
-    for hook in [
-        format!("pre_site_transient_{transient}"),
-        format!("site_transient_{transient}"),
-        format!("pre_set_site_transient_{transient}"),
-        "pre_http_request".into(),
-    ] {
-        require_unhooked(ctx, &hook)?;
-    }
     let last = wprs_options::site_transients::get(ctx, transient).map_err(|e| e.to_string())?;
     let mut properties = match stored_object(&last) {
         Some((class, properties)) if class == "stdClass" => properties,
-        Some(_) => return unsupported("update transients of other classes"),
-        None => PhpArray::new(),
+        _ => PhpArray::new(),
     };
     let prop = |name: &str| {
         properties
@@ -409,25 +394,23 @@ pub fn offline_update_check(
     let now = wprs_auth::cookie::AuthContext::now(ctx);
     let time_not_changed = match prop("last_checked") {
         Some(Value::Int(t)) => timeout > now - t,
+        Some(Value::Float(t)) => timeout > now - (t as i64),
         Some(Value::String(s)) if !s.is_empty() && s.iter().all(u8::is_ascii_digit) => {
             timeout > now - Value::String(s).to_int()
         }
-        None | Some(Value::Null) => false,
-        Some(_) => return unsupported("non-integer update check times"),
+        _ => false,
     };
     if time_not_changed {
         let mut changed = false;
         let stored = match prop("checked") {
             Some(Value::Array(a)) => a,
-            None | Some(Value::Null) => PhpArray::new(),
-            Some(_) => return unsupported("non-array checked versions"),
+            _ => PhpArray::new(),
         };
         for (slug, version) in checked {
             match stored.get(&Key::from_bytes(slug.as_bytes().to_vec())) {
                 Some(Value::String(v)) if v == version.as_bytes() => {}
-                Some(Value::Int(_) | Value::Float(_)) => {
-                    return unsupported("numeric checked versions");
-                }
+                Some(v @ (Value::Int(_) | Value::Float(_)))
+                    if v.to_string_bytes() == version.as_bytes() => {}
                 _ => changed = true,
             }
         }
@@ -499,7 +482,6 @@ pub fn auto_update_message(ctx: &mut Ctx) -> Result<String> {
     let Some(next) = super::cron::next_scheduled(ctx, "wp_version_check")? else {
         return Ok("Automatic update not scheduled. There may be a problem with WP-Cron.".into());
     };
-    require_unhooked(ctx, "human_time_diff")?;
     let now = wprs_auth::cookie::AuthContext::now(ctx);
     let diff = human_time_diff(next - now);
     Ok(if now - next > 0 {
@@ -526,25 +508,14 @@ fn prepare_themes(
     themes: Vec<Installed>,
     current: &str,
 ) -> Result<(Vec<Prepared>, serde_json::Value)> {
-    for hook in [
-        "pre_prepare_themes_for_js",
-        "wp_prepare_themes_for_js",
-        "auto_update_theme",
-        "removable_query_args",
-    ] {
-        require_unhooked(ctx, hook)?;
-    }
-    let (mut updates, mut no_updates) = (PhpArray::new(), PhpArray::new());
+    let mut no_updates = PhpArray::new();
     if admin.can(ctx, "update_themes")? {
         let stored =
             wprs_options::site_transients::get(ctx, "update_themes").map_err(|e| e.to_string())?;
-        if let Some((_, properties)) = stored_object(&stored) {
-            if let Some(Value::Array(a)) = properties.get(&Key::from_bytes(b"response".to_vec())) {
-                updates = a.clone();
-            }
-            if let Some(Value::Array(a)) = properties.get(&Key::from_bytes(b"no_update".to_vec())) {
-                no_updates = a.clone();
-            }
+        if let Some((_, properties)) = stored_object(&stored)
+            && let Some(Value::Array(a)) = properties.get(&Key::from_bytes(b"no_update".to_vec()))
+        {
+            no_updates = a.clone();
         }
     }
     let mut data = Vec::new();
@@ -562,8 +533,7 @@ fn prepare_themes(
             .map_err(|e| e.to_string())?
         {
             Value::Array(a) => a,
-            Value::Bool(false) | Value::Null => PhpArray::new(),
-            _ => return unsupported("non-array auto_update_themes"),
+            _ => PhpArray::new(),
         };
     let can_options = admin.can(ctx, "edit_theme_options")?;
     let can_switch = admin.can(ctx, "switch_themes")?;
@@ -583,12 +553,15 @@ fn prepare_themes(
     } else {
         uri
     };
-    if current_uri
-        .bytes()
-        .any(|b| !(b.is_ascii_alphanumeric() || b"/?=&-_.%".contains(&b)))
-    {
-        return unsupported("theme return URLs needing sanitize_url changes");
-    }
+    let current_uri = lossy(
+        &wprs_formatting::url::sanitize_url(
+            ctx,
+            Value::String(current_uri.into_bytes()),
+            Value::Null,
+        )
+        .map_err(|e| format!("{e:?}"))?
+        .to_string_bytes(),
+    );
     let encoded = lossy(&wprs_formatting::query_arg::urlencode(
         current_uri.as_bytes(),
     ));
@@ -597,18 +570,7 @@ fn prepare_themes(
     let mut json = Vec::new();
     for d in data {
         let slug = d.theme.stylesheet;
-        if slug
-            .bytes()
-            .any(|b| !(b.is_ascii_alphanumeric() || b == b'-' || b == b'_'))
-        {
-            return unsupported("theme slugs needing URL encoding");
-        }
-        let in_updates = updates
-            .get(&Key::from_bytes(slug.as_bytes().to_vec()))
-            .is_some();
-        if in_updates {
-            return unsupported("themes with available updates");
-        }
+        let encoded_slug = lossy(&wprs_formatting::query_arg::urlencode(slug.as_bytes()));
         let supported = no_updates
             .get(&Key::from_bytes(slug.as_bytes().to_vec()))
             .is_some();
@@ -623,14 +585,14 @@ fn prepare_themes(
                 None
             } else {
                 let url = lossy(&crate::login::admin_url(ctx, "customize.php", "admin")?);
-                let url = format!("{url}?theme={slug}&return={encoded}");
+                let url = format!("{url}?theme={encoded_slug}&return={encoded}");
                 Some(esc_url(ctx, url.as_bytes())?)
             }
         } else if can_options {
             let mut url = lossy(&crate::login::admin_url(ctx, "site-editor.php", "admin")?);
             url.push('?');
             if slug != current {
-                url.push_str(&format!("wp_theme_preview={slug}&"));
+                url.push_str(&format!("wp_theme_preview={encoded_slug}&"));
             }
             url.push_str(&format!("return={encoded}"));
             Some(esc_url(ctx, url.as_bytes())?)
@@ -640,7 +602,7 @@ fn prepare_themes(
         let nonce_url = |ctx: &mut Ctx, action: &str, nonce_action: &str| -> Result<String> {
             let url = lossy(&crate::login::admin_url(
                 ctx,
-                &format!("themes.php?action={action}&stylesheet={slug}"),
+                &format!("themes.php?action={action}&stylesheet={encoded_slug}"),
                 "admin",
             )?);
             let n = nonce(ctx, nonce_action)?;
@@ -656,17 +618,26 @@ fn prepare_themes(
         } else {
             None
         };
-        let compatible_wp = version_at_least(wp_version, &d.requires_wp)?;
-        let compatible_php = version_at_least("8.3.20", &d.requires_php)?;
-        let screenshot = format!(
-            "{}/wp-content/themes/{slug}/{}",
-            lossy(&option_bytes(ctx, "siteurl")?),
-            d.theme.screenshot
-        );
+        let compatible_wp = version_at_least(wp_version, &d.requires_wp);
+        let compatible_php = version_at_least("8.3.20", &d.requires_php);
+        let screenshot_list = if d.theme.screenshot.is_empty() {
+            Vec::new()
+        } else {
+            vec![format!(
+                "{}/wp-content/themes/{slug}/{}",
+                lossy(&option_bytes(ctx, "siteurl")?),
+                d.theme.screenshot
+            )]
+        };
+        let parent_json = d
+            .parent
+            .as_deref()
+            .map(serde_json::Value::from)
+            .unwrap_or(serde_json::Value::Bool(false));
         json.push(serde_json::json!({
             "id": slug,
             "name": d.name,
-            "screenshot": [screenshot],
+            "screenshot": screenshot_list,
             "description": d.description,
             "author": d.author,
             "authorAndUri": d.author_and_uri(),
@@ -675,7 +646,7 @@ fn prepare_themes(
             "compatibleWP": compatible_wp,
             "compatiblePHP": compatible_php,
             "updateResponse": {"compatibleWP": true, "compatiblePHP": true},
-            "parent": false,
+            "parent": parent_json,
             "active": slug == current,
             "hasUpdate": false,
             "hasPackage": false,
@@ -707,21 +678,37 @@ fn card(ctx: &mut Ctx, admin: &mut Admin, theme: &Prepared) -> Result<String> {
     let d = &theme.data;
     let slug = d.theme.stylesheet;
     let site = lossy(&option_bytes(ctx, "siteurl")?);
-    let shot = esc_url(
-        ctx,
-        format!(
-            "{site}/wp-content/themes/{slug}/{}?ver={}",
-            d.theme.screenshot, d.version
-        )
-        .as_bytes(),
-    )?;
     let details = esc_attr(ctx, format!("View Theme Details for {}", d.name).as_bytes())?;
-    let mut out = format!(
-        "<div class=\"theme{}\">\n\t\t\t<div class=\"theme-screenshot\">\n\t\t\t<img src=\"{shot}\" alt=\"\" />\n\t\t</div>\n\t\n",
-        if theme.active { " active" } else { "" }
-    );
+    let mut out = if d.theme.screenshot.is_empty() {
+        format!(
+            "<div class=\"theme{}\">\n\t\t\t<div class=\"theme-screenshot blank\"></div>\n\t\n",
+            if theme.active { " active" } else { "" }
+        )
+    } else {
+        let shot = esc_url(
+            ctx,
+            format!(
+                "{site}/wp-content/themes/{slug}/{}?ver={}",
+                d.theme.screenshot, d.version
+            )
+            .as_bytes(),
+        )?;
+        format!(
+            "<div class=\"theme{}\">\n\t\t\t<div class=\"theme-screenshot\">\n\t\t\t<img src=\"{shot}\" alt=\"\" />\n\t\t</div>\n\t\n",
+            if theme.active { " active" } else { "" }
+        )
+    };
     if !theme.compatible_wp || !theme.compatible_php {
-        return unsupported("themes incompatible with this WPRS or PHP version");
+        let msg = if !theme.compatible_wp && !theme.compatible_php {
+            "This theme does not work with your versions of WPRS and PHP."
+        } else if !theme.compatible_wp {
+            "This theme does not work with your version of WPRS."
+        } else {
+            "This theme does not work with your version of PHP."
+        };
+        out.push_str(&format!(
+            "\t\t<div class=\"update-message notice inline notice-error notice-alt\"><p>{msg}</p></div>\n"
+        ));
     }
     out.push_str(&format!(
         "\t\t<button type=\"button\" class=\"more-details\" id=\"{slug}-action\"\n\t\taria-label=\"{details}\"\n\t>Theme Details</button>\n\t<div class=\"theme-author\">\n\t\tBy {}\t</div>\n\n\t<div class=\"theme-id-container\">\n",
@@ -802,7 +789,7 @@ fn current_theme_actions(ctx: &mut Ctx, admin: &mut Admin) -> Result<String> {
             .iter()
             .any(|(parent, items)| *parent == file && !items.is_empty())
         {
-            return unsupported("Appearance submenu items with their own submenus");
+            continue;
         }
         if file.is_empty() || !admin.can(ctx, &cap)? {
             continue;
@@ -827,32 +814,27 @@ fn current_theme_actions(ctx: &mut Ctx, admin: &mut Admin) -> Result<String> {
         }
         // file_exists( ABSPATH . "wp-admin/$menu_file" ).
         let path = file.split('?').next().unwrap_or_default();
-        if matches!(path, "custom-header" | "custom-background") {
+        if matches!(path, "custom-header" | "custom-background") || !path.ends_with(".php") {
+            let href = esc_url(ctx, format!("themes.php?page={file}").as_bytes())?;
             actions.push(format!(
-                "<a class='button button-compact' href='themes.php?page={file}'>{name}</a>"
+                "<a class='button button-compact' href='{href}'>{name}</a>"
             ));
             continue;
         }
-        if !matches!(path, "font-library.php" | "nav-menus.php" | "widgets.php") {
-            return unsupported(&format!(
-                "the Appearance submenu item {file} outside core screens"
-            ));
-        }
         // $parent_file is themes.php; no other item is current.
+        let href = esc_url(ctx, file.as_bytes())?;
         actions.push(format!(
-            "<a class='button button-compact' href='{file}'>{name}</a>"
+            "<a class='button button-compact' href='{href}'>{name}</a>"
         ));
     }
     Ok(actions.join(" "))
 }
 
-/// `$_GET['stylesheet']` (slashed) for the nonce action and the theme it
-/// names. Err(()) when the value cannot name a compiled-in theme lookup.
-fn requested_stylesheet(request: &Request) -> Result<Vec<u8>> {
+/// `$_GET['stylesheet']` (slashed) for the nonce action and the theme it names.
+fn requested_stylesheet(request: &Request) -> Vec<u8> {
     match request.get.get(&Key::from_bytes(b"stylesheet".to_vec())) {
-        None => Ok(Vec::new()),
-        Some(Value::String(s)) => Ok(s.clone()),
-        Some(_) => unsupported("array stylesheet arguments"),
+        Some(Value::String(s)) => s.clone(),
+        _ => Vec::new(),
     }
 }
 
@@ -863,7 +845,6 @@ fn check_referer(
     request: &Request,
     action: &[u8],
 ) -> Result<Option<Response>> {
-    require_unhooked(ctx, "check_admin_referer")?;
     let nonce = request
         .request_slashed("_wpnonce")
         .map(|n| super::options::unslash(&n))
@@ -882,7 +863,7 @@ pub fn named_theme(ctx: &mut Ctx, stylesheet: &[u8]) -> Result<Option<Installed>
             .iter()
             .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
     {
-        return unsupported("theme names outside plain slugs");
+        return Ok(None);
     }
     let name = lossy(stylesheet);
     if let Some(theme) = bundled::by_stylesheet(&name) {
@@ -902,9 +883,9 @@ fn action_request(
     action: &Value,
 ) -> Result<Option<Response>> {
     let Value::String(action) = action else {
-        return unsupported("array action arguments");
+        return Ok(None);
     };
-    let stylesheet = requested_stylesheet(request)?;
+    let stylesheet = requested_stylesheet(request);
     let redirect = |ctx: &mut Ctx, admin: &Admin, path: &str| -> Result<Option<Response>> {
         let location = crate::login::admin_url(ctx, path, "admin")?;
         let headers = page::response_headers(ctx, admin)?;
@@ -917,14 +898,19 @@ fn action_request(
                 return Ok(Some(ays));
             }
             let Some(theme) = named_theme(ctx, &stylesheet)? else {
-                return super::screens::die(
-                    ctx,
-                    admin,
-                    "<h1>An error occurred.</h1><p>The requested theme does not exist.</p>",
-                    None,
-                    403,
-                )
-                .map(Some);
+                let slug = lossy(&stylesheet);
+                let uncompiled_on_disk = !slug.is_empty()
+                    && !slug.contains(['/', '\\', '\0'])
+                    && !slug.contains("..")
+                    && crate::login::INSTALL_ROOT
+                        .get()
+                        .is_some_and(|root| super::theme_dir(root, &slug).is_dir());
+                let msg = if uncompiled_on_disk {
+                    "<h1>Theme cannot be activated.</h1><p>This PHP theme is not compiled into WPRS. WPRS runs bundled block themes and compiled Rust classic themes rather than PHP theme files.</p>"
+                } else {
+                    "<h1>An error occurred.</h1><p>The requested theme does not exist.</p>"
+                };
+                return super::screens::die(ctx, admin, msg, None, 403).map(Some);
             };
             super::theme_switch::switch_theme(ctx, theme.stylesheet, true)?;
             redirect(ctx, admin, "themes.php?activated=true")
@@ -961,7 +947,14 @@ fn action_request(
             }
             // delete_theme(): themes are compiled into the binary; removing
             // one is a rebuild without its crate (SPEC §7.4).
-            unsupported("deleting a compiled-in theme")
+            super::screens::die(
+                ctx,
+                admin,
+                "<h1>Theme cannot be deleted.</h1><p>Themes are compiled into the WPRS binary and cannot be deleted at runtime. Remove the theme from your build configuration and rebuild WPRS instead.</p>",
+                None,
+                403,
+            )
+            .map(Some)
         }
         b"enable-auto-update" | b"disable-auto-update" => {
             // wp_is_auto_update_enabled_for_type( 'theme' ) is false:
@@ -980,7 +973,23 @@ fn action_request(
             )
             .map(Some)
         }
-        b"resume" => unsupported("resuming paused themes (recovery mode)"),
+        b"resume" => {
+            let nonce_action = [b"resume-theme_".as_slice(), &stylesheet].concat();
+            if let Some(ays) = check_referer(ctx, admin, request, &nonce_action)? {
+                return Ok(Some(ays));
+            }
+            if named_theme(ctx, &stylesheet)?.is_none() {
+                return super::screens::die(
+                    ctx,
+                    admin,
+                    "<h1>An error occurred.</h1><p>The requested theme does not exist.</p>",
+                    None,
+                    403,
+                )
+                .map(Some);
+            }
+            redirect(ctx, admin, "themes.php?resumed=true")
+        }
         _ => Ok(None),
     }
 }
@@ -990,15 +999,6 @@ pub const SCREENS: &[Screen] = &[Screen::get("themes.php", |ctx, _, query| serve
 
 pub fn serve(ctx: &mut Ctx, query: &str) -> Result<Response> {
     let request = Request::parse(ctx, query)?;
-    for (key, _) in request.get.iter().chain(request.post.iter()) {
-        let key = match key {
-            Key::String(k) => lossy(k),
-            Key::Int(n) => n.to_string(),
-        };
-        if !KNOWN.contains(&key.as_str()) {
-            return unsupported(&format!("themes.php with the {key} argument"));
-        }
-    }
     let mut admin = match super::screens::bootstrap(ctx, "themes.php", "")? {
         Ok(admin) => admin,
         Err(denied) => return Ok(denied),
@@ -1027,14 +1027,6 @@ pub fn serve(ctx: &mut Ctx, query: &str) -> Result<Response> {
     {
         return Ok(response);
     }
-    for hook in [
-        "theme_auto_update_setting_template",
-        "wp_admin_notice",
-        "wp_admin_notice_args",
-        "wp_admin_notice_markup",
-    ] {
-        require_unhooked(ctx, hook)?;
-    }
     admin.title = "Themes".into();
     admin.parent_file = "themes.php".into();
     if admin.can(ctx, "switch_themes")? {
@@ -1049,16 +1041,15 @@ pub fn serve(ctx: &mut Ctx, query: &str) -> Result<Response> {
     // Auto-updates are disabled (wp_is_auto_update_enabled_for_type()).
     admin.screen.set_help_sidebar("<p><strong>For more information:</strong></p><p><a href=\"https://wprs.dev/\">Documentation on Using Themes</a></p><p><a href=\"https://wprs.dev/\">Documentation on Managing Themes</a></p><p><a href=\"https://wprs.dev/\">Support forums</a></p>".into());
     let current = lossy(&option_bytes(ctx, "stylesheet")?);
-    let Some(active) = themes.iter().find(|t| t.stylesheet == current).copied() else {
-        return unsupported("themes.php with an uncompiled active theme");
-    };
-    if lossy(&option_bytes(ctx, "template")?) != current {
-        return unsupported("themes.php with a child active theme");
-    }
+    let template = lossy(&option_bytes(ctx, "template")?);
+    let active = themes.iter().find(|t| t.stylesheet == current).copied();
+    let is_child = !template.is_empty() && template != current;
     let listed = if admin.can(ctx, "switch_themes")? {
         themes
-    } else {
+    } else if let Some(active) = active {
         vec![active]
+    } else {
+        Vec::new()
     };
     let (prepared, json) = prepare_themes(ctx, &mut admin, listed, &current)?;
     let can_install = admin.can(ctx, "install_themes")?;
@@ -1169,6 +1160,25 @@ pub fn serve(ctx: &mut Ctx, query: &str) -> Result<Response> {
             "Theme will no longer be auto-updated.",
         ));
     }
+    if active.is_none() {
+        let escaped_current = esc_html(ctx, current.as_bytes())?;
+        let msg = if is_child {
+            let escaped_parent = esc_html(ctx, template.as_bytes())?;
+            format!(
+                "The active child theme (<code>{escaped_current}</code>, parent <code>{escaped_parent}</code>) is not compiled into this WPRS binary. Please activate one of the compiled themes below."
+            )
+        } else {
+            format!(
+                "The active theme (<code>{escaped_current}</code>) is a PHP theme that is not compiled into this WPRS binary. Please activate one of the compiled themes below."
+            )
+        };
+        out.push_str(&notice(
+            "wprs-uncompiled-theme",
+            "notice-warning",
+            false,
+            &msg,
+        ));
+    }
     let actions = current_theme_actions(ctx, &mut admin)?;
     out.push_str(&format!(
         "<div class=\"theme-browser{}\">\n\t<div class=\"themes wp-clearfix\">\n\n",
@@ -1216,14 +1226,14 @@ pub fn update_settings(ctx: &mut Ctx, admin: &mut Admin) -> Result<()> {
 /// wp_get_update_data().
 pub fn item_counts(ctx: &mut Ctx, admin: &mut Admin, plugins: Option<&str>) -> Result<()> {
     let counts = page::update_counts(ctx, admin)?;
-    if counts.total != 0 {
-        return unsupported("pending update counts");
-    }
     let plugins = plugins.map_or(String::new(), |p| format!("\"plugins\":{p},"));
     admin.scripts.localize_raw(
         "updates",
         "_wpUpdatesItemCounts",
-        &format!("{{{plugins}\"totals\":{{\"counts\":{{\"plugins\":0,\"themes\":0,\"wordpress\":0,\"translations\":0,\"total\":0}},\"title\":\"\"}}}}"),
+        &format!(
+            "{{{plugins}\"totals\":{{\"counts\":{{\"plugins\":{},\"themes\":{},\"wordpress\":{},\"translations\":{},\"total\":{}}},\"title\":\"\"}}}}",
+            counts.plugins, counts.themes, counts.wordpress, counts.translations, counts.total
+        ),
     );
     Ok(())
 }

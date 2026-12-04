@@ -1506,12 +1506,9 @@ async fn entry_point(boot: &Arc<Boot>, request: Request) -> impl IntoResponse {
     boot.workers.spawn(move || {
         let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(move || {
             let mut flight_guard = flight_guard;
-            let not_implemented = |function: &str| {
-                (
-                    StatusCode::NOT_IMPLEMENTED,
-                    Json(json!({"code": "wprs_not_implemented", "function": function})),
-                )
-                    .into_response()
+            let prefers_html = accept.as_deref().is_some_and(accept_prefers_html);
+            let not_implemented = |function: &str, detail: Option<&str>| {
+                not_implemented_response(prefers_html, function, detail)
             };
             let asset_method = if head { "HEAD" } else { method.as_ref() };
             if let Some(response) = assets::serve_with_cache(
@@ -1670,12 +1667,17 @@ async fn entry_point(boot: &Arc<Boot>, request: Request) -> impl IntoResponse {
                     Ok(active) => active,
                     Err(error) => {
                         tracing::error!(%error, "Could not read active plugins");
-                        return not_implemented("active_plugins");
+                        return not_implemented("active_plugins", Some(&error.to_string()));
                     }
                 };
                 if !active.is_empty() {
                     if active.iter().any(|file| !ctx.is_plugin_installed(file)) {
-                        return not_implemented("an uncompiled active plugin");
+                        return not_implemented(
+                            "an uncompiled active plugin",
+                            Some(
+                                "One or more active plugins are not compiled into this WPRS server.",
+                            ),
+                        );
                     }
                     ctx.loaded_plugin_files = active.clone();
                     let errors = state.plugins.load_active(&active, &mut ctx);
@@ -1690,7 +1692,7 @@ async fn entry_point(boot: &Arc<Boot>, request: Request) -> impl IntoResponse {
             }
             if !installing && let Err(error) = admin::theme_switch::wp_widgets_init(&mut ctx) {
                 tracing::warn!(%error, path, "WordPress behavior is not implemented");
-                return not_implemented("wp_widgets_init");
+                return not_implemented("wp_widgets_init", Some(&error));
             }
             let routed = if effective_path == "/wp-admin/setup-config.php" {
                 setup_config::config_exists(&query, &ctx.rest_body.0, ctx.rest_body.1.as_deref())
@@ -1776,10 +1778,10 @@ async fn entry_point(boot: &Arc<Boot>, request: Request) -> impl IntoResponse {
                         )
                     }
                 }
-                Ok(None) => not_implemented("dispatch_entry_point"),
+                Ok(None) => not_implemented("dispatch_entry_point", None),
                 Err(error) => {
                     tracing::warn!(%error, path, "WordPress behavior is not implemented");
-                    not_implemented("dispatch_entry_point")
+                    not_implemented("dispatch_entry_point", Some(&error))
                 }
             };
             if sql_debug != SqlDebugMode::Off {
@@ -1833,6 +1835,113 @@ async fn entry_point(boot: &Arc<Boot>, request: Request) -> impl IntoResponse {
                 .into_response()
         }
     }
+}
+
+/// Returns `true` when an `Accept` header prefers HTML (`text/html` with a
+/// positive quality value at least as high as any JSON media range). API,
+/// JSON, and default test requests without `text/html` return `false`.
+fn accept_prefers_html(accept: &[u8]) -> bool {
+    let accept = String::from_utf8_lossy(accept);
+    let mut html_q: Option<f32> = None;
+    let mut json_q: Option<f32> = None;
+    for raw_item in accept.split(',') {
+        let mut parts = raw_item.split(';');
+        let media = parts.next().unwrap_or("").trim().to_ascii_lowercase();
+        if media.is_empty() {
+            continue;
+        }
+        let mut q = 1.0_f32;
+        for param in parts {
+            let param = param.trim();
+            if let Some((k, v)) = param.split_once('=')
+                && k.trim().eq_ignore_ascii_case("q")
+                && let Ok(parsed) = v.trim().parse::<f32>()
+            {
+                q = parsed;
+            }
+        }
+        if media == "text/html" {
+            html_q = Some(html_q.map_or(q, |prev| prev.max(q)));
+        } else if media == "application/json"
+            || (media.starts_with("application/") && media.ends_with("+json"))
+        {
+            json_q = Some(json_q.map_or(q, |prev| prev.max(q)));
+        }
+    }
+    html_q.is_some_and(|hq| hq > 0.0 && json_q.is_none_or(|jq| hq >= jq))
+}
+
+fn escape_html_text(input: &str) -> String {
+    let mut out = String::with_capacity(input.len());
+    for ch in input.chars() {
+        match ch {
+            '&' => out.push_str("&amp;"),
+            '<' => out.push_str("&lt;"),
+            '>' => out.push_str("&gt;"),
+            '"' => out.push_str("&quot;"),
+            '\'' => out.push_str("&#039;"),
+            _ => out.push(ch),
+        }
+    }
+    out
+}
+
+/// Builds a `501 Not Implemented` response: styled WordPress-like HTML for
+/// browsers (`Accept: text/html`), or the standard JSON payload for API/test
+/// clients.
+fn not_implemented_response(
+    prefers_html: bool,
+    function: &str,
+    detail: Option<&str>,
+) -> axum::response::Response {
+    if !prefers_html {
+        return (
+            StatusCode::NOT_IMPLEMENTED,
+            Json(json!({"code": "wprs_not_implemented", "function": function})),
+        )
+            .into_response();
+    }
+    let reason = detail
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or("This WordPress feature or endpoint is not yet implemented in WPRS.");
+    let escaped_reason = escape_html_text(reason);
+    let style = include_str!("wp_die_style.html");
+    let html = format!(
+        "<!DOCTYPE html>\n\
+<html lang=\"en-US\">\n\
+<head>\n\
+\t<meta http-equiv=\"Content-Type\" content=\"text/html; charset=UTF-8\" />\n\
+\t<meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0\" />\n\
+\t<meta name=\"robots\" content=\"noindex, nofollow\" />\n\
+\t<title>Feature Not Yet Supported &rsaquo; WPRS</title>\n\
+{style}\n\
+</head>\n\
+<body id=\"error-page\">\n\
+\t<h1>Feature Not Yet Supported</h1>\n\
+\t<div class=\"wp-die-message\">\n\
+\t\t<p>Sorry, this request uses a WordPress feature that is not yet implemented in WPRS.</p>\n\
+\t\t<p><code>{escaped_reason}</code></p>\n\
+\t</div>\n\
+\t<p>\n\
+\t\t<a class=\"button button-large\" href=\"javascript:history.back()\">&laquo; Go Back</a>\n\
+\t\t<a class=\"button button-large\" href=\"/wp-admin/\">Back to Dashboard</a>\n\
+\t</p>\n\
+</body>\n\
+</html>\n"
+    );
+    (
+        StatusCode::NOT_IMPLEMENTED,
+        [
+            (axum::http::header::CONTENT_TYPE, "text/html; charset=UTF-8"),
+            (
+                axum::http::header::CACHE_CONTROL,
+                "no-cache, must-revalidate, max-age=0, no-store, private",
+            ),
+        ],
+        html,
+    )
+        .into_response()
 }
 
 /// The front controller's state: the booted site, or setup-config.php
@@ -3592,6 +3701,41 @@ mod tests {
         paths.dedup();
         assert_eq!(paths.len(), count, "duplicate path in ENTRY_POINTS");
         assert!(ENTRY_POINTS.iter().all(|e| e.path.starts_with('/')));
+    }
+
+    #[test]
+    fn not_implemented_prefers_html_only_for_browser_accept() {
+        use super::{accept_prefers_html, not_implemented_response};
+        assert!(accept_prefers_html(
+            b"text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"
+        ));
+        assert!(accept_prefers_html(b"text/html"));
+        assert!(accept_prefers_html(b"text/html, application/json;q=0.5"));
+        assert!(!accept_prefers_html(b"application/json"));
+        assert!(!accept_prefers_html(b"application/json, text/plain, */*"));
+        assert!(!accept_prefers_html(b"*/*"));
+        assert!(!accept_prefers_html(b"application/json, text/html;q=0.5"));
+        assert!(!accept_prefers_html(b"text/html;q=0"));
+
+        let json_resp = not_implemented_response(false, "dispatch_entry_point", Some("reason"));
+        assert_eq!(json_resp.status(), axum::http::StatusCode::NOT_IMPLEMENTED);
+        assert_eq!(
+            json_resp.headers().get(axum::http::header::CONTENT_TYPE),
+            Some(&axum::http::HeaderValue::from_static("application/json"))
+        );
+
+        let html_resp = not_implemented_response(
+            true,
+            "dispatch_entry_point",
+            Some("custom <script> feature"),
+        );
+        assert_eq!(html_resp.status(), axum::http::StatusCode::NOT_IMPLEMENTED);
+        assert_eq!(
+            html_resp.headers().get(axum::http::header::CONTENT_TYPE),
+            Some(&axum::http::HeaderValue::from_static(
+                "text/html; charset=UTF-8"
+            ))
+        );
     }
 
     #[test]

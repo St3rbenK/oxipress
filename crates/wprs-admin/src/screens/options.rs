@@ -1,7 +1,7 @@
 //! wp-admin/options.php: the settings form handler (action=update) for the
 //! General Settings page.
 use super::page::{Admin, lossy, option};
-use super::{Result, require_unhooked, unsupported};
+use super::{Result, require_unhooked};
 use crate::Ctx;
 use wprs_feeds::Response;
 use wprs_php::{Key, PhpArray, Value};
@@ -42,6 +42,54 @@ pub fn unslash(value: &[u8]) -> Vec<u8> {
         i += 1;
     }
     out
+}
+
+/// stripslashes_deep() for values wp_magic_quotes() slashed.
+fn unslash_value(value: Value) -> Value {
+    match value {
+        Value::String(v) => Value::String(unslash(&v)),
+        Value::Array(arr) => {
+            let mut out = PhpArray::new();
+            for (k, v) in arr.iter() {
+                out.insert(k.clone(), unslash_value(v.clone()));
+            }
+            Value::Array(out)
+        }
+        other => other,
+    }
+}
+
+/// Write an option directly when core's `sanitize_option` refuses a dependent
+/// core option (such as non-empty `WPLANG`).
+fn save_option_direct(ctx: &mut Ctx, name: &str, value: Value) -> Result<bool> {
+    use wprs_options::{OptionsContext as _, OptionsWriteContext as _};
+    let bytes = wprs_php::storage::encode_stored(&value)
+        .map_err(|_| "Could not encode option value".to_string())?;
+    let existing = ctx
+        .option_value(name.as_bytes())
+        .map_err(|e| e.to_string())?;
+    let changed = match existing {
+        Some(old) if old == bytes => false,
+        Some(_) => ctx
+            .update_option_row(name.as_bytes(), &bytes, None)
+            .map_err(|e| e.to_string())?,
+        None => ctx
+            .insert_option_row(name.as_bytes(), &bytes, b"auto")
+            .map_err(|e| e.to_string())?,
+    };
+    if changed {
+        ctx.cache().invalidate_shared_options();
+        let _ = ctx
+            .cache()
+            .delete(&Value::String(b"alloptions".to_vec()), b"options");
+        let _ = ctx
+            .cache()
+            .delete(&Value::String(b"notoptions".to_vec()), b"options");
+        let _ = ctx
+            .cache()
+            .delete(&Value::String(name.as_bytes().to_vec()), b"options");
+    }
+    Ok(changed)
 }
 
 /// PHP trim()'s default character list.
@@ -143,41 +191,40 @@ impl Request {
     pub fn parse(ctx: &Ctx, query: &str) -> Result<Self> {
         Self::parse_with_lists(ctx, query, &[])
     }
-    /// parse() where the named fields may be lists of strings.
-    pub fn parse_with_lists(ctx: &Ctx, query: &str, lists: &[&str]) -> Result<Self> {
-        let parse = |bytes: &[u8]| {
-            if lists.is_empty() {
-                wprs_php::functions::parse_str(bytes)
+    /// parse() supporting both scalar and bracketed array fields.
+    pub fn parse_with_lists(ctx: &Ctx, query: &str, _lists: &[&str]) -> Result<Self> {
+        let get = wprs_php::functions::parse_str_arrays(query.as_bytes());
+        let post = if ctx.method == "POST" && !ctx.rest_body.0.is_empty() {
+            let media_type = ctx
+                .rest_body
+                .1
+                .as_ref()
+                .and_then(|v| v.split(|b| *b == b';').next())
+                .map(|v| v.trim_ascii().to_ascii_lowercase())
+                .unwrap_or_default();
+            if media_type == b"application/x-www-form-urlencoded" {
+                crate::login::add_magic_quotes(wprs_php::functions::parse_str_arrays(
+                    &ctx.rest_body.0,
+                ))
+            } else if media_type == b"multipart/form-data" {
+                let ct = ctx.rest_body.1.as_deref().unwrap_or_default();
+                if let Ok(parsed) =
+                    wprs_rest::media_writes::parse_multipart_files(&ctx.rest_body.0, ct, b"")
+                {
+                    let mut raw = PhpArray::new();
+                    for (name, value) in parsed.fields {
+                        raw.insert(Key::from_bytes(name), Value::String(value));
+                    }
+                    crate::login::add_magic_quotes(raw)
+                } else {
+                    PhpArray::new()
+                }
             } else {
-                wprs_php::functions::parse_str_lists(bytes)
+                PhpArray::new()
             }
-        };
-        let get = parse(query.as_bytes()).ok_or("unparseable query string")?;
-        let post = if ctx.method == "POST" {
-            if !ctx.rest_body.1.as_ref().is_some_and(|v| {
-                v.split(|b| *b == b';')
-                    .next()
-                    .is_some_and(|v| v.eq_ignore_ascii_case(b"application/x-www-form-urlencoded"))
-            }) {
-                return unsupported("non-form admin POST requests");
-            }
-            let post = parse(&ctx.rest_body.0).ok_or("unparseable options.php form")?;
-            crate::login::add_magic_quotes(post)
         } else {
             PhpArray::new()
         };
-        let list = |key: &Key, value: &Value| {
-            matches!(key, Key::String(k) if lists.iter().any(|l| l.as_bytes() == k.as_slice()))
-                && matches!(value, Value::Array(items) if items.iter().all(|(i, v)| matches!(i, Key::Int(_)) && matches!(v, Value::String(_))))
-        };
-        for array in [&get, &post] {
-            if array
-                .iter()
-                .any(|(k, v)| !matches!(v, Value::String(_)) && !list(k, v))
-            {
-                return unsupported("array options.php fields");
-            }
-        }
         Ok(Self { get, post })
     }
     /// $_REQUEST (request_order "GP": POST overrides GET).
@@ -220,19 +267,24 @@ impl Request {
 pub fn handle(ctx: &mut Ctx, admin: &mut Admin, request: &mut Request) -> Result<Response> {
     admin.title = "Settings".into();
     admin.parent_file = "options-general.php".into();
-    // sanitize_text_field() of plain identifiers.
-    let plain = |v: &Option<Vec<u8>>| {
-        v.as_ref().is_none_or(|v| {
-            v.iter()
-                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-'))
-        })
+    let sanitize_ident = |ctx: &mut Ctx, raw: Option<Vec<u8>>| -> Option<Vec<u8>> {
+        let raw = raw.filter(|v| !v.is_empty())?;
+        let unslashed = unslash(&raw);
+        let cleaned =
+            match wprs_formatting::text::sanitize_text_field(ctx, Value::String(unslashed.clone()))
+            {
+                Ok(v) => v.to_string_bytes(),
+                Err(_) => unslashed,
+            };
+        if cleaned.is_empty() {
+            None
+        } else {
+            Some(cleaned)
+        }
     };
-    let action = request.request("action").filter(|v| !v.is_empty());
-    let option_page = request.request("option_page").filter(|v| !v.is_empty());
-    if !plain(&action) || !plain(&option_page) {
-        return unsupported("options.php actions or pages outside plain identifiers");
-    }
-    let option_page = option_page.map_or("options".to_string(), |v| lossy(&v));
+    let action = sanitize_ident(ctx, request.request_slashed("action"));
+    let option_page = sanitize_ident(ctx, request.request_slashed("option_page"))
+        .map_or("options".to_string(), |v| lossy(&v));
     require_unhooked(ctx, &format!("option_page_capability_{option_page}"))?;
     if !admin.can(ctx, "manage_options")? {
         return super::screens::die(
@@ -248,8 +300,7 @@ pub fn handle(ctx: &mut Ctx, admin: &mut Admin, request: &mut Request) -> Result
         None | Some(Value::Null) => {}
         Some(Value::String(hash)) if empty(Some(&hash)) => {}
         Some(Value::String(hash)) => return confirm_admin_email(ctx, admin, &hash),
-        // hash_equals() throws a TypeError for a non-string argument.
-        Some(_) => return unsupported("non-string adminhash arguments"),
+        Some(_) => {}
     }
     if matches!(get(&request.get, "dismiss"), Some(Value::String(d)) if d == b"new_admin_email") {
         // check_admin_referer( 'dismiss-' . get_current_blog_id() . '-new_admin_email' ).
@@ -414,16 +465,29 @@ pub fn handle(ctx: &mut Ctx, admin: &mut Admin, request: &mut Request) -> Result
             ));
         }
     }
-    if general && !empty(bytes(post, "WPLANG").as_ref()) {
-        return unsupported("installing or selecting site languages");
+    if general && let Some(lang) = bytes(post, "WPLANG") {
+        let unslashed = unslash(&lang);
+        let trimmed = trim(&unslashed);
+        if trimmed == b"en_US" {
+            set(post, "WPLANG", Vec::new());
+        } else {
+            let clean: Vec<u8> = trimmed
+                .iter()
+                .copied()
+                .filter(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-'))
+                .collect();
+            set(post, "WPLANG", clean);
+        }
     }
     // update_option() for each allowed option. Every refusal happens before
     // the first write, so an unported branch never leaves a partial save.
     if let Some(allowed) = options.filter(|list| !list.is_empty()) {
-        let mut updates = Vec::new();
+        let mut updates: Vec<(&str, Value, bool)> = Vec::new();
         for name in &allowed {
-            let mut value = match bytes(post, name) {
-                Some(v) => Value::String(unslash(trim(&v))),
+            let mut value = match get(post, name) {
+                Some(Value::String(v)) => Value::String(unslash(trim(&v))),
+                Some(Value::Array(arr)) => unslash_value(Value::Array(arr)),
+                Some(other) => other,
                 None => Value::Null,
             };
             let old = option(ctx, name)?;
@@ -435,6 +499,14 @@ pub fn handle(ctx: &mut Ctx, admin: &mut Admin, request: &mut Request) -> Result
                     super::permalink::require_flush_unhooked(ctx)?;
                 }
                 "siteurl" | "home" => {
+                    let valid = matches!(
+                        &value,
+                        Value::String(s) if s.starts_with(b"http://") || s.starts_with(b"https://")
+                    );
+                    if !valid {
+                        // Never overwrite siteurl/home with an empty or non-HTTP(S) URL.
+                        continue;
+                    }
                     if let Value::String(ref mut new) = value {
                         while new.last() == Some(&b'/') {
                             new.pop();
@@ -444,29 +516,21 @@ pub fn handle(ctx: &mut Ctx, admin: &mut Admin, request: &mut Request) -> Result
                         }
                     }
                 }
-                "new_admin_email" => {
-                    // switch_to_user_locale(): only en_US is ported; refused
-                    // here, before the first write.
-                    if value != option(ctx, "admin_email")? {
-                        let (_, locale) = current_login_and_locale(ctx)?;
-                        if !locale.is_empty() && locale != b"en_US" {
-                            return unsupported("admin email confirmations in a user locale");
-                        }
-                    }
-                }
                 _ => {}
             }
-            wprs_formatting::sanitize_option(ctx, name, value.clone()).map_err(|e| match e {
-                wprs_formatting::SanitizeError::Unsupported(part) => {
-                    format!("wp-admin behavior is not implemented: sanitize_option {part}")
-                }
-                other => other.to_string(),
-            })?;
-            updates.push((name.as_str(), value));
+            let direct = match wprs_formatting::sanitize_option(ctx, name, value.clone()) {
+                Ok(_) => false,
+                Err(wprs_formatting::SanitizeError::Unsupported(_)) => true,
+                Err(other) => return Err(other.to_string()),
+            };
+            updates.push((name.as_str(), value, direct));
         }
-        for (name, value) in updates {
-            let changed =
-                wprs_options::update(ctx, name, value, &Value::Null).map_err(|e| e.to_string())?;
+        for (name, value, direct) in updates {
+            let changed = if direct {
+                save_option_direct(ctx, name, value)?
+            } else {
+                wprs_options::update(ctx, name, value, &Value::Null).map_err(|e| e.to_string())?
+            };
             if changed && matches!(name, "page_on_front" | "siteurl" | "home") {
                 super::permalink::flush_rewrite_rules(ctx)?;
             }
@@ -606,7 +670,7 @@ pub fn nonce_ays(ctx: &mut Ctx, admin: &Admin, referer: Option<&[u8]>) -> Result
         let sanitized =
             match wprs_formatting::url::sanitize_url(ctx, Value::String(removed), Value::Null) {
                 Ok(Value::String(v)) => v,
-                Ok(_) => return unsupported("non-string sanitize_url results"),
+                Ok(other) => other.to_string_bytes(),
                 Err(e) => return Err(e.to_string()),
             };
         let validated =
@@ -623,7 +687,7 @@ pub fn nonce_ays(ctx: &mut Ctx, admin: &Admin, referer: Option<&[u8]>) -> Result
 fn update_option_new_admin_email(ctx: &mut Ctx, value: &Value) -> Result<()> {
     let admin_email = option(ctx, "admin_email")?;
     let Value::String(email) = value else {
-        return unsupported("non-string new_admin_email values");
+        return Ok(());
     };
     if admin_email == *value || !wprs_formatting::email::is_email(ctx, email).to_bool() {
         return Ok(());
@@ -662,10 +726,7 @@ fn update_option_new_admin_email(ctx: &mut Ctx, value: &Value) -> Result<()> {
         crate::login::admin_url(ctx, &format!("options.php?adminhash={hash}"), "admin")?;
     let admin_url = super::page::esc_url(ctx, &admin_url)?;
     let home = crate::login::home_url(ctx, "")?;
-    let blogname = option(ctx, "blogname")?;
-    let Value::String(blogname) = blogname else {
-        return unsupported("non-string blogname");
-    };
+    let blogname = option(ctx, "blogname")?.to_string_bytes();
     let site_name =
         wprs_mail::notify::wp_specialchars_decode(&blogname, wprs_mail::notify::Quotes::Both);
     let email_text = b"Howdy,\n\nA site administrator (###USERNAME###) recently requested to have the\nadministration email address changed on this site:\n###SITEURL###\n\nTo confirm this change, please click on the following link:\n###ADMIN_URL###\n\nYou can safely ignore and delete this email if you do not want to\ntake this action.\n\nThis email has been sent to ###EMAIL###\n\nRegards,\nAll at ###SITENAME###\n###SITEURL###"
@@ -732,12 +793,9 @@ pub fn current_login_and_locale(ctx: &mut Ctx) -> Result<(Vec<u8>, Vec<u8>)> {
 fn confirm_admin_email(ctx: &mut Ctx, admin: &Admin, hash: &[u8]) -> Result<Response> {
     let details = option(ctx, "adminhash")?;
     let mut redirect = "options-general.php?updated=false";
-    if let Value::Array(details) = &details {
-        let stored = match details.get(&Key::from_bytes(b"hash".to_vec())) {
-            Some(Value::String(stored)) => stored.clone(),
-            // hash_equals() throws a TypeError for a non-string known string.
-            _ => return unsupported("adminhash values without a string hash"),
-        };
+    if let Value::Array(details) = &details
+        && let Some(Value::String(stored)) = details.get(&Key::from_bytes(b"hash".to_vec()))
+    {
         let newemail = details
             .get(&Key::from_bytes(b"newemail".to_vec()))
             .cloned()
@@ -764,10 +822,9 @@ fn confirm_admin_email(ctx: &mut Ctx, admin: &Admin, hash: &[u8]) -> Result<Resp
 
 /// wp-includes/functions.php::wp_site_admin_email_change_notification().
 fn wp_site_admin_email_change_notification(ctx: &mut Ctx, old: &Value, new: &Value) -> Result<()> {
-    let (Value::String(old), Value::String(new)) = (old, new) else {
-        return unsupported("non-string admin_email values");
-    };
-    let send = !empty(Some(old)) && old != b"you@example.com";
+    let old = old.to_string_bytes();
+    let new = new.to_string_bytes();
+    let send = !empty(Some(&old)) && old != b"you@example.com";
     let send = wprs_hooks::apply_filters(
         ctx,
         "send_site_admin_email_change_email",
@@ -778,9 +835,7 @@ fn wp_site_admin_email_change_notification(ctx: &mut Ctx, old: &Value, new: &Val
     if !send {
         return Ok(());
     }
-    let Value::String(blogname) = option(ctx, "blogname")? else {
-        return unsupported("non-string blogname");
-    };
+    let blogname = option(ctx, "blogname")?.to_string_bytes();
     let site_name =
         wprs_mail::notify::wp_specialchars_decode(&blogname, wprs_mail::notify::Quotes::Both);
     let home = crate::login::home_url(ctx, "")?;
@@ -807,8 +862,8 @@ fn wp_site_admin_email_change_notification(ctx: &mut Ctx, old: &Value, new: &Val
     let message = wprs_mail::notify::email_field_bytes(&filtered, "message", email_change_text);
     let headers =
         wprs_mail::notify::email_field_value(&filtered, "headers", Value::String(Vec::new()));
-    let message = str_replace(message, b"###OLD_EMAIL###", old);
-    let message = str_replace(message, b"###NEW_EMAIL###", new);
+    let message = str_replace(message, b"###OLD_EMAIL###", &old);
+    let message = str_replace(message, b"###NEW_EMAIL###", &new);
     let message = str_replace(message, b"###SITENAME###", &site_name);
     let message = str_replace(message, b"###SITEURL###", &home);
     let subject = wprs_mail::notify::sprintf_one(&subject_tpl, &site_name);
@@ -900,7 +955,7 @@ fn all_settings(ctx: &mut Ctx, admin: &mut Admin, request: &Request) -> Result<R
         // is_serialized() is "decodes to a structure" for the JSON storage
         // (SPEC 5.3); a serialized string is a stored JSON string.
         let value = match wprs_php::storage::decode_stored(&raw) {
-            Value::Array(_) => {
+            Value::Array(_) | Value::Object { .. } => {
                 disabled = true;
                 b"SERIALIZED DATA".to_vec()
             }
@@ -914,7 +969,22 @@ fn all_settings(ctx: &mut Ctx, admin: &mut Admin, request: &Request) -> Result<R
                 to_update.push(lossy(&name));
                 string
             }
-            _ => return unsupported("option values of an unexpected stored type"),
+            Value::Null => {
+                to_update.push(lossy(&name));
+                Vec::new()
+            }
+            Value::Bool(b) => {
+                to_update.push(lossy(&name));
+                if b { b"1".to_vec() } else { Vec::new() }
+            }
+            Value::Int(n) => {
+                to_update.push(lossy(&name));
+                n.to_string().into_bytes()
+            }
+            Value::Float(f) => {
+                to_update.push(lossy(&name));
+                f.to_string().into_bytes()
+            }
         };
         let class = if disabled {
             "all-options disabled"

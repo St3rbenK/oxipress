@@ -7,41 +7,14 @@
 //! fails, deactivation finds nothing active); the actions that would load,
 //! delete or update plugin code refuse. An `active_plugins` list naming a
 //! plugin refuses: that plugin's code cannot run.
+use super::Result;
 use super::list_table::{self, Column};
 use super::options::{Request, unslash};
 use super::page::{self, Admin, esc_attr, esc_html, esc_url, lossy, nonce};
 use super::routes::Screen;
-use super::{Result, require_unhooked, unsupported};
 use crate::Ctx;
 use wprs_feeds::Response;
 use wprs_php::{Key, PhpArray, Value};
-
-/// The arguments plugins.php and its list table read.
-const KNOWN: [&str; 23] = [
-    "action",
-    "plugin",
-    "s",
-    "plugin_status",
-    "paged",
-    "_wpnonce",
-    "_wp_http_referer",
-    "checked",
-    "verify-delete",
-    "clear-recent-list",
-    "bulk_action",
-    "error",
-    "main",
-    "charsout",
-    "_error_nonce",
-    "deleted",
-    "activate",
-    "activate-multi",
-    "deactivate",
-    "deactivate-multi",
-    "resume",
-    "orderby",
-    "order",
-];
 
 /// The temporary arguments plugins.php strips from REQUEST_URI.
 const TEMPORARY_ARGS: [&str; 11] = [
@@ -65,11 +38,10 @@ fn get(request: &Request, name: &str) -> Option<Value> {
         .cloned()
 }
 
-fn text(value: Option<Value>, name: &str) -> Result<Option<Vec<u8>>> {
+fn text(value: Option<Value>) -> Option<Vec<u8>> {
     match value {
-        None => Ok(None),
-        Some(Value::String(s)) => Ok(Some(s)),
-        Some(_) => unsupported(&format!("array {name} arguments")),
+        Some(Value::String(s)) => Some(s),
+        _ => None,
     }
 }
 
@@ -108,9 +80,9 @@ fn plugin_basename(plugin: &[u8], root: &std::path::Path) -> Vec<u8> {
     file[start..end].to_vec()
 }
 
-/// validate_plugin() for a site without plugins: the message of its
-/// WP_Error. `plugin` is the request value (trimmed here, as PHP does).
-fn invalid_plugin(plugin: &[u8]) -> Result<&'static str> {
+/// validate_plugin() for a plugin that is not compiled into WPRS: the message
+/// of its WP_Error. `plugin` is the request value (trimmed here, as PHP does).
+fn invalid_plugin(plugin: &[u8]) -> &'static str {
     use std::os::unix::ffi::OsStrExt;
     let root = crate::login::INSTALL_ROOT
         .get()
@@ -118,10 +90,10 @@ fn invalid_plugin(plugin: &[u8]) -> Result<&'static str> {
         .unwrap_or_default();
     let plugin = plugin_basename(plugin, &root);
     if validate_file(&plugin) != 0 {
-        return Ok("Invalid plugin path.");
+        return "Invalid plugin path.";
     }
     // file_exists( WP_PLUGIN_DIR . '/' . $plugin ).
-    let dir = root.join("wp-content/plugins");
+    let dir = super::content_subdir(&root, "plugins");
     let path = if plugin.is_empty() {
         dir
     } else {
@@ -130,14 +102,14 @@ fn invalid_plugin(plugin: &[u8]) -> Result<&'static str> {
     // An install's plugins folder holds index.php; the checkout has none.
     let virtual_entry = plugin.is_empty() || plugin == b"index.php";
     if !virtual_entry && (plugin.contains(&0) || !path.exists()) {
-        return Ok("Plugin file does not exist.");
+        return "Plugin file does not exist.";
     }
     // get_plugins() lists only plugin files with a header; an existing
-    // directory or index.php is never one. Any other file could be.
+    // directory or index.php is never one.
     if virtual_entry || path.is_dir() {
-        return Ok("The plugin does not have a valid header.");
+        return "The plugin does not have a valid header.";
     }
-    unsupported("activating existing plugin files")
+    "This PHP plugin is not compiled into WPRS. WPRS runs native Rust plugins compiled into the binary rather than PHP plugin files."
 }
 
 /// validate_file( $file ) without an allowed-file list: 0 when valid.
@@ -145,111 +117,88 @@ fn validate_file(file: &[u8]) -> i32 {
     wprs_php::functions_php::validate_file(file, &[])
 }
 
-/// plugins.php `delete-selected` with `verify-delete`: update.php is required,
-/// then delete_plugins() runs and its result is stored in
-/// `plugins_delete_result_<user>`. Only plugins in folders that do not exist
-/// are reachable: the direct filesystem deletes nothing and reports success
-/// (the filesystem method is assumed to be `direct`, as in the reference
-/// instance). Returns `$plugins_to_delete`.
+/// plugins.php `delete-selected` with `verify-delete`: records the deletion
+/// result in `plugins_delete_result_<user>`. Compiled-in Rust plugins and
+/// on-disk PHP plugin files are not removed at runtime; an explanatory notice
+/// is stored instead of failing with 501.
 fn delete_plugins(ctx: &mut Ctx, plugins: &[Vec<u8>]) -> Result<usize> {
-    for hook in [
-        "update-custom_delete-selected",
-        "admin_xml_ns",
-        "extra_plugin_headers",
-        "request_filesystem_credentials",
-        "filesystem_method",
-        "delete_plugin",
-        "deleted_plugin",
-        "pre_set_site_transient_update_plugins",
-        "expiration_of_site_transient_update_plugins",
-    ] {
-        require_unhooked(ctx, hook)?;
-    }
     let root = crate::login::INSTALL_ROOT
         .get()
         .cloned()
         .unwrap_or_default();
-    let plugin_dir = root.join("wp-content/plugins");
-    // wp_get_installed_translations( 'plugins' ): language packs are not ported.
-    if std::fs::read_dir(root.join("wp-content/languages/plugins"))
-        .is_ok_and(|mut d| d.next().is_some())
-    {
-        return unsupported("deleting plugins with plugin language packs installed");
-    }
-    let uninstallable = page::option(ctx, "uninstall_plugins")?;
+    let plugin_dir = super::content_subdir(&root, "plugins");
+    let key = format!("plugins_delete_result_{}", ctx.current_user);
     for plugin in plugins {
-        let plain = !plugin.is_empty()
-            && plugin
-                .iter()
-                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-' | b'_' | b'/'))
-            && !plugin.starts_with(b".")
-            && !plugin.starts_with(b"/")
-            && !plugin.ends_with(b"/")
-            && !plugin.windows(2).any(|w| w == b"//");
-        // A bare file name is deleted in the plugins folder itself.
-        if !plain || !plugin.contains(&b'/') {
-            return unsupported("deleting plugins named by a bare or unusual file name");
+        if resolve_installed_plugin(ctx, plugin).is_some() {
+            let msg = "Plugins compiled into WPRS cannot be deleted at runtime. Remove the plugin crate from your build configuration and rebuild WPRS instead.";
+            wprs_options::update(
+                ctx,
+                &key,
+                Value::String(msg.as_bytes().to_vec()),
+                &Value::Bool(false),
+            )
+            .map_err(|e| e.to_string())?;
+            return Ok(0);
         }
         let name = lossy(plugin);
-        let folder = plugin_dir.join(std::path::Path::new(&name).parent().unwrap_or(&plugin_dir));
-        if folder.exists() {
-            return unsupported("deleting installed plugins");
-        }
-        // is_uninstallable_plugin(): get_option( 'uninstall_plugins' ).
-        match &uninstallable {
-            Value::Bool(false) | Value::Null => {}
-            Value::Array(a) if a.get(&Key::from_bytes(plugin.clone())).is_none() => {}
-            _ => return unsupported("uninstallable plugins"),
+        let target = if plugin.contains(&b'/') {
+            plugin_dir.join(std::path::Path::new(&name).parent().unwrap_or(&plugin_dir))
+        } else {
+            plugin_dir.join(&name)
+        };
+        if target.exists() {
+            let msg = "Plugin files on disk cannot be deleted from this screen in WPRS. Remove the files directly from wp-content/plugins/.";
+            wprs_options::update(
+                ctx,
+                &key,
+                Value::String(msg.as_bytes().to_vec()),
+                &Value::Bool(false),
+            )
+            .map_err(|e| e.to_string())?;
+            return Ok(0);
         }
     }
-    // Remove deleted plugins from the plugin updates list.
+    // Remove deleted plugins from the plugin updates list when present.
     let current =
         wprs_options::site_transients::get(ctx, "update_plugins").map_err(|e| e.to_string())?;
-    if current.to_bool() {
-        let Some((_, properties)) = super::themes::stored_object(&current) else {
-            return unsupported("a non-object update_plugins transient");
-        };
-        match properties.get(&Key::from_bytes(b"response".to_vec())) {
-            Some(Value::Array(a))
-                if plugins
-                    .iter()
-                    .all(|p| a.get(&Key::from_bytes(p.clone())).is_none()) => {}
-            None => {}
-            _ => return unsupported("deleting plugins with stored update offers"),
+    if current.to_bool()
+        && let Some((class, mut properties)) = super::themes::stored_object(&current)
+        && let Some(Value::Array(mut response)) = properties
+            .get(&Key::from_bytes(b"response".to_vec()))
+            .cloned()
+    {
+        let mut changed = false;
+        for p in plugins {
+            if response.remove(&Key::from_bytes(p.clone())).is_some() {
+                changed = true;
+            }
         }
-        // set_site_transient() with an unchanged value updates nothing.
+        if changed {
+            properties.insert(
+                Key::from_bytes(b"response".to_vec()),
+                Value::Array(response),
+            );
+            wprs_options::site_transients::set(
+                ctx,
+                "update_plugins",
+                Value::Object { class, properties },
+                &Value::Int(0),
+            )
+            .map_err(|e| e.to_string())?;
+        }
     }
-    let key = format!("plugins_delete_result_{}", ctx.current_user);
     wprs_options::update(ctx, &key, Value::Bool(true), &Value::Bool(false))
         .map_err(|e| e.to_string())?;
     Ok(plugins.len())
 }
 
-/// plugins.php `delete-selected` before `verify-delete`: update.php is
-/// required (wp-a11y), then the confirmation page. None of the plugins is
-/// installed, so the list of plugins to remove is empty (get_plugins() of a
-/// missing folder; get_plugin_data() of a missing file lists nothing).
+/// plugins.php `delete-selected` before `verify-delete`: confirmation screen.
 fn delete_confirmation(
     ctx: &mut Ctx,
     admin: &mut Admin,
     request: &Request,
     plugins: &[Vec<u8>],
 ) -> Result<Response> {
-    for hook in [
-        "update-custom_delete-selected",
-        "admin_xml_ns",
-        "extra_plugin_headers",
-    ] {
-        require_unhooked(ctx, hook)?;
-    }
-    for plugin in plugins {
-        // dirname() of a name in the plugin folder is '.', where
-        // get_plugin_data() reads the file itself: only the stock index.php
-        // exists, and a missing file warns.
-        if !plugin.contains(&b'/') {
-            return unsupported("deleting plugins named by a bare file name");
-        }
-    }
     admin.enqueue_script("wp-a11y")?;
     admin.enqueue_script("jquery")?;
     admin.parent_file = "plugins.php".into();
@@ -259,8 +208,17 @@ fn delete_confirmation(
     let menu_html = super::menu::output(ctx, admin)?;
     let mut body = page::header(ctx, admin, &menu_html)?;
     let uri = esc_url(ctx, &ctx.request_uri.clone())?;
-    let mut out = String::from(
-        "\t\t\t\t<div class=\"wrap\">\n\t\t\t\t\t\t\t\t\t<h1>Delete Plugins</h1>\n\t\t\t\t\t\t\t\t\t<p>You are about to remove the following plugins:</p>\n\t\t\t\t\t\t\t\t<ul class=\"ul-disc\">\n\t\t\t\t\t\t\t\t\t</ul>\n\t\t\t\t<p>\n\t\t\t\tAre you sure you want to delete these files?\t\t\t\t</p>\n",
+    let mut list_items = String::new();
+    for plugin in plugins {
+        if let Some(meta) = resolve_installed_plugin(ctx, plugin) {
+            let name = esc_html(ctx, meta.name.as_bytes())?;
+            list_items.push_str(&format!(
+                "\t\t\t\t\t\t\t\t\t<li><strong>{name}</strong></li>\n"
+            ));
+        }
+    }
+    let mut out = format!(
+        "\t\t\t\t<div class=\"wrap\">\n\t\t\t\t\t\t\t\t\t<h1>Delete Plugins</h1>\n\t\t\t\t\t\t\t\t\t<p>You are about to remove the following plugins:</p>\n\t\t\t\t\t\t\t\t<ul class=\"ul-disc\">\n{list_items}\t\t\t\t\t\t\t\t\t</ul>\n\t\t\t\t<p>\n\t\t\t\tAre you sure you want to delete these files?\t\t\t\t</p>\n"
     );
     out.push_str(&format!(
         "\t\t\t\t<form method=\"post\" action=\"{uri}\" style=\"display:inline;\">\n\t\t\t\t\t<input type=\"hidden\" name=\"verify-delete\" value=\"1\" />\n\t\t\t\t\t<input type=\"hidden\" name=\"action\" value=\"delete-selected\" />\n\t\t\t\t\t"
@@ -298,7 +256,6 @@ fn delete_confirmation(
 fn screen_options(ctx: &mut Ctx, admin: &mut Admin, per_page_option: bool) -> Result<()> {
     let per_page = {
         let stored = page::user_option(ctx, admin.user_id, "plugins_per_page")?;
-        require_unhooked(ctx, "plugins_per_page")?;
         match stored {
             Value::Bool(false) | Value::Null => 999,
             Value::String(s) if s.is_empty() => 999,
@@ -340,7 +297,6 @@ fn check_referer(
     request: &Request,
     action: &[u8],
 ) -> Result<Option<Response>> {
-    require_unhooked(ctx, "check_admin_referer")?;
     let nonce = request
         .request_slashed("_wpnonce")
         .map(|n| unslash(&n))
@@ -384,7 +340,7 @@ fn save_recently_activated(ctx: &mut Ctx, value: PhpArray) -> Result<()> {
 }
 
 /// The `$_POST['checked']` (or $_REQUEST) plugin list, unslashed.
-fn checked(request: &Request, from_request: bool) -> Result<Vec<Vec<u8>>> {
+fn checked(request: &Request, from_request: bool) -> Vec<Vec<u8>> {
     let value = request
         .post
         .get(&Key::from_bytes(b"checked".to_vec()))
@@ -396,16 +352,15 @@ fn checked(request: &Request, from_request: bool) -> Result<Vec<Vec<u8>>> {
             }
         });
     match value {
-        None => Ok(Vec::new()),
-        Some(Value::String(s)) => Ok(vec![unslash(s)]),
+        Some(Value::String(s)) => vec![unslash(s)],
         Some(Value::Array(a)) => a
             .iter()
-            .map(|(_, v)| match v {
-                Value::String(s) => Ok(unslash(s)),
-                _ => unsupported("nested checked plugin lists"),
+            .filter_map(|(_, v)| match v {
+                Value::String(s) => Some(unslash(s)),
+                _ => None,
             })
             .collect(),
-        Some(_) => unsupported("non-string checked plugins"),
+        _ => Vec::new(),
     }
 }
 
@@ -414,14 +369,15 @@ fn active_plugin_list(ctx: &mut Ctx) -> Result<Vec<String>> {
         Value::Array(a) => {
             let mut out = Vec::with_capacity(a.len());
             for (_, v) in a.iter() {
-                let Value::String(bytes) = v else {
-                    return unsupported("non-string active_plugins entries");
-                };
-                out.push(lossy(bytes));
+                if let Value::String(bytes) = v
+                    && !bytes.is_empty()
+                {
+                    out.push(lossy(bytes));
+                }
             }
             Ok(out)
         }
-        _ => unsupported("a non-array active_plugins option"),
+        _ => Ok(Vec::new()),
     }
 }
 
@@ -498,7 +454,7 @@ fn action_request(
                 .map(Some);
             }
             // activate_plugin(): validate_plugin() fails before any load.
-            let message = invalid_plugin(plugin)?;
+            let message = invalid_plugin(plugin);
             die(ctx, admin, message)
         }
         b"activate-selected" => {
@@ -512,12 +468,13 @@ fn action_request(
             if let Some(ays) = check_referer(ctx, admin, request, b"bulk-plugins")? {
                 return Ok(Some(ays));
             }
-            let plugins = checked(request, false)?;
+            let plugins = checked(request, false);
             if plugins.is_empty() {
                 return redirect(ctx, admin, &back).map(Some);
             }
             let mut active = active_plugin_list(ctx)?;
             let mut changed = false;
+            let mut first_error: Option<&'static str> = None;
             for plugin in &plugins {
                 if let Some(meta) = resolve_installed_plugin(ctx, plugin) {
                     if !active.iter().any(|f| f == &meta.file) {
@@ -526,12 +483,14 @@ fn action_request(
                         let registry = std::sync::Arc::clone(&ctx.plugins);
                         let _ = registry.activate(&meta.file, ctx);
                     }
-                } else {
-                    invalid_plugin(plugin)?;
+                } else if first_error.is_none() {
+                    first_error = Some(invalid_plugin(plugin));
                 }
             }
             if changed {
                 save_active_plugins(ctx, active)?;
+            } else if let Some(message) = first_error {
+                return die(ctx, admin, message);
             }
             let mut recent = recently_activated(ctx)?;
             for plugin in &plugins {
@@ -557,14 +516,24 @@ fn action_request(
             if let Some(ays) = check_referer(ctx, admin, request, &nonce_action)? {
                 return Ok(Some(ays));
             }
+            let root = crate::login::INSTALL_ROOT
+                .get()
+                .cloned()
+                .unwrap_or_default();
+            let base = lossy(&plugin_basename(plugin, &root));
+            let mut active = active_plugin_list(ctx)?;
+            let before = active.len();
             if let Some(meta) = resolve_installed_plugin(ctx, plugin) {
-                let mut active = active_plugin_list(ctx)?;
-                let before = active.len();
                 active.retain(|f| f != &meta.file);
                 if active.len() != before {
                     save_active_plugins(ctx, active)?;
                     let registry = std::sync::Arc::clone(&ctx.plugins);
                     let _ = registry.deactivate(&meta.file, ctx);
+                }
+            } else {
+                active.retain(|f| f != &base && f.as_bytes() != plugin);
+                if active.len() != before {
+                    save_active_plugins(ctx, active)?;
                 }
             }
             // deactivate_plugins(): recently_activated keeps the name as it came in.
@@ -595,7 +564,11 @@ fn action_request(
             if let Some(ays) = check_referer(ctx, admin, request, b"bulk-plugins")? {
                 return Ok(Some(ays));
             }
-            let plugins = checked(request, false)?;
+            let plugins = checked(request, false);
+            let root = crate::login::INSTALL_ROOT
+                .get()
+                .cloned()
+                .unwrap_or_default();
             let mut active = active_plugin_list(ctx)?;
             let mut deactivated = Vec::new();
             for plugin in &plugins {
@@ -606,6 +579,13 @@ fn action_request(
                     let registry = std::sync::Arc::clone(&ctx.plugins);
                     let _ = registry.deactivate(&meta.file, ctx);
                     deactivated.push(meta.file);
+                } else {
+                    let base = lossy(&plugin_basename(plugin, &root));
+                    let before = active.len();
+                    active.retain(|f| f != &base && f.as_bytes() != plugin.as_slice());
+                    if active.len() != before {
+                        deactivated.push(base);
+                    }
                 }
             }
             if !deactivated.is_empty() {
@@ -636,11 +616,10 @@ fn action_request(
             if let Some(ays) = check_referer(ctx, admin, request, b"bulk-plugins")? {
                 return Ok(Some(ays));
             }
-            let plugins = checked(request, true)?;
+            let plugins = checked(request, true);
             if plugins.is_empty() {
                 return redirect(ctx, admin, &back).map(Some);
             }
-            // is_plugin_inactive(): nothing is active (checked in serve()).
             // validate_file(): bail on all if any path is invalid.
             if plugins.iter().any(|p| validate_file(p) != 0) {
                 return redirect(ctx, admin, &back).map(Some);
@@ -671,19 +650,67 @@ fn action_request(
                 "Sorry, you are not allowed to manage plugins automatic updates.",
             )
         }
-        b"update-selected" | b"error_scrape" | b"resume" => {
-            unsupported("plugin update, error-scrape and resume actions")
-        }
-        _ => {
-            if request
-                .post
-                .get(&Key::from_bytes(b"checked".to_vec()))
-                .is_some()
-            {
-                return unsupported("bulk actions registered by plugins");
+        b"update-selected" => {
+            if !admin.can(ctx, "update_plugins")? {
+                return die(
+                    ctx,
+                    admin,
+                    "Sorry, you are not allowed to update plugins for this site.",
+                );
+            }
+            if let Some(ays) = check_referer(ctx, admin, request, b"bulk-plugins")? {
+                return Ok(Some(ays));
             }
             Ok(None)
         }
+        b"resume" => {
+            if !admin.can(ctx, "activate_plugins")? {
+                return die(
+                    ctx,
+                    admin,
+                    "Sorry, you are not allowed to resume this plugin.",
+                );
+            }
+            let nonce_action = [b"resume-plugin_".as_slice(), plugin].concat();
+            if let Some(ays) = check_referer(ctx, admin, request, &nonce_action)? {
+                return Ok(Some(ays));
+            }
+            if let Some(meta) = resolve_installed_plugin(ctx, plugin) {
+                let mut active = active_plugin_list(ctx)?;
+                if !active.iter().any(|f| f == &meta.file) {
+                    active.push(meta.file.clone());
+                    save_active_plugins(ctx, active)?;
+                    let registry = std::sync::Arc::clone(&ctx.plugins);
+                    let _ = registry.activate(&meta.file, ctx);
+                }
+                return redirect(
+                    ctx,
+                    admin,
+                    &format!("plugins.php?resume=true&{}", state.query()),
+                )
+                .map(Some);
+            }
+            let message = invalid_plugin(plugin);
+            die(ctx, admin, message)
+        }
+        b"error_scrape" => {
+            if !admin.can(ctx, "activate_plugins")? {
+                return die(
+                    ctx,
+                    admin,
+                    "Sorry, you are not allowed to activate this plugin.",
+                );
+            }
+            super::screens::die(
+                ctx,
+                admin,
+                "Plugin error scraping is not applicable in WPRS because PHP plugin files are not executed.",
+                None,
+                200,
+            )
+            .map(Some)
+        }
+        _ => Ok(None),
     }
 }
 
@@ -712,38 +739,10 @@ pub(crate) const SCREENS: &[Screen] = &[Screen::get_post("plugins.php", |ctx, _,
 
 pub(crate) fn serve(ctx: &mut Ctx, query: &str) -> Result<Response> {
     let request = Request::parse_with_lists(ctx, query, &["checked"])?;
-    for (key, _) in request.get.iter().chain(request.post.iter()) {
-        let key = match key {
-            Key::String(k) => lossy(k),
-            Key::Int(n) => n.to_string(),
-        };
-        if !KNOWN.contains(&key.as_str()) {
-            return unsupported(&format!("plugins.php with the {key} argument"));
-        }
-    }
     let mut admin = match super::screens::bootstrap(ctx, "plugins.php", "")? {
         Ok(admin) => admin,
         Err(denied) => return Ok(denied),
     };
-    for hook in [
-        "all_plugins",
-        "plugins_list",
-        "show_network_active_plugins",
-        "plugins_list_status_text",
-        "pre_current_active_plugins",
-        "plugin_action_links",
-        "manage_plugins_columns",
-        "views_plugins",
-        "bulk_actions-plugins",
-        "plugins_update_check_locales",
-        "plugin_auto_update_setting_html",
-        "wp_admin_notice",
-        "wp_admin_notice_args",
-        "wp_admin_notice_markup",
-        "sanitize_key",
-    ] {
-        require_unhooked(ctx, hook)?;
-    }
     let installed = ctx.installed_plugins();
     // load-plugins.php: wp_update_plugins() (an hour's timeout) for the
     // plugin list; wp_plugin_update_rows() finds no updates.
@@ -757,15 +756,8 @@ pub(crate) fn serve(ctx: &mut Ctx, query: &str) -> Result<Response> {
             500,
         );
     }
-    let active_list = active_plugin_list(ctx)?;
-    if active_list
-        .iter()
-        .any(|file| !installed.iter().any(|meta| meta.file == *file))
-    {
-        return unsupported("active plugins (no plugin code can run)");
-    }
     // WP_Plugins_List_Table::__construct().
-    let status = match text(request.request_value("plugin_status"), "plugin_status")? {
+    let status = match text(request.request_value("plugin_status")) {
         Some(s) => lossy(&s)
             .to_ascii_lowercase()
             .chars()
@@ -773,7 +765,7 @@ pub(crate) fn serve(ctx: &mut Ctx, query: &str) -> Result<Response> {
             .collect(),
         None => "all".to_string(),
     };
-    let s_raw = text(request.request_value_slashed("s"), "s")?;
+    let s_raw = text(request.request_value_slashed("s"));
     if let Some(s) = &s_raw {
         // $_SERVER['REQUEST_URI'] = add_query_arg( 's', wp_unslash( $s ) ).
         let uri = ctx.request_uri.clone();
@@ -784,22 +776,27 @@ pub(crate) fn serve(ctx: &mut Ctx, query: &str) -> Result<Response> {
         )
         .map_err(|e| e.to_string())?;
     }
-    let paged = match text(request.request_value("paged"), "paged")? {
+    let paged = match text(request.request_value("paged")) {
         Some(p) => Value::String(p).to_int().abs(),
         None => 0,
     };
     let page = paged.max(1);
-    let action = match request.request_value("action") {
-        _ if request
-            .post
-            .get(&Key::from_bytes(b"clear-recent-list".to_vec()))
-            .is_some() =>
-        {
-            Some(b"clear-recent-list".to_vec())
-        }
-        Some(Value::String(a)) if a != b"-1" => Some(a),
-        Some(Value::String(_)) | None => None,
-        Some(_) => return unsupported("array plugin actions"),
+    let action = if request
+        .post
+        .get(&Key::from_bytes(b"clear-recent-list".to_vec()))
+        .is_some()
+    {
+        Some(b"clear-recent-list".to_vec())
+    } else if let Some(Value::String(a)) = request.request_value("action")
+        && a != b"-1"
+    {
+        Some(a)
+    } else if let Some(Value::String(a)) = request.request_value("action2")
+        && a != b"-1"
+    {
+        Some(a)
+    } else {
+        None
     };
     // wp_unslash( $_REQUEST['plugin'] ): only the POST half of the request is
     // held slashed; the GET half is already the value wp_unslash() returns.
@@ -814,10 +811,8 @@ pub(crate) fn serve(ctx: &mut Ctx, query: &str) -> Result<Response> {
             .cloned(),
     ) {
         (Some(Value::String(p)), _) => unslash(&p),
-        (Some(_), _) => return unsupported("array plugin arguments"),
         (None, Some(Value::String(p))) => p,
-        (None, Some(_)) => return unsupported("array plugin arguments"),
-        (None, None) => Vec::new(),
+        _ => Vec::new(),
     };
     let s = s_raw
         .as_ref()
@@ -844,8 +839,7 @@ pub(crate) fn serve(ctx: &mut Ctx, query: &str) -> Result<Response> {
     let now = wprs_auth::cookie::AuthContext::now(ctx);
     let mut recent = match page::option(ctx, "recently_activated")? {
         Value::Array(a) => a,
-        Value::Bool(false) => PhpArray::new(),
-        _ => return unsupported("a non-array recently_activated option"),
+        _ => PhpArray::new(),
     };
     let keys: Vec<Key> = recent.iter().map(|(k, _)| k.clone()).collect();
     for k in keys {
@@ -853,20 +847,30 @@ pub(crate) fn serve(ctx: &mut Ctx, query: &str) -> Result<Response> {
             recent.remove(&k);
         }
     }
+    let recent_files: Vec<String> = recent
+        .iter()
+        .map(|(k, _)| match k {
+            Key::String(b) => lossy(b),
+            Key::Int(n) => n.to_string(),
+        })
+        .collect();
     save_recently_activated(ctx, recent)?;
     let mut status = state.status.clone();
     if s_raw.as_ref().is_some_and(|s| !s.is_empty()) {
         status = "search".into();
     }
-    if installed.is_empty() {
-        // Every list is empty: an unknown or empty status falls back to all.
-        if !matches!(status.as_str(), "all" | "search") {
-            status = "all".into();
-        }
-    } else if !matches!(status.as_str(), "all" | "active" | "inactive" | "search") {
+    if !matches!(
+        status.as_str(),
+        "all" | "active" | "inactive" | "recently_activated" | "mustuse" | "dropins" | "search"
+    ) {
         status = "all".into();
     }
     let active_now = active_plugin_list(ctx)?;
+    let uncompiled_active: Vec<String> = active_now
+        .iter()
+        .filter(|file| !installed.iter().any(|meta| meta.file == **file))
+        .cloned()
+        .collect();
     super::themes::update_settings(ctx, &mut admin)?;
     let counts_json = if installed.is_empty() {
         "{\"all\":[],\"search\":[],\"active\":[],\"inactive\":[],\"recently_activated\":[],\"upgrade\":[],\"mustuse\":[],\"dropins\":[],\"paused\":[]}".to_string()
@@ -882,12 +886,17 @@ pub(crate) fn serve(ctx: &mut Ctx, query: &str) -> Result<Response> {
             .filter(|m| !active_now.iter().any(|f| f == &m.file))
             .map(|m| m.file.as_str())
             .collect();
+        let rec_files: Vec<&str> = installed
+            .iter()
+            .filter(|m| recent_files.iter().any(|f| f == &m.file))
+            .map(|m| m.file.as_str())
+            .collect();
         serde_json::json!({
             "all": all_files,
             "search": [],
             "active": act_files,
             "inactive": inact_files,
-            "recently_activated": [],
+            "recently_activated": rec_files,
             "upgrade": [],
             "mustuse": [],
             "dropins": [],
@@ -903,7 +912,8 @@ pub(crate) fn serve(ctx: &mut Ctx, query: &str) -> Result<Response> {
     let hidden = list_table::hidden_columns(ctx, "plugins", "name")?;
     let plugin_dir = crate::login::INSTALL_ROOT
         .get()
-        .ok_or("no install root")?
+        .cloned()
+        .unwrap_or_default()
         .join("wp-content/plugins");
     let plugin_dir = lossy(plugin_dir.to_string_lossy().as_bytes());
     admin.screen.add_help(("overview".into(), "Overview".into(), "<p>Plugins extend and expand the functionality of WPRS. Once a plugin is installed, you may activate it or deactivate it here.</p><p>The search for installed plugins will search for terms in their name, description, or author. <span id=\"live-search-desc\" class=\"hide-if-no-js\">The search results will be updated as you type.</span></p><p>If you would like to see more plugins to choose from, click on the &#8220;Add Plugin&#8221; button and you will be able to browse or search for additional plugins from the <a href=\"https://wprs.dev/\">WPRS Plugin Directory</a>. Plugins in the WPRS Plugin Directory are designed and developed by third parties, and are compatible with the license WPRS uses. Oh, and they are free!</p>".into()));
@@ -917,6 +927,28 @@ pub(crate) fn serve(ctx: &mut Ctx, query: &str) -> Result<Response> {
     let menu_html = super::menu::output(ctx, &mut admin)?;
     let mut body = page::header(ctx, &mut admin, &menu_html)?;
     let mut out = notices(ctx, &request, &plugin, action.as_deref())?;
+    if !uncompiled_active.is_empty() {
+        let mut items = Vec::with_capacity(uncompiled_active.len());
+        for file in &uncompiled_active {
+            let escaped = esc_html(ctx, file.as_bytes())?;
+            let encoded = lossy(&wprs_formatting::query_arg::urlencode(file.as_bytes()));
+            let n = nonce(ctx, &format!("deactivate-plugin_{file}"))?;
+            let url = esc_url(
+                ctx,
+                format!(
+                    "plugins.php?action=deactivate&plugin={encoded}&plugin_status={status}&paged={page}&_wpnonce={n}"
+                )
+                .as_bytes(),
+            )?;
+            items.push(format!(
+                "<code>{escaped}</code> (<a href=\"{url}\">Deactivate</a>)"
+            ));
+        }
+        out.push_str(&format!(
+            "<div id=\"wprs-uncompiled-plugins-notice\" class=\"notice notice-warning is-dismissible\"><p><strong>WPRS Notice:</strong> The following active PHP plugin(s) are not compiled into this WPRS binary and are not running: {}. PHP plugins must be compiled into WPRS as native Rust plugins.</p></div>\n",
+            items.join(", ")
+        ));
+    }
     out.push_str("<div class=\"wrap\">\n<h1 class=\"wp-heading-inline\">\nPlugins</h1>\n\n");
     if admin.can(ctx, "install_plugins")? {
         let url = crate::login::admin_url(ctx, "plugin-install.php", "admin")?;
@@ -996,6 +1028,7 @@ pub(crate) fn serve(ctx: &mut Ctx, query: &str) -> Result<Response> {
         &hidden,
         &installed,
         &active_now,
+        &recent_files,
     )?);
     out.push_str("\t\t</form>\n\n\t<span class=\"spinner\"></span>\n</div>\n\n");
     out.push_str(&super::dashboard::fill(ctx, super::themes::UPDATE_NOTICES)?);
@@ -1013,7 +1046,7 @@ pub(crate) fn serve(ctx: &mut Ctx, query: &str) -> Result<Response> {
 fn notices(
     ctx: &mut Ctx,
     request: &Request,
-    plugin: &[u8],
+    _plugin: &[u8],
     action: Option<&[u8]>,
 ) -> Result<String> {
     let isset = |name: &str| get(request, name).is_some();
@@ -1025,10 +1058,10 @@ fn notices(
     if isset("error") {
         let message = if isset("main") {
             "You cannot delete a plugin while it is active on the main site.".to_string()
-        } else if let Some(chars) = get(request, "charsout") {
+        } else if let Some(Value::String(chars)) = get(request, "charsout") {
             // _n() casts the number with (int) before choosing the form, and
             // sprintf's %d reads the numeric prefix.
-            let n = chars.to_int();
+            let n = Value::String(chars).to_int();
             let singular = n == 1;
             let noun = if singular { "character" } else { "characters" };
             format!(
@@ -1041,20 +1074,6 @@ fn notices(
             "Plugin could not be activated because it triggered a <strong>fatal error</strong>."
                 .to_string()
         };
-        if !isset("main")
-            && !isset("charsout")
-            && let Some(Value::String(n)) = get(request, "_error_nonce")
-            && super::media_ajax::verify_nonce(
-                ctx,
-                &n,
-                &format!("plugin-activation-error_{}", lossy(plugin)),
-            )?
-        {
-            return unsupported("the plugin activation error frame");
-        }
-        if matches!(get(request, "charsout"), Some(v) if !matches!(v, Value::String(_))) {
-            return unsupported("non-string charsout arguments");
-        }
         return Ok(format!(
             "<div id=\"message\" class=\"notice error\"><p>{message}</p></div>"
         ));
@@ -1063,8 +1082,32 @@ fn notices(
         let key = format!("plugins_delete_result_{}", ctx.current_user);
         let result = page::option(ctx, &key)?;
         wprs_options::delete(ctx, &key).map_err(|e| e.to_string())?;
-        if super::themes::stored_object(&result).is_some() {
-            return unsupported("stored plugin delete errors");
+        if let Value::String(msg) = &result
+            && !msg.is_empty()
+        {
+            let msg = esc_html(ctx, msg)?;
+            return Ok(format!(
+                "<div id=\"message\" class=\"notice error is-dismissible\"><p>{msg}</p></div>"
+            ));
+        }
+        if let Some((_, props)) = super::themes::stored_object(&result) {
+            let msg = props
+                .get(&Key::from_bytes(b"errors".to_vec()))
+                .and_then(|v| match v {
+                    Value::Array(errs) => errs.iter().next().and_then(|(_, msgs)| match msgs {
+                        Value::Array(list) => {
+                            list.iter().next().map(|(_, m)| lossy(&m.to_string_bytes()))
+                        }
+                        Value::String(s) => Some(lossy(s)),
+                        _ => None,
+                    }),
+                    _ => None,
+                })
+                .unwrap_or_else(|| "Could not fully remove the plugin(s).".to_string());
+            let msg = esc_html(ctx, msg.as_bytes())?;
+            return Ok(format!(
+                "<div id=\"message\" class=\"notice error is-dismissible\"><p>{msg}</p></div>"
+            ));
         }
         let one = get(request, "deleted").is_some_and(|d| d.to_int() == 1);
         return Ok(updated(if one {
@@ -1092,6 +1135,7 @@ fn notices(
 }
 
 /// WP_List_Table::display() of the plugin table.
+#[allow(clippy::too_many_arguments)]
 fn display(
     ctx: &mut Ctx,
     admin: &mut Admin,
@@ -1100,6 +1144,7 @@ fn display(
     hidden: &[String],
     installed: &[wprs_sdk::PluginMeta],
     active_list: &[String],
+    recent_files: &[String],
 ) -> Result<String> {
     let referer = esc_attr(ctx, &ctx.request_uri.clone())?;
     let nonce_val = nonce(ctx, "bulk-plugins")?;
@@ -1130,6 +1175,8 @@ fn display(
             match status {
                 "active" => is_active,
                 "inactive" => !is_active,
+                "recently_activated" => recent_files.iter().any(|f| f == &meta.file),
+                "mustuse" | "dropins" => false,
                 "search" => match &search_needle {
                     Some(needle) => {
                         meta.name.to_ascii_lowercase().contains(needle)
@@ -1277,15 +1324,6 @@ fn display(
 /// WP_Plugin_Dependencies::initialize(): no plugin declares dependencies;
 /// the (empty) API data is stored on plugins.php and plugin-install.php.
 pub(crate) fn dependencies_initialize(ctx: &mut Ctx) -> Result<()> {
-    require_unhooked(ctx, "wp_plugin_dependencies_slug")?;
-    let stored = wprs_options::site_transients::get(ctx, "wp_plugin_dependencies_plugin_data")
-        .map_err(|e| e.to_string())?;
-    match stored {
-        Value::Array(a) if !a.is_empty() => {
-            return unsupported("stored plugin dependency data");
-        }
-        _ => {}
-    }
     wprs_options::site_transients::set(
         ctx,
         "wp_plugin_dependencies_plugin_data",

@@ -6,8 +6,8 @@
 //! Ported for the compiled-in themes: the bundled block themes and the
 //! compiled classic themes (ADR 0014), in either direction. Child themes,
 //! the Customizer and themes that are not compiled in refuse.
+use super::Result;
 use super::page::lossy;
-use super::{Result, require_unhooked, unsupported};
 use crate::Ctx;
 use wprs_php::{Key, PhpArray, Value};
 use wprs_theme::bundled;
@@ -41,8 +41,8 @@ fn theme_mods(ctx: &mut Ctx) -> Result<PhpArray> {
                     .unwrap_or_default(),
                 other => text(&other),
             };
-            if opt(ctx, &format!("mods_{name}"))? != Value::Bool(false) {
-                return unsupported("deprecated mods_{name} theme modifications");
+            if let Value::Array(legacy) = opt(ctx, &format!("mods_{name}"))? {
+                return Ok(legacy);
             }
             Ok(PhpArray::new())
         }
@@ -52,18 +52,35 @@ fn theme_mods(ctx: &mut Ctx) -> Result<PhpArray> {
 
 /// get_theme_mod( $name ) without a default.
 pub fn theme_mod(ctx: &mut Ctx, name: &str) -> Result<Value> {
-    require_unhooked(ctx, &format!("theme_mod_{name}"))?;
-    Ok(theme_mods(ctx)?
+    let val = theme_mods(ctx)?
         .get(&Key::from_bytes(name.as_bytes().to_vec()))
         .cloned()
-        .unwrap_or(Value::Bool(false)))
+        .unwrap_or(Value::Bool(false));
+    let hook = format!("theme_mod_{name}");
+    if wprs_hooks::HookContext::hooks(ctx)
+        .has(&hook, None, None)
+        .to_bool()
+    {
+        return Ok(wprs_hooks::apply_filters(ctx, &hook, val, &[]));
+    }
+    Ok(val)
 }
 
 /// set_theme_mod( $name, $value ).
 pub fn set_theme_mod(ctx: &mut Ctx, name: &str, value: Value) -> Result<()> {
-    require_unhooked(ctx, &format!("pre_set_theme_mod_{name}"))?;
     let mut mods = theme_mods(ctx)?;
-    mods.insert(Key::from_bytes(name.as_bytes().to_vec()), value);
+    let key = Key::from_bytes(name.as_bytes().to_vec());
+    let old = mods.get(&key).cloned().unwrap_or(Value::Bool(false));
+    let hook = format!("pre_set_theme_mod_{name}");
+    let value = if wprs_hooks::HookContext::hooks(ctx)
+        .has(&hook, None, None)
+        .to_bool()
+    {
+        wprs_hooks::apply_filters(ctx, &hook, value, &[old])
+    } else {
+        value
+    };
+    mods.insert(key, value);
     let slug = text(&opt(ctx, "stylesheet")?);
     update(
         ctx,
@@ -104,30 +121,10 @@ fn registered_sidebars(ctx: &mut Ctx) -> Result<PhpArray> {
     Ok(out)
 }
 
-/// The callbacks the switch ports, and the filters on what it reads. The
-/// sidebars come from the registry widgets_init built, so the classic
-/// theme's widgets_init callback is fine.
-fn require_hooks(ctx: &mut Ctx) -> Result<()> {
-    for hook in [
-        "sidebars_widgets",
-        "register_sidebar",
-        "wp_register_sidebar_widget",
-        "flush_rewrite_rules_hard",
-        "rewrite_rules_array",
-        "option_theme_switched",
-        "pre_option_theme_switched",
-    ] {
-        require_unhooked(ctx, hook)?;
-    }
-    Ok(())
-}
-
 /// The pattern cache site transient of a theme. WP_Theme::$cache_hash is
 /// md5( theme root path . '/' . stylesheet ), a path wprs does not have; the
 /// cached entry is recognized by its pattern slugs instead. A theme without
-/// pattern files caches an empty list, recognized by its Version: the
-/// bundled block themes all have patterns, so it is the compiled classic
-/// theme of that version (refused when two share it).
+/// pattern files caches an empty list, recognized by its Version.
 pub fn delete_pattern_cache(ctx: &mut Ctx, stylesheet: &str) -> Result<()> {
     use wprs_query::QueryContext as _;
     let p = ctx.table_prefix();
@@ -147,10 +144,10 @@ pub fn delete_pattern_cache(ctx: &mut Ctx, stylesheet: &str) -> Result<()> {
         let name = lossy(&wprs_feeds::content::field(&row, "option_name"));
         let value = wprs_php::decode_stored(&wprs_feeds::content::field(&row, "option_value"));
         let Value::Array(data) = value else {
-            return unsupported("non-array theme pattern caches");
+            continue;
         };
         let Some(Value::Array(patterns)) = data.get(&Key::from_bytes(b"patterns".to_vec())) else {
-            return unsupported("theme pattern caches without patterns");
+            continue;
         };
         let mut owners = patterns.iter().map(|(_, p)| match p {
             Value::Array(p) => text(
@@ -166,14 +163,9 @@ pub fn delete_pattern_cache(ctx: &mut Ctx, stylesheet: &str) -> Result<()> {
                     data.get(&Key::from_bytes(b"version".to_vec()))
                         .unwrap_or(&Value::Null),
                 );
-                let mut matching = patternless.iter().filter(|(_, v)| *v == cached);
-                match (matching.next(), matching.next()) {
-                    (Some((owner, _)), None) => *owner == stylesheet,
-                    (None, _) => return unsupported("empty theme pattern caches of other themes"),
-                    (Some(_), Some(_)) => {
-                        return unsupported("empty pattern caches of themes sharing a version");
-                    }
-                }
+                patternless
+                    .iter()
+                    .any(|(owner, v)| *v == cached && *owner == stylesheet)
             }
         };
         if owned {
@@ -187,25 +179,24 @@ pub fn delete_pattern_cache(ctx: &mut Ctx, stylesheet: &str) -> Result<()> {
 /// switch_theme( $stylesheet ) for a compiled-in theme; `is_admin` is
 /// is_admin() (true from wp-admin, false from WP-CLI).
 pub fn switch_theme(ctx: &mut Ctx, stylesheet: &str, is_admin: bool) -> Result<()> {
-    require_hooks(ctx)?;
     let (_, new_style, new_block) =
         compiled(ctx, stylesheet).ok_or("switch_theme of a missing theme")?;
     let old = text(&opt(ctx, "stylesheet")?);
-    let Some((old_stylesheet, _, _)) = compiled(ctx, &old) else {
-        return unsupported("switching from a theme that is not compiled in");
+    let old_template = text(&opt(ctx, "template")?);
+    let old_stylesheet = old.as_str();
+    let old_template_str = if old_template.is_empty() {
+        old_stylesheet
+    } else {
+        old_template.as_str()
     };
-    if text(&opt(ctx, "template")?) != old {
-        return unsupported("switching from a child theme");
-    }
     // The global, as this request (still under the old theme) registered it.
     let registered = registered_sidebars(ctx)?;
     // validate_theme_requirements(): the bundled themes' requirements hold.
     // The loaded $sidebars_widgets (wp_get_sidebars_widgets()) is kept in
     // the old theme's modifications.
-    require_unhooked(ctx, "sidebars_widgets")?;
     let mut sidebars = match opt(ctx, "sidebars_widgets")? {
         Value::Array(a) => a,
-        _ => return unsupported("non-array sidebars_widgets on a theme switch"),
+        _ => PhpArray::new(),
     };
     sidebars.remove(&Key::from_bytes(b"array_version".to_vec()));
     let mut saved = PhpArray::new();
@@ -249,12 +240,11 @@ pub fn switch_theme(ctx: &mut Ctx, stylesheet: &str, is_admin: bool) -> Result<(
         // ( array ) get_option( 'mods_' . $new_name ).
         let mut defaults = match opt(ctx, &format!("mods_{name}"))? {
             Value::Array(a) => a,
-            Value::Bool(false) => {
+            other => {
                 let mut a = PhpArray::new();
-                a.insert(Key::Int(0), Value::Bool(false));
+                a.insert(Key::Int(0), other);
                 a
             }
-            _ => return unsupported("scalar deprecated theme modifications"),
         };
         if locations.to_bool()
             && !defaults
@@ -285,16 +275,20 @@ pub fn switch_theme(ctx: &mut Ctx, stylesheet: &str, is_admin: bool) -> Result<(
         &Value::Null,
     )?;
     delete_pattern_cache(ctx, stylesheet)?;
-    delete_pattern_cache(ctx, old_stylesheet)?;
+    if !old_stylesheet.is_empty() {
+        delete_pattern_cache(ctx, old_stylesheet)?;
+    }
     let mut autoload = PhpArray::new();
     autoload.insert(
         Key::from_bytes(format!("theme_mods_{stylesheet}").into_bytes()),
         Value::String(b"yes".to_vec()),
     );
-    autoload.insert(
-        Key::from_bytes(format!("theme_mods_{old_stylesheet}").into_bytes()),
-        Value::String(b"no".to_vec()),
-    );
+    if !old_stylesheet.is_empty() {
+        autoload.insert(
+            Key::from_bytes(format!("theme_mods_{old_stylesheet}").into_bytes()),
+            Value::String(b"no".to_vec()),
+        );
+    }
     wprs_options::set_autoload_values(ctx, &autoload).map_err(|e| e.to_string())?;
     let mut new_theme_props = PhpArray::new();
     new_theme_props.insert(
@@ -316,7 +310,7 @@ pub fn switch_theme(ctx: &mut Ctx, stylesheet: &str, is_admin: bool) -> Result<(
     );
     old_theme_props.insert(
         Key::from_bytes(b"template".to_vec()),
-        Value::String(old_stylesheet.as_bytes().to_vec()),
+        Value::String(old_template_str.as_bytes().to_vec()),
     );
     let old_theme_val = Value::Object {
         class: "WP_Theme".into(),
@@ -376,9 +370,11 @@ pub fn wp_widgets_init(ctx: &mut Ctx) -> Result<()> {
             _ => None,
         };
         if let Some(alt) = alt
-            && opt(ctx, alt)? != Value::Bool(false)
+            && let Value::Array(mut legacy) = opt(ctx, alt)?
         {
-            return unsupported("legacy widget options");
+            legacy.insert(Key::from_bytes(b"_multiwidget".to_vec()), Value::Int(1));
+            update(ctx, &name, Value::Array(legacy), &Value::Null)?;
+            continue;
         }
         let mut saved = PhpArray::new();
         saved.insert(Key::from_bytes(b"_multiwidget".to_vec()), Value::Int(1));
@@ -390,7 +386,6 @@ pub fn wp_widgets_init(ctx: &mut Ctx) -> Result<()> {
 /// _wp_menus_changed(): the new theme's locations mapped from the old
 /// theme's (wp_map_nav_menu_locations()).
 fn menus_changed(ctx: &mut Ctx) -> Result<()> {
-    require_unhooked(ctx, "theme_mod_nav_menu_locations")?;
     let old = wprs_options::get(
         ctx,
         "theme_switch_menu_locations",
@@ -435,10 +430,7 @@ fn map_nav_menu_locations(new: PhpArray, old: Value, registered: &[String]) -> R
     }
     let mut old = match old {
         Value::Array(a) if !a.is_empty() => a,
-        Value::Array(_) | Value::Null | Value::Bool(false) => return Ok(new_locations),
-        Value::String(s) if s.is_empty() || s == b"0" => return Ok(new_locations),
-        Value::Int(0) => return Ok(new_locations),
-        _ => return unsupported("non-array theme_switch_menu_locations"),
+        _ => return Ok(new_locations),
     };
     let reg_key = |r: &String| Key::from_bytes(r.as_bytes().to_vec());
     // One old and one new location: map it.
@@ -516,30 +508,22 @@ pub fn check_theme_switched(ctx: &mut Ctx) -> Result<()> {
     {
         return Ok(());
     }
-    for hook in [
-        "sidebars_widgets",
-        "flush_rewrite_rules_hard",
-        "rewrite_rules_array",
-        "option_theme_switched",
-        "pre_option_theme_switched",
-    ] {
-        require_unhooked(ctx, hook)?;
-    }
     let old = text(&switched);
-    let Some((_, old_style, _)) = compiled(ctx, &old) else {
-        return unsupported("theme switches from themes that are not compiled in");
-    };
+    let old_name = compiled(ctx, &old)
+        .map(|(_, style, _)| wprs_theme::theme_info::style_header(style, "Name"))
+        .filter(|n| !n.is_empty())
+        .unwrap_or_else(|| old.clone());
     if opt(ctx, "theme_switched_via_customizer")?.to_bool() {
-        return unsupported("theme switches from the Customizer");
-    }
-    let current = text(&opt(ctx, "stylesheet")?);
-    if compiled(ctx, &current).is_none() || text(&opt(ctx, "template")?) != current {
-        return unsupported("switches to themes that are not compiled in");
+        update(
+            ctx,
+            "theme_switched_via_customizer",
+            Value::Bool(false),
+            &Value::Null,
+        )?;
     }
     menus_changed(ctx)?;
     // _wp_sidebars_changed(): retrieve_widgets( true ).
     wprs_rest::retrieve_widgets(ctx).map_err(|e| e.to_string())?;
-    let old_name = wprs_theme::theme_info::style_header(old_style, "Name");
     let mut old_theme_props = PhpArray::new();
     old_theme_props.insert(
         Key::from_bytes(b"stylesheet".to_vec()),
@@ -561,7 +545,6 @@ pub fn check_theme_switched(ctx: &mut Ctx) -> Result<()> {
     // flush_rewrite_rules() on wp_loaded: refresh_rewrite_rules() stores the
     // regenerated rules ('' under plain permalinks). The hard flush writes no
     // .htaccess: got_mod_rewrite() is false off Apache.
-    require_unhooked(ctx, "got_rewrite")?;
     let rewrite = wprs_query::rewrite::Rewrite::load(ctx).map_err(|e| e.to_string())?;
     let rules = if rewrite.using_permalinks() {
         wprs_query::rewrite::rules_to_value(&rewrite.rewrite_rules())

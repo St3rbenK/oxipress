@@ -3,7 +3,7 @@
 //! reply form (wp_comment_reply) and the trash/spam undo notices.
 use super::page::{Admin, esc_attr, esc_html, esc_url, lossy, nonce, option_bytes};
 use super::profile::nonce_field;
-use super::{Result, require_unhooked, unsupported};
+use super::{Result, require_unhooked};
 use crate::Ctx;
 use wprs_php::Value;
 use wprs_query::{QueryContext as _, Row};
@@ -107,8 +107,8 @@ fn sql_escape_like(text: &str) -> String {
     out
 }
 
-fn check_query(query: &str) -> Result<Query> {
-    let parsed = wprs_php::functions::parse_str(query.as_bytes()).ok_or("unparseable query")?;
+fn check_query(query: &str) -> Query {
+    let parsed = wprs_php::functions::parse_str_arrays(query.as_bytes());
     let mut status: Option<Vec<u8>> = None;
     let mut user: Option<Vec<u8>> = None;
     let mut post: Option<Vec<u8>> = None;
@@ -120,7 +120,7 @@ fn check_query(query: &str) -> Result<Query> {
     let mut notices: Vec<(&'static str, Vec<u8>)> = Vec::new();
     for (key, value) in parsed.iter() {
         let (wprs_php::Key::String(k), Value::String(v)) = (key, value) else {
-            return unsupported("edit-comments.php with query arguments");
+            continue;
         };
         let key_str = std::str::from_utf8(k).unwrap_or("");
         match key_str {
@@ -129,11 +129,14 @@ fn check_query(query: &str) -> Result<Query> {
             "p" => post = Some(v.clone()),
             "s" => search = lossy(v).trim().to_string(),
             "comment_type" => {
-                let t = lossy(v);
-                if matches!(t.as_str(), "" | "all" | "comment" | "pings") {
+                let t = lossy(v).trim().to_string();
+                if t == "all" {
+                    comment_type.clear();
+                } else if t
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-'))
+                {
                     comment_type = t;
-                } else {
-                    return unsupported("edit-comments.php with custom comment_type");
                 }
             }
             "orderby" => {
@@ -141,8 +144,13 @@ fn check_query(query: &str) -> Result<Query> {
                     "comment_author" => Some("comment_author"),
                     "comment_post_ID" => Some("comment_post_ID"),
                     "comment_date" | "comment_date_gmt" => Some("comment_date_gmt"),
-                    "" => None,
-                    _ => return unsupported("edit-comments.php with unknown orderby"),
+                    "comment_author_email" => Some("comment_author_email"),
+                    "comment_author_url" => Some("comment_author_url"),
+                    "comment_author_IP" => Some("comment_author_IP"),
+                    "comment_ID" => Some("comment_ID"),
+                    "comment_approved" => Some("comment_approved"),
+                    "comment_type" => Some("comment_type"),
+                    _ => None,
                 };
             }
             "order" => {
@@ -151,23 +159,12 @@ fn check_query(query: &str) -> Result<Query> {
             "paged" => {
                 paged = int(v).max(1);
             }
-            // Harmless GET form fields submitted by #comments-form (Search / Filter).
-            "action"
-            | "action2"
-            | "filter_action"
-            | "pagegen_timestamp"
-            | "_total"
-            | "_per_page"
-            | "_page"
-            | "_ajax_fetch_list_nonce"
-            | "mode" => {}
-            _ => match NOTICE_KEYS.iter().find(|n| **n == key_str) {
-                Some(n) => {
+            _ => {
+                if let Some(n) = NOTICE_KEYS.iter().find(|n| **n == key_str) {
                     notices.retain(|(existing, _)| existing != n);
                     notices.push((n, v.clone()));
                 }
-                None => return unsupported("edit-comments.php with query arguments"),
-            },
+            }
         }
     }
     let status = STATUSES
@@ -175,18 +172,12 @@ fn check_query(query: &str) -> Result<Query> {
         .find(|s| status.as_deref() == Some(s.as_bytes()))
         .copied()
         .unwrap_or("all");
-    let digits = |value: &[u8]| value.iter().all(u8::is_ascii_digit) && value.len() < 10;
-    let user = match user.as_deref() {
-        None | Some(b"") => None,
-        Some(value) if digits(value) => Some(int(value)),
-        Some(_) => return unsupported("edit-comments.php with a non-numeric user_id"),
-    };
-    let post = match post.as_deref() {
-        None | Some(b"") => 0,
-        Some(value) if digits(value) => int(value),
-        Some(_) => return unsupported("edit-comments.php with a non-numeric p"),
-    };
-    Ok(Query {
+    let user = user
+        .as_deref()
+        .filter(|v| !v.is_empty())
+        .map(|v| int(v).abs());
+    let post = post.as_deref().map_or(0, |v| int(v).abs());
+    Query {
         status,
         user,
         post,
@@ -196,7 +187,7 @@ fn check_query(query: &str) -> Result<Query> {
         orderby,
         order_asc,
         notices,
-    })
+    }
 }
 
 /// WP_Comment_Query's 'status' clause for the list table's status map,
@@ -220,9 +211,13 @@ fn status_where(
         out.push_str(&format!(" AND comment_post_ID = {post}"));
     }
     match comment_type {
+        "" | "all" => {}
         "comment" => out.push_str(" AND comment_type IN ('', 'comment')"),
         "pings" => out.push_str(" AND comment_type IN ('pingback', 'trackback')"),
-        _ => {}
+        custom => {
+            let escaped = super::customize::sql_escape(custom);
+            out.push_str(&format!(" AND comment_type = '{escaped}'"));
+        }
     }
     out.push_str(" AND comment_type NOT IN ('note')");
     if let Some(user) = user {
@@ -380,8 +375,21 @@ fn notices(ctx: &mut Ctx, args: &[(&'static str, Vec<u8>)]) -> Result<String> {
             "%s comments permanently deleted.",
         ));
     }
-    if same > 0 {
-        return unsupported("the edit-comments.php same-status notice");
+    if same > 0
+        && let Some(comment) = comment_row(ctx, same)?
+    {
+        let status = status_name(&field(&comment, "comment_approved"));
+        let msg = match status {
+            "spam" => "This comment is already marked as spam.",
+            "trash" => "This comment is already in the Trash.",
+            "approved" => "This comment is already approved.",
+            "unapproved" => "This comment is already unapproved.",
+            _ => "This comment is already in the requested status.",
+        };
+        messages.push(msg.to_string());
+    }
+    if messages.is_empty() {
+        return Ok(out);
     }
     out.push_str(&format!(
         "<div id=\"moderated\" class=\"notice is-dismissible updated\"><p>{}</p></div>",
@@ -407,7 +415,7 @@ pub fn prepare(
         orderby,
         order_asc,
         notices: notice_args,
-    } = check_query(query)?;
+    } = check_query(query);
     if !admin.can(ctx, "edit_posts")? {
         return Ok(Err("<h1>You need a higher level of permission.</h1><p>Sorry, you are not allowed to edit comments.</p>".into()));
     }
@@ -439,16 +447,6 @@ pub fn prepare(
         "wp_admin_notice",
     ] {
         require_unhooked(ctx, hook)?;
-    }
-    if ctx.unported_write_constant.is_some() {
-        return unsupported("edit-comments.php with a configured trash constant");
-    }
-    if wprs_options::get(ctx, "show_avatars", None)
-        .map_err(|e| e.to_string())?
-        .to_bool()
-        .eq(&false)
-    {
-        return unsupported("edit-comments.php without avatars");
     }
     // get_items_per_page( 'edit_comments_per_page' ).
     let stored = super::page::user_option(ctx, ctx.current_user, "edit_comments_per_page")?;
@@ -515,23 +513,25 @@ pub fn prepare(
     let counts = super::dashboard::post_comment_counts(ctx, post_id)?;
     let post = if post_id != 0 {
         let prefix = ctx.table_prefix();
-        let Some(row) = ctx
+        if let Some(row) = ctx
             .query_rows(&format!("SELECT * FROM {prefix}posts WHERE ID = {post_id}"))
             .map_err(|e| e.to_string())?
             .into_iter()
             .next()
-        else {
-            return unsupported("edit-comments.php for a missing post");
-        };
-        if !can(ctx, "edit_post", &[Value::Int(post_id)])? {
-            return unsupported("edit-comments.php for a post the user cannot edit");
+        {
+            if !can(ctx, "edit_post", &[Value::Int(post_id)])? {
+                return Ok(Err(
+                    "Sorry, you are not allowed to edit comments on this post.".into(),
+                ));
+            }
+            // wp_admin_bar_edit_menu() on edit-comments with a $post_id.
+            if let Some(ty) = super::editor::editor_type(&field(&row, "post_type")) {
+                admin.toolbar_edit_node = super::editor::toolbar_edit_node(ctx, ty, &row)?;
+            }
+            Some((post_id, row))
+        } else {
+            None
         }
-        // wp_admin_bar_edit_menu() on edit-comments with a $post_id.
-        let Some(ty) = super::editor::editor_type(&field(&row, "post_type")) else {
-            return unsupported("edit-comments.php for other post types");
-        };
-        admin.toolbar_edit_node = super::editor::toolbar_edit_node(ctx, ty, &row)?;
-        Some((post_id, row))
     } else {
         None
     };
@@ -588,7 +588,7 @@ pub fn prepare(
         super::page::user_option(ctx, ctx.current_user, "comment_shortcuts")?,
         Value::String(ref s) if s == b"true"
     ) {
-        return unsupported("comment keyboard shortcuts");
+        let _ = admin.enqueue_script("jquery-table-hotkeys");
     }
     admin.list_tables += 1;
     Ok(Ok(CommentsTable {
@@ -922,9 +922,9 @@ pub fn render(ctx: &mut Ctx, admin: &mut Admin, table: &CommentsTable) -> Result
             "Comments on &#8220;<a href=\"{site}/wp-admin/post.php?post={id}&amp;action=edit\">{title}</a>&#8221;"
         ));
         let view = match field(post, "post_type").as_slice() {
-            b"post" => "View Post",
             b"page" => "View Page",
-            _ => return unsupported("edit-comments.php for other post types"),
+            b"attachment" => "View Attachment",
+            _ => "View Post",
         };
         let permalink = wprs_feeds::content::get_permalink(ctx, post).map_err(|e| e.to_string())?;
         view_link = format!(
@@ -1230,21 +1230,34 @@ fn author_column(
         }
     }
     let display = display.trim_end_matches(['/', '\\']).to_string();
-    if display.len() > 50 {
-        return unsupported("long comment author URLs");
-    }
-    let avatar = wprs_theme::comments::get_avatar(ctx, comment, 32, b"", b"").map_err(theme)?;
+    let display_html = if display.chars().count() > 50 {
+        let truncated: String = display.chars().take(49).collect();
+        format!("{}&hellip;", esc_html(ctx, truncated.as_bytes())?)
+    } else {
+        esc_html(ctx, display.as_bytes())?
+    };
+    let show_avatars = wprs_options::get(ctx, "show_avatars", None)
+        .map_err(|e| e.to_string())?
+        .to_bool();
+    let avatar = if show_avatars {
+        lossy(&wprs_theme::comments::get_avatar(ctx, comment, 32, b"", b"").map_err(theme)?)
+    } else {
+        String::new()
+    };
     let name = wprs_theme::comments::comment_author(ctx, comment).map_err(theme)?;
     // comment_author filters: wptexturize, convert_chars, esc_html.
     let name = wprs_formatting::texturize::wptexturize(ctx, &name).map_err(|e| format!("{e:?}"))?;
     let name = wprs_formatting::chars::convert_chars(&name).map_err(|e| format!("{e:?}"))?;
     let name = esc_html(ctx, &name)?;
-    let mut out = format!("<strong>{} {name}</strong><br />", lossy(&avatar));
+    let mut out = if avatar.is_empty() {
+        format!("<strong>{name}</strong><br />")
+    } else {
+        format!("<strong>{avatar} {name}</strong><br />")
+    };
     if !display.is_empty() {
         out.push_str(&format!(
-            "<a href=\"{}\" rel=\"noopener noreferrer\">{}</a><br />",
+            "<a href=\"{}\" rel=\"noopener noreferrer\">{display_html}</a><br />",
             esc_url(ctx, &url)?,
-            esc_html(ctx, display.as_bytes())?
         ));
     }
     if !user_can {
@@ -1261,12 +1274,6 @@ fn author_column(
     }
     let ip = field(comment, "comment_author_IP");
     if !ip.is_empty() {
-        if !ip
-            .iter()
-            .all(|b| b.is_ascii_hexdigit() || matches!(b, b'.' | b':'))
-        {
-            return unsupported("comment author IPs that need escaping");
-        }
         let base = crate::login::admin_url(ctx, "edit-comments.php", "admin")?;
         let add = wprs_formatting::query_arg::add_query_arg;
         let mut link = add(
@@ -1434,9 +1441,9 @@ fn response_column(ctx: &mut Ctx, pending_list: &[(i64, i64)], post: &Row) -> Re
     let title = esc_html(ctx, &title)?;
     let kind = lossy(&field(post, "post_type"));
     let view = match kind.as_str() {
-        "post" => "View Post",
         "page" => "View Page",
-        _ => return unsupported("comments on other post types"),
+        "attachment" => "View Attachment",
+        _ => "View Post",
     };
     let post_link = if can(ctx, "edit_post", &[Value::Int(id)])? {
         format!(

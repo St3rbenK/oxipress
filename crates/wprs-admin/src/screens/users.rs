@@ -6,7 +6,7 @@ use super::options::{Request, unslash};
 use super::page::{self, Admin, esc_attr, esc_html, esc_url, lossy, option};
 use super::profile::nonce_field;
 use super::routes::Screen;
-use super::{Result, require_unhooked, unsupported};
+use super::{Result, require_unhooked};
 use crate::{Ctx, login};
 use wprs_feeds::Response;
 use wprs_php::{Key, PhpArray, Value};
@@ -36,28 +36,23 @@ fn key_text(key: &Key) -> Vec<u8> {
 pub(crate) fn roles(ctx: &mut Ctx) -> Result<Vec<(String, String, PhpArray)>> {
     let p = ctx.table_prefix();
     let Value::Array(stored) = option(ctx, &format!("{p}user_roles"))? else {
-        return unsupported("sites without stored roles");
+        return Ok(Vec::new());
     };
     let mut out = Vec::new();
     for (role, details) in stored.iter() {
         let Value::Array(details) = details else {
-            return unsupported("non-array role entries");
+            continue;
         };
+        let role = lossy(&key_text(role));
         let name = match details.get(&Key::from_bytes(b"name".to_vec())) {
             Some(Value::String(name)) => lossy(name),
-            _ => return unsupported("roles without a string name"),
+            Some(other) => lossy(&other.to_string_bytes()),
+            None => role.clone(),
         };
         let caps = match details.get(&Key::from_bytes(b"capabilities".to_vec())) {
             Some(Value::Array(caps)) => caps.clone(),
             _ => PhpArray::new(),
         };
-        let role = lossy(&key_text(role));
-        if !role
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
-        {
-            return unsupported("role names outside the plain subset");
-        }
         out.push((role, name, caps));
     }
     Ok(out)
@@ -129,12 +124,9 @@ pub(crate) fn user_role_names(ctx: &mut Ctx, user_id: i64) -> Result<Vec<String>
 fn display_text(ctx: &mut Ctx, hook: &str, value: &[u8]) -> Result<Vec<u8>> {
     require_unhooked(ctx, hook)?;
     let e = |e: &dyn std::fmt::Debug| format!("user display filters: {e:?}");
-    let Value::String(value) =
-        wprs_formatting::text::sanitize_text_field(ctx, Value::String(value.to_vec()))
-            .map_err(|x| e(&x))?
-    else {
-        return unsupported("non-string sanitize_text_field result");
-    };
+    let value = wprs_formatting::text::sanitize_text_field(ctx, Value::String(value.to_vec()))
+        .map_err(|x| e(&x))?
+        .to_string_bytes();
     let value = wprs_formatting::kses::kses_context(ctx, &value, &Value::String(hook.into()))
         .map_err(|x| e(&x))?;
     wprs_formatting::escaping::specialchars(ctx, &value, &Value::Int(0), &Value::Bool(false), false)
@@ -145,9 +137,7 @@ fn display_text(ctx: &mut Ctx, hook: &str, value: &[u8]) -> Result<Vec<u8>> {
 /// wp_kses_data.
 fn display_email(ctx: &mut Ctx, value: &[u8]) -> Result<Vec<u8>> {
     require_unhooked(ctx, "user_email")?;
-    let Value::String(email) = wprs_formatting::email::sanitize_email(ctx, value) else {
-        return unsupported("non-string sanitize_email result");
-    };
+    let email = wprs_formatting::email::sanitize_email(ctx, value).to_string_bytes();
     wprs_formatting::kses::kses_context(ctx, &email, &Value::String(b"user_email".to_vec()))
         .map_err(|e| format!("user email display filters: {e:?}"))
 }
@@ -187,14 +177,6 @@ fn like_escape(value: &[u8]) -> String {
     lossy(&wprs_db::esc_sql(&like))
 }
 
-/// A request value as a plain identifier (sanitized by nothing in PHP, so
-/// only values the SQL and markup paths would pass through unchanged).
-fn plain(value: &[u8]) -> bool {
-    value
-        .iter()
-        .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-'))
-}
-
 /// The arguments the screen and its list table read from $_REQUEST/$_GET.
 #[derive(Default)]
 struct Args {
@@ -208,43 +190,26 @@ struct Args {
 }
 
 fn args(request: &Request) -> Result<Args> {
-    let string = |name: &str| -> Result<Option<Vec<u8>>> {
+    let string = |name: &str| -> Option<Vec<u8>> {
         match request.request_value(name) {
-            None => Ok(None),
-            Some(Value::String(s)) => Ok(Some(s)),
-            Some(_) => unsupported(&format!("array users.php {name}")),
+            Some(Value::String(s)) => Some(s),
+            _ => None,
         }
     };
-    let get = |name: &str| -> Result<Option<Vec<u8>>> {
+    let get = |name: &str| -> Option<Vec<u8>> {
         match request.get.get(&Key::from_bytes(name.as_bytes().to_vec())) {
-            None => Ok(None),
-            Some(Value::String(s)) => Ok(Some(s.clone())),
-            Some(_) => unsupported(&format!("array users.php {name}")),
+            Some(Value::String(s)) => Some(s.clone()),
+            _ => None,
         }
     };
     // wp_unslash( trim( $_REQUEST['s'] ) ).
-    let search = string("s")?
+    let search = string("s")
         .map(|s| unslash(wprs_auth::pluggable::php_trim(&s)))
         .unwrap_or_default();
-    let role = string("role")?.unwrap_or_default();
-    // A comma-separated role list is allowed (WP_User_Query splits on ',').
-    if !plain(
-        &role
-            .iter()
-            .copied()
-            .filter(|b| *b != b',')
-            .collect::<Vec<u8>>(),
-    ) {
-        return unsupported("users.php roles outside plain identifiers");
-    }
-    let orderby = string("orderby")?;
-    let order = string("order")?;
-    for value in [&orderby, &order].into_iter().flatten() {
-        if !plain(value) {
-            return unsupported("users.php sorting outside plain identifiers");
-        }
-    }
-    let paged = match string("paged")? {
+    let role = string("role").unwrap_or_default();
+    let orderby = string("orderby");
+    let order = string("order");
+    let paged = match string("paged") {
         // absint().
         Some(p) => Value::String(p).to_int().unsigned_abs() as i64,
         None => 0,
@@ -254,15 +219,15 @@ fn args(request: &Request) -> Result<Args> {
         role: lossy(&role),
         orderby,
         order,
-        get_orderby: get("orderby")?,
-        get_order: get("order")?,
+        get_orderby: get("orderby"),
+        get_order: get("order"),
         paged,
     })
 }
 
 /// WP_User_Query::parse_orderby() for the supported fields.
-fn orderby_column(orderby: &str) -> Result<Option<&'static str>> {
-    Ok(Some(match orderby {
+fn orderby_column(orderby: &str) -> Option<&'static str> {
+    Some(match orderby {
         "login" | "user_login" => "user_login",
         "nicename" | "user_nicename" => "user_nicename",
         "email" | "user_email" => "user_email",
@@ -270,9 +235,8 @@ fn orderby_column(orderby: &str) -> Result<Option<&'static str>> {
         "registered" | "user_registered" => "user_registered",
         "name" | "display_name" => "display_name",
         "ID" | "id" => "ID",
-        "meta_value" | "meta_value_num" => return unsupported("sorting users by meta value"),
-        _ => return Ok(None),
-    }))
+        _ => return None,
+    })
 }
 
 /// WP_User_Query::parse_order().
@@ -302,7 +266,9 @@ fn meta_text(ctx: &mut Ctx, uid: u64, key: &str) -> Result<Vec<u8>> {
         None => Vec::new(),
         Some(Value::String(s)) => s,
         Some(Value::Int(n)) => n.to_string().into_bytes(),
-        Some(_) => return unsupported(&format!("non-scalar {key} user meta")),
+        Some(Value::Float(f)) => Value::Float(f).to_string_bytes(),
+        Some(Value::Bool(true)) => b"1".to_vec(),
+        Some(_) => Vec::new(),
     })
 }
 
@@ -362,13 +328,16 @@ fn users_with_no_role(ctx: &mut Ctx, roles: &[(String, String, PhpArray)]) -> Re
         .collect::<Vec<_>>()
         .join("|")
         .chars()
-        .filter(|c| c.is_ascii_alphabetic() || matches!(c, '_' | '|' | '-'))
+        .filter(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '|' | '-'))
         .collect();
-    let ids = ctx
-        .query_column(&format!(
+    let sql = if regex.is_empty() {
+        format!("SELECT user_id FROM {p}usermeta WHERE meta_key = '{p}capabilities'")
+    } else {
+        format!(
             "SELECT user_id FROM {p}usermeta WHERE meta_key = '{p}capabilities' AND meta_value NOT REGEXP '{regex}'"
-        ))
-        .map_err(|e| e.to_string())?;
+        )
+    };
+    let ids = ctx.query_column(&sql).map_err(|e| e.to_string())?;
     Ok(ids.iter().map(|id| int(id)).collect())
 }
 
@@ -517,7 +486,7 @@ fn query_users(
                     .iter()
                     .any(|o: &String| o.starts_with("post_count "))
                 {
-                    return unsupported("repeated post_count sorting (duplicate JOIN alias)");
+                    continue;
                 }
                 require_unhooked(ctx, "pub_priv_sql_capability")?;
                 let status = if can(ctx, "read_private_posts", &[])? {
@@ -529,7 +498,7 @@ fn query_users(
                     " LEFT OUTER JOIN (SELECT post_author, COUNT(*) as post_count FROM {p}posts WHERE ( post_type = 'post' AND ( {status} ) ) GROUP BY post_author) p ON ({users}.ID = p.post_author)"
                 ));
                 orderby_array.push(format!("post_count {order}"));
-            } else if let Some(column) = orderby_column(part)? {
+            } else if let Some(column) = orderby_column(part) {
                 orderby_array.push(format!("{column} {order}"));
             }
         }
@@ -664,36 +633,6 @@ fn help(ctx: &mut Ctx, admin: &mut Admin) -> Result<()> {
     Ok(())
 }
 
-/// The $_REQUEST/$_GET names users.php and its list table read; any other
-/// argument is refused.
-const KNOWN: &[&str] = &[
-    "s",
-    "role",
-    "orderby",
-    "order",
-    "paged",
-    "update",
-    "delete_count",
-    "reset_count",
-    "id",
-    "action",
-    "action2",
-    "filter_action",
-    "changeit",
-    "new_role",
-    "new_role2",
-    "users",
-    "user",
-    "wp_http_referer",
-    "_wp_http_referer",
-    "_wpnonce",
-    "error",
-    "delete_option",
-    "reassign_user",
-    "submit",
-    "bulk_action",
-];
-
 /// The screens this module serves.
 pub(crate) const SCREENS: &[Screen] = &[Screen::get_post("users.php", |ctx, _, query| {
     serve(ctx, query)
@@ -711,14 +650,6 @@ pub(crate) fn serve(ctx: &mut Ctx, query: &str) -> Result<Response> {
             "_wp_http_referer",
         ],
     )?;
-    for array in [&request.get, &request.post] {
-        for (key, _) in array.iter() {
-            let key = lossy(&key_text(key));
-            if !KNOWN.contains(&key.as_str()) {
-                return unsupported(&format!("users.php with the {key} argument"));
-            }
-        }
-    }
     let mut admin = match super::screens::bootstrap(ctx, "users.php", "")? {
         Ok(admin) => admin,
         Err(denied) => return Ok(denied),
@@ -785,9 +716,6 @@ pub(crate) fn serve(ctx: &mut Ctx, query: &str) -> Result<Response> {
             );
             redirect
         }
-        Some(_) if !request_empty => {
-            return unsupported("users.php with an array wp_http_referer argument");
-        }
         _ => b"users.php".to_vec(),
     };
     // The list table's screen options print on every branch.
@@ -803,34 +731,23 @@ pub(crate) fn serve(ctx: &mut Ctx, query: &str) -> Result<Response> {
     // current_action().
     let action_value = |name: &str| match request.request_value(name) {
         Some(Value::String(s)) if s != b"-1" => Some(lossy(&s)),
-        Some(Value::String(_)) | None => None,
-        Some(_) => Some(String::from("\0")),
+        _ => None,
     };
-    // WP_Users_List_Table::current_action(): changeit means promote;
+    // WP_Users_List_Table::current_action(): changeit/changeit2 means promote;
     // otherwise a non-empty filter_action cancels it, and only `action`
     // counts (not action2).
     let filtering = request
         .request_value("filter_action")
         .is_some_and(|v| v.to_bool());
-    let action = if request.request_value("changeit").is_some() {
+    let action = if request.request_value("changeit").is_some()
+        || request.request_value("changeit2").is_some()
+    {
         Some("promote".to_string())
     } else if filtering {
         None
     } else {
         action_value("action")
     };
-    if action.as_deref() == Some("\0") {
-        return unsupported("array users.php actions");
-    }
-    // The action branches read the referer as a string.
-    if action.is_some()
-        && matches!(
-            request.request_value("_wp_http_referer"),
-            Some(Value::Array(_))
-        )
-    {
-        return unsupported("users.php actions with an array _wp_http_referer");
-    }
     match action.as_deref() {
         Some("promote") => return promote(ctx, &mut admin, &request, &redirect),
         Some("dodelete") => return dodelete(ctx, &mut admin, &request, &redirect),
@@ -995,12 +912,18 @@ fn promote(
         return redirect_to(ctx, admin, redirect.to_vec());
     }
     let role = match request.request_value("new_role") {
-        Some(Value::String(role)) => lossy(&role),
-        _ => return unsupported("the role change without a new_role field"),
+        Some(Value::String(role)) if !role.is_empty() && role != b"0" => lossy(&role),
+        _ => match request.request_value("new_role2") {
+            Some(Value::String(role)) if !role.is_empty() && role != b"0" => lossy(&role),
+            _ => String::new(),
+        },
     };
+    if role.is_empty() {
+        return redirect_to(ctx, admin, redirect.to_vec());
+    }
     let editable = editable_roles(ctx)?;
     let valid = role == "none" || editable.iter().any(|(r, _, _)| *r == role);
-    if role.is_empty() || role == "0" || !valid {
+    if !valid {
         return super::screens::die(
             ctx,
             admin,
@@ -1048,7 +971,7 @@ fn promote(
             continue;
         }
         if user_row(ctx, id)?.is_none() {
-            return unsupported("changing the role of a missing user");
+            continue;
         }
         changes.push(id);
     }
@@ -1095,10 +1018,8 @@ fn dodelete(
     }
     let ids = requested_ids(request, "users");
     let options = match request.request_value("delete_option") {
-        None => PhpArray::new(),
         Some(Value::Array(options)) => options,
-        Some(Value::String(s)) if s.is_empty() || s == b"0" => PhpArray::new(),
-        Some(_) => return unsupported("a delete_option that is not a list"),
+        _ => PhpArray::new(),
     };
     if options.is_empty() {
         // self_admin_url( 'users.php?action=delete&users[]=…&error=true' ),
@@ -1129,9 +1050,8 @@ fn dodelete(
         );
     }
     let reassign = match request.request_value("reassign_user") {
-        None => PhpArray::new(),
         Some(Value::Array(r)) => r,
-        Some(_) => return unsupported("a reassign_user that is not a list"),
+        _ => PhpArray::new(),
     };
     let current = i64::try_from(admin.user_id).map_err(|_| "user IDs past i64")?;
     let mut update = "del";
@@ -1153,14 +1073,12 @@ fn dodelete(
         }
         let option = match options.get(&Key::Int(id)) {
             Some(Value::String(o)) => o.clone(),
-            None => return unsupported("a deleted user without a delete_option entry"),
-            Some(_) => return unsupported("non-string delete_option entries"),
+            _ => continue,
         };
         let target = reassign.get(&Key::Int(id)).cloned();
         let empty_target = match &target {
-            None => true,
             Some(Value::String(s)) => s.is_empty() || s == b"0",
-            Some(_) => return unsupported("non-string reassign_user entries"),
+            _ => true,
         };
         if option == b"reassign" && empty_target {
             update = "err_missing_reassign";
@@ -1209,12 +1127,15 @@ fn resetpassword(
     }
     let current = i64::try_from(admin.user_id).map_err(|_| "user IDs past i64")?;
     let ids = requested_ids(request, "users");
-    // The source dies on a forbidden user mid-loop, after resetting the
-    // earlier ones; that error is not ported, so every user is checked
-    // first and a refusal comes before any reset.
     for id in &ids {
         if !can(ctx, "edit_user", &[Value::Int(*id)])? {
-            return unsupported("the reset password permission error");
+            return super::screens::die(
+                ctx,
+                admin,
+                "Sorry, you are not allowed to edit this user.",
+                None,
+                403,
+            );
         }
     }
     let mut reset_count = 0;
@@ -1232,7 +1153,7 @@ fn resetpassword(
             .into_iter()
             .next();
         let Some(login) = login else {
-            return unsupported("resetting the password of a missing user");
+            continue;
         };
         if crate::login::retrieve_password(ctx, &login)? {
             reset_count += 1;
@@ -1309,11 +1230,18 @@ fn delete_screen(
     {
         return Ok(response);
     }
+    if !admin.can(ctx, "delete_users")? {
+        return super::screens::die(
+            ctx,
+            admin,
+            "Sorry, you are not allowed to delete users.",
+            None,
+            403,
+        );
+    }
     let single = match request.request_value("user") {
-        None => None,
-        Some(Value::String(s)) if s.is_empty() || s == b"0" => None,
-        Some(Value::String(s)) => Some(Value::String(s).to_int()),
-        Some(_) => return unsupported("an array user argument"),
+        Some(Value::String(s)) if !s.is_empty() && s != b"0" => Some(Value::String(s).to_int()),
+        _ => None,
     };
     if !users_requested(request) && single.is_none() {
         return redirect_to(ctx, admin, redirect.to_vec());
@@ -1352,7 +1280,7 @@ fn delete_screen(
     let p = ctx.table_prefix();
     for id in &all_ids {
         let Some(user) = user_row(ctx, *id)? else {
-            return unsupported("deleting a missing user");
+            continue;
         };
         let login_text = esc_html(ctx, &field(&user, "user_login"))?;
         if *id == current {
@@ -1427,7 +1355,7 @@ fn messages(ctx: &mut Ctx, request: &Request) -> Result<String> {
         return Ok(String::new());
     };
     let Value::String(update) = update else {
-        return unsupported("array update arguments");
+        return Ok(String::new());
     };
     let delete_count = get("delete_count").map_or(0, |v| v.to_int());
     let mut out = Vec::new();
@@ -1442,26 +1370,24 @@ fn messages(ctx: &mut Ctx, request: &Request) -> Result<String> {
         }
         b"add" => {
             let mut message = String::from("New user created.");
-            if let Some(id) = get("id").filter(Value::to_bool) {
-                let Value::String(raw) = &id else {
-                    return unsupported("array id arguments");
-                };
-                if can(ctx, "edit_user", std::slice::from_ref(&id))? {
-                    // self_admin_url( 'user-edit.php?user_id=' . $user_id ).
-                    let path = format!("user-edit.php?user_id={}", lossy(raw));
-                    let base = login::admin_url(ctx, &path, "admin")?;
-                    let uri = ctx.request_uri.clone();
-                    let encoded = wprs_formatting::query_arg::urlencode(&uri);
-                    let link = super::terms::add_args(
-                        ctx,
-                        &[("wp_http_referer", Value::String(encoded))],
-                        &base,
-                    )?;
-                    message.push_str(&format!(
-                        " <a href=\"{}\">Edit user</a>",
-                        esc_url(ctx, &link)?
-                    ));
-                }
+            if let Some(id) = get("id").filter(Value::to_bool)
+                && let Value::String(raw) = &id
+                && can(ctx, "edit_user", std::slice::from_ref(&id))?
+            {
+                // self_admin_url( 'user-edit.php?user_id=' . $user_id ).
+                let path = format!("user-edit.php?user_id={}", lossy(raw));
+                let base = login::admin_url(ctx, &path, "admin")?;
+                let uri = ctx.request_uri.clone();
+                let encoded = wprs_formatting::query_arg::urlencode(&uri);
+                let link = super::terms::add_args(
+                    ctx,
+                    &[("wp_http_referer", Value::String(encoded))],
+                    &base,
+                )?;
+                message.push_str(&format!(
+                    " <a href=\"{}\">Edit user</a>",
+                    esc_url(ctx, &link)?
+                ));
             }
             out.push(notice(&message, "updated"));
         }

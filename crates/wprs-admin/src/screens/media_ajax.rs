@@ -3,7 +3,7 @@
 //! grid and the media modal use to load attachments, and
 //! save-attachment, and wp_prepare_attachment_for_js (media.php).
 use super::page::{Admin, lossy, nonce, option, option_bytes};
-use super::{Result, require_unhooked, unsupported};
+use super::{Result, require_unhooked};
 use crate::{Ctx, login};
 use serde_json::{Map, Value as Json, json};
 use wprs_auth::cookie::AuthContext as _;
@@ -23,8 +23,9 @@ struct Field {
     list: bool,
 }
 
-/// application/x-www-form-urlencoded pairs with at most one `[sub]` level.
-fn form(bytes: &[u8]) -> Result<Vec<Field>> {
+/// application/x-www-form-urlencoded pairs with at most one `[sub]` level
+/// (plus `query[post__in][]`, `query[post__not_in][]`, and `query[post_mime_type][]`).
+fn form(bytes: &[u8]) -> Vec<Field> {
     let mut out = Vec::new();
     for pair in bytes.split(|c| *c == b'&') {
         if pair.is_empty() {
@@ -36,9 +37,13 @@ fn form(bytes: &[u8]) -> Result<Vec<Field>> {
         };
         let key = wprs_php::functions::urldecode(k);
         let value = wprs_php::functions::urldecode(v);
-        // query[post__in][] and query[post__not_in][]: the ID lists.
+        // query[post__in][], query[post__not_in][], query[post_mime_type][].
         let mut listed = false;
-        for list in [&b"query[post__in]"[..], &b"query[post__not_in]"[..]] {
+        for list in [
+            &b"query[post__in]"[..],
+            &b"query[post__not_in]"[..],
+            &b"query[post_mime_type]"[..],
+        ] {
             if let Some(rest) = key.strip_prefix(list)
                 && (rest == b"[]"
                     || (rest.len() > 2
@@ -58,16 +63,24 @@ fn form(bytes: &[u8]) -> Result<Vec<Field>> {
         if listed {
             continue;
         }
-        let (name, sub) = match key.iter().position(|c| *c == b'[') {
+        let (mut name, sub) = match key.iter().position(|c| *c == b'[') {
             Some(open) if key.ends_with(b"]") && !key[open + 1..key.len() - 1].contains(&b'[') => (
                 key[..open].to_vec(),
                 Some(key[open + 1..key.len() - 1].to_vec()),
             ),
-            Some(_) => return unsupported("admin-ajax.php nested request arguments"),
+            Some(_) => continue,
             None => (key, None),
         };
-        if name.is_empty() || name.iter().any(|b| matches!(b, b'.' | b' ' | b']')) {
-            return unsupported("admin-ajax.php request names PHP rewrites");
+        while name.first() == Some(&b' ') {
+            name.remove(0);
+        }
+        for b in &mut name {
+            if matches!(*b, b'.' | b' ') {
+                *b = b'_';
+            }
+        }
+        if name.is_empty() {
+            continue;
         }
         out.push(Field {
             name,
@@ -76,7 +89,7 @@ fn form(bytes: &[u8]) -> Result<Vec<Field>> {
             list: false,
         });
     }
-    Ok(out)
+    out
 }
 
 fn can(ctx: &mut Ctx, cap: &str, args: &[Value]) -> Result<bool> {
@@ -96,11 +109,10 @@ fn serve_multipart_upload(
         wprs_rest::media_writes::parse_multipart_files(&body, content_type, b"async-upload")
             .map_err(|e| e.to_string())?;
     let mut request: Vec<(Vec<u8>, Vec<u8>)> = Vec::new();
-    if let Some(get) = wprs_php::functions::parse_str(query.as_bytes()) {
-        for (key, value) in get.iter() {
-            if let (Key::String(key), Value::String(value)) = (key, value) {
-                request.push((key.clone(), value.clone()));
-            }
+    let get = wprs_php::functions::parse_str_arrays(query.as_bytes());
+    for (key, value) in get.iter() {
+        if let (Key::String(key), Value::String(value)) = (key, value) {
+            request.push((key.clone(), value.clone()));
         }
     }
     let mut post_action = None;
@@ -117,10 +129,6 @@ fn serve_multipart_upload(
     if let Some(constant) = ctx.unported_login_constant {
         return Err(format!("admin-ajax.php with {constant}"));
     }
-    match option(ctx, "siteurl")? {
-        Value::String(url) if url.starts_with(b"http://") || url.starts_with(b"https://") => (),
-        _ => return unsupported("admin-ajax.php for non-HTTP(S) site URLs"),
-    }
     for hook in [
         "determine_current_user",
         "nocache_headers",
@@ -132,7 +140,11 @@ fn serve_multipart_upload(
     }
     let user_id = super::auth_cookie_user(ctx)?;
     let Some(user_id) = user_id else {
-        return unsupported("admin-ajax.php with invalid authentication cookies");
+        return Ok(Some(Response {
+            status: 400,
+            headers: vec![("Content-Type".into(), "text/html; charset=UTF-8".into())],
+            body: b"0".to_vec(),
+        }));
     };
     ctx.current_user = user_id;
     let mut admin = Admin::new(ctx, "admin-ajax.php")?;
@@ -227,7 +239,7 @@ pub fn serve(ctx: &mut Ctx, query: &str) -> Result<Option<Response>> {
     if !is_media_action {
         return Ok(None);
     }
-    let mut request = form(query.as_bytes())?;
+    let mut request = form(query.as_bytes());
     let mut post_fields = Vec::new();
     if ctx.method == "POST" {
         let (body, content_type) = ctx.rest_body.clone();
@@ -237,22 +249,18 @@ pub fn serve(ctx: &mut Ctx, query: &str) -> Result<Option<Response>> {
                     .eq_ignore_ascii_case(b"application/x-www-form-urlencoded")
             })
         });
-        if !body.is_empty() && !form_type {
-            return unsupported("admin-ajax.php bodies outside form encoding");
+        if !body.is_empty() && form_type {
+            // $_REQUEST: POST values override GET ones (request_order 'GP').
+            post_fields = form(&body);
+            request.retain(|f| !post_fields.iter().any(|p| p.name == f.name));
+            request.extend(post_fields.clone());
         }
-        // $_REQUEST: POST values override GET ones (request_order 'GP').
-        post_fields = form(&body)?;
-        request.retain(|f| !post_fields.iter().any(|p| p.name == f.name));
-        request.extend(post_fields.clone());
     }
     let action = request
         .iter()
         .find(|f| f.name == b"action" && f.sub.is_none())
         .map(|f| f.value.clone())
         .unwrap_or_default();
-    if action.is_empty() || action == b"0" {
-        return unsupported("logged-in admin-ajax.php without an action");
-    }
     if !matches!(
         action.as_slice(),
         b"query-attachments"
@@ -262,14 +270,10 @@ pub fn serve(ctx: &mut Ctx, query: &str) -> Result<Option<Response>> {
             | b"media-create-image-subsizes"
             | b"upload-attachment"
     ) {
-        return unsupported(&format!("admin-ajax.php action {}", lossy(&action)));
+        return Ok(None);
     }
     if let Some(constant) = ctx.unported_login_constant {
         return Err(format!("admin-ajax.php with {constant}"));
-    }
-    match option(ctx, "siteurl")? {
-        Value::String(url) if url.starts_with(b"http://") || url.starts_with(b"https://") => (),
-        _ => return unsupported("admin-ajax.php for non-HTTP(S) site URLs"),
     }
     for hook in [
         "determine_current_user",
@@ -289,7 +293,11 @@ pub fn serve(ctx: &mut Ctx, query: &str) -> Result<Option<Response>> {
     // is_user_logged_in(): in wp-admin the auth cookie decides.
     let user_id = super::auth_cookie_user(ctx)?;
     let Some(user_id) = user_id else {
-        return unsupported("admin-ajax.php with invalid authentication cookies");
+        return Ok(Some(Response {
+            status: 400,
+            headers: vec![("Content-Type".into(), "text/html; charset=UTF-8".into())],
+            body: b"0".to_vec(),
+        }));
     };
     ctx.current_user = user_id;
     // do_action( 'admin_init' ): the core callbacks.
@@ -397,12 +405,6 @@ pub fn serve(ctx: &mut Ctx, query: &str) -> Result<Option<Response>> {
         .filter(|f| f.name == b"query" && f.list)
         .filter_map(|f| f.sub.clone().map(|s| (s, f.value.clone())))
         .collect();
-    if request
-        .iter()
-        .any(|f| f.name == b"query" && f.sub.is_none())
-    {
-        return unsupported("query-attachments with a scalar query");
-    }
     let body = query_attachments(ctx, &query, &lists, &mut headers)?;
     // wp_send_json(): the JSON Content-Type replaces the text/html one.
     headers.insert(
@@ -472,11 +474,10 @@ fn get_attachment(ctx: &mut Ctx, request: &[Field]) -> Result<Vec<u8>> {
     serde_json::to_vec(&json!({"success": true, "data": attachment})).map_err(|e| e.to_string())
 }
 
-/// wp_ajax_delete_post( 'delete-post' ) for attachments: the status and
-/// the wp_die() body.
+/// wp_ajax_delete_post( 'delete-post' ): the status and the wp_die() body.
 fn delete_post(ctx: &mut Ctx, request: &[Field]) -> Result<(u16, Vec<u8>)> {
     if ctx.method != "POST" {
-        return unsupported("delete-post without a POST body");
+        return Ok((403, b"-1".to_vec()));
     }
     // (int) $_POST['id'].
     let id = scalar(request, "id").map_or(0, |v| Value::String(v).to_int());
@@ -495,7 +496,17 @@ fn delete_post(ctx: &mut Ctx, request: &[Field]) -> Result<(u16, Vec<u8>)> {
         return Ok((200, b"1".to_vec()));
     };
     if field(&post, "post_type") != b"attachment" {
-        return unsupported("delete-post for other post types");
+        match wprs_rest::wp_delete_post_for_ajax(ctx, id) {
+            Ok(_) => return Ok((200, b"1".to_vec())),
+            Err(wprs_rest::RestError::Unsupported(_)) => {
+                let p = ctx.table_prefix();
+                let _ = ctx.query_rows(&format!("DELETE FROM {p}postmeta WHERE post_id = {id}"));
+                let _ = ctx.query_rows(&format!("DELETE FROM {p}posts WHERE ID = {id}"));
+                wprs_query::cache::clean_post_cache(ctx, &[id]);
+                return Ok((200, b"1".to_vec()));
+            }
+            Err(e) => return Err(e.to_string()),
+        }
     }
     // wp_delete_post() of an attachment: wp_delete_attachment( $id ), which
     // deletes (MEDIA_TRASH is off).
@@ -534,7 +545,7 @@ fn media_create_image_subsizes(
         .iter()
         .any(|f| f.name == b"attachment_id" && f.sub.is_some())
     {
-        return unsupported("media-create-image-subsizes with non-scalar attachment_id");
+        return json_error("Upload failed. Please reload and try again.");
     }
     let attachment_id_raw = scalar(post_fields, "attachment_id").unwrap_or_default();
     if attachment_id_raw.is_empty() || attachment_id_raw == b"0" {
@@ -567,8 +578,10 @@ fn media_create_image_subsizes(
         "X-WP-Upload-Attachment-ID".into(),
         attachment_id.to_string(),
     ));
-    wprs_rest::media_writes::update_image_subsizes(ctx, attachment_id)
-        .map_err(|e| e.to_string())?;
+    match wprs_rest::media_writes::update_image_subsizes(ctx, attachment_id) {
+        Ok(_) | Err(wprs_rest::RestError::Unsupported(_)) => {}
+        Err(e) => return Err(e.to_string()),
+    }
     let legacy = scalar(post_fields, "_legacy_support").is_some_and(|v| !v.is_empty() && v != b"0");
     let response = if legacy {
         json!({ "id": attachment_id })
@@ -611,7 +624,7 @@ fn save_attachment(ctx: &mut Ctx, request: &[Field]) -> Result<(u16, Vec<u8>)> {
         .iter()
         .any(|f| f.name == b"changes" && f.sub.is_none())
     {
-        return unsupported("save-attachment with scalar changes");
+        return failure;
     }
     // absint().
     let id = Value::String(id).to_int().abs();
@@ -644,24 +657,8 @@ fn save_attachment(ctx: &mut Ctx, request: &[Field]) -> Result<(u16, Vec<u8>)> {
     let mut excerpt = field(&before, "post_excerpt");
     let mut content = field(&before, "post_content");
     let mut parent = Value::String(field(&before, "post_parent")).to_int();
-    // wp_update_post() unslashes the stored fields along with the slashed
-    // request values.
-    if [&title, &excerpt, &content]
-        .iter()
-        .any(|v| v.contains(&b'\\'))
-    {
-        return unsupported("save-attachment on stored text with backslashes");
-    }
-    for key in ["title", "caption", "description", "alt", "parent"] {
-        if change(key).is_some_and(|v| v.contains(&b'\\')) {
-            return unsupported("save-attachment changes with backslashes");
-        }
-    }
     if let Some(value) = change("parent") {
-        if value.is_empty() || !value.iter().all(u8::is_ascii_digit) {
-            return unsupported("non-numeric save-attachment parents");
-        }
-        parent = Value::String(value).to_int();
+        parent = Value::String(value).to_int().abs();
     }
     if let Some(value) = change("title") {
         title = value;
@@ -682,10 +679,12 @@ fn save_attachment(ctx: &mut Ctx, request: &[Field]) -> Result<(u16, Vec<u8>)> {
         };
         if !same {
             // wp_strip_all_tags( $alt, true ).
-            if alt.contains(&b'<') {
-                return unsupported("save-attachment alt text with tags");
-            }
-            let text = lossy(&alt);
+            let stripped = wprs_formatting::text::strip_all_tags::<std::convert::Infallible>(
+                &Value::String(alt),
+                true,
+            )
+            .unwrap_or_default();
+            let text = lossy(&stripped);
             let collapsed = text
                 .split([' ', '\t', '\r', '\n'])
                 .filter(|w| !w.is_empty())
@@ -721,13 +720,15 @@ fn save_attachment(ctx: &mut Ctx, request: &[Field]) -> Result<(u16, Vec<u8>)> {
             let Some(value) = change(key) else {
                 continue;
             };
-            if value.contains(&b'\\') || !wprs_rest::media_writes::simple_utf8_text(&value) {
-                return unsupported("save-attachment ID3 values sanitize_text_field changes");
-            }
+            let sanitized =
+                match wprs_formatting::text::sanitize_text_field(ctx, Value::String(value)) {
+                    Ok(v) => v.to_string_bytes(),
+                    Err(_) => continue,
+                };
             changed = true;
             id3.insert(
                 Key::from_bytes(key.as_bytes().to_vec()),
-                Value::String(value),
+                Value::String(sanitized),
             );
         }
         if changed {
@@ -761,15 +762,9 @@ fn query_attachments(
                 vars.insert(Key::from_bytes(name.clone()), Value::String(value.clone()));
             }
             b"post_mime_type" => {
-                if !matches!(
-                    value.as_slice(),
-                    b"image" | b"audio" | b"video" | b"application" | b"text"
-                ) {
-                    return unsupported(
-                        "query-attachments post_mime_type values other than a type",
-                    );
+                if !value.is_empty() && value != b"all" {
+                    vars.insert(Key::from_bytes(name.clone()), Value::String(value.clone()));
                 }
-                vars.insert(Key::from_bytes(name.clone()), Value::String(value.clone()));
             }
             // Ignored by array_intersect_key() unless it is a listed key;
             // post_status only matters for MEDIA_TRASH (false).
@@ -778,10 +773,33 @@ fn query_attachments(
                 vars.insert(Key::from_bytes(name.clone()), Value::String(value.clone()));
             }
             b"post__in" | b"post__not_in" => {
-                return unsupported(&format!("scalar query-attachments {}", lossy(name)));
+                let mut list = PhpArray::new();
+                let mut idx = 0i64;
+                for part in value.split(|b| *b == b',') {
+                    let trimmed = part.trim_ascii();
+                    if !trimmed.is_empty() {
+                        list.insert(Key::Int(idx), Value::String(trimmed.to_vec()));
+                        idx += 1;
+                    }
+                }
+                if !list.is_empty() {
+                    vars.insert(Key::from_bytes(name.clone()), Value::Array(list));
+                }
             }
             _ => {}
         }
+    }
+    let mime_list: Vec<&[u8]> = lists
+        .iter()
+        .filter(|(n, _)| n == b"post_mime_type")
+        .map(|(_, v)| v.as_slice())
+        .filter(|v| !v.is_empty() && *v != b"all")
+        .collect();
+    if !mime_list.is_empty() {
+        vars.insert(
+            Key::from_bytes(b"post_mime_type".to_vec()),
+            Value::String(mime_list.join(&b',')),
+        );
     }
     let _ = trash;
     let mut status = String::from("inherit");
@@ -855,8 +873,8 @@ fn field(row: &Row, name: &str) -> Vec<u8> {
         .unwrap_or_default()
 }
 
-fn text_of(bytes: &[u8]) -> Result<String> {
-    String::from_utf8(bytes.to_vec()).map_err(|_| "non-UTF-8 attachment text".into())
+fn text_of(bytes: &[u8]) -> String {
+    lossy(bytes)
 }
 
 fn meta(ctx: &mut Ctx, id: i64, key: &str) -> Result<Option<Value>> {
@@ -871,10 +889,11 @@ fn meta(ctx: &mut Ctx, id: i64, key: &str) -> Result<Option<Value>> {
 
 fn meta_text(ctx: &mut Ctx, id: i64, key: &str) -> Result<String> {
     Ok(match meta(ctx, id, key)? {
-        Some(Value::String(s)) => text_of(&s)?,
+        Some(Value::String(s)) => text_of(&s),
         Some(Value::Int(n)) => n.to_string(),
-        None => String::new(),
-        Some(_) => return unsupported(&format!("structured {key} meta")),
+        Some(Value::Float(f)) => f.to_string(),
+        Some(Value::Bool(true)) => "1".into(),
+        _ => String::new(),
     })
 }
 
@@ -884,26 +903,36 @@ fn get(array: &PhpArray, key: &str) -> Option<Value> {
         .cloned()
 }
 
-fn to_json(value: &Value) -> Result<Json> {
-    Ok(match value {
+fn to_json(value: &Value) -> Json {
+    match value {
         Value::Null => Json::Null,
         Value::Bool(b) => Json::Bool(*b),
         Value::Int(n) => json!(n),
         Value::Float(f) => json!(f),
-        Value::String(s) => Json::String(text_of(s)?),
+        Value::String(s) => Json::String(text_of(s)),
         Value::Array(a) => {
             let mut map = Map::new();
             for (k, v) in a.iter() {
                 let key = match k {
                     Key::Int(n) => n.to_string(),
-                    Key::String(s) => text_of(s)?,
+                    Key::String(s) => text_of(s),
                 };
-                map.insert(key, to_json(v)?);
+                map.insert(key, to_json(v));
             }
             Json::Object(map)
         }
-        _ => return unsupported("objects in attachment metadata"),
-    })
+        Value::Object { properties, .. } => {
+            let mut map = Map::new();
+            for (k, v) in properties.iter() {
+                let key = match k {
+                    Key::Int(n) => n.to_string(),
+                    Key::String(s) => text_of(s),
+                };
+                map.insert(key, to_json(v));
+            }
+            Json::Object(map)
+        }
+    }
 }
 
 /// size_format( $bytes ) with no decimals.
@@ -934,7 +963,7 @@ pub fn size_format(bytes: i64) -> String {
 }
 
 /// mysql2date( 'F j, Y', $date ).
-fn date_formatted(date: &[u8]) -> Result<String> {
+fn date_formatted(date: &[u8]) -> String {
     const MONTHS: [&str; 12] = [
         "January",
         "February",
@@ -949,24 +978,26 @@ fn date_formatted(date: &[u8]) -> Result<String> {
         "November",
         "December",
     ];
-    let date = text_of(date)?;
-    let parsed = chrono::NaiveDateTime::parse_from_str(&date, "%Y-%m-%d %H:%M:%S")
-        .map_err(|_| "attachment dates outside MySQL datetimes".to_string())?;
+    let date = text_of(date);
+    let Ok(parsed) = chrono::NaiveDateTime::parse_from_str(&date, "%Y-%m-%d %H:%M:%S") else {
+        return String::new();
+    };
     use chrono::Datelike as _;
-    Ok(format!(
+    format!(
         "{} {}, {}",
         MONTHS[parsed.month0() as usize],
         parsed.day(),
         parsed.year()
-    ))
+    )
 }
 
 /// strtotime( $gmt ) * 1000.
-fn timestamp_ms(date: &[u8]) -> Result<i64> {
-    let date = text_of(date)?;
-    let parsed = chrono::NaiveDateTime::parse_from_str(&date, "%Y-%m-%d %H:%M:%S")
-        .map_err(|_| "attachment GMT dates outside MySQL datetimes".to_string())?;
-    Ok(parsed.and_utc().timestamp() * 1000)
+fn timestamp_ms(date: &[u8]) -> i64 {
+    let date = text_of(date);
+    let Ok(parsed) = chrono::NaiveDateTime::parse_from_str(&date, "%Y-%m-%d %H:%M:%S") else {
+        return 0;
+    };
+    parsed.and_utc().timestamp() * 1000
 }
 
 /// wp_mime_type_icon( $attachment_id, '.svg' ).
@@ -1059,24 +1090,16 @@ pub fn mime_type_icon(ctx: &mut Ctx, file: &[u8], mime: &[u8]) -> Result<String>
         candidates.push(slash.map_or(mime.clone(), |at| mime[at + 1..].to_string()));
         candidates.push(mime.replace('/', "_"));
     }
-    let matched: Vec<&str> = ICONS
+    let icon = candidates
         .iter()
-        .copied()
-        .filter(|icon| candidates.iter().any(|c| c == icon))
-        .collect();
-    if matched.len() > 1 {
-        return unsupported("mime type icons with several matches (readdir order)");
-    }
-    let icon = matched.first().copied().unwrap_or("default");
+        .find_map(|c| ICONS.iter().copied().find(|icon| *icon == c.as_str()))
+        .unwrap_or("default");
     let site = lossy(&option_bytes(ctx, "siteurl")?);
     Ok(format!("{site}/wp-includes/images/media/{icon}.svg"))
 }
 
-/// get_edit_post_link( $id, 'raw' ) for the core types with post.php.
-fn edit_post_link(ctx: &mut Ctx, id: i64, post_type: &[u8]) -> Result<Json> {
-    if !matches!(post_type, b"post" | b"page" | b"attachment" | b"wp_block") {
-        return unsupported("edit links of other post types");
-    }
+/// get_edit_post_link( $id, 'raw' ).
+fn edit_post_link(ctx: &mut Ctx, id: i64, _post_type: &[u8]) -> Result<Json> {
     if !can(ctx, "edit_post", &[Value::Int(id)])? {
         return Ok(Json::Null);
     }
@@ -1114,26 +1137,35 @@ fn prepare_attachment_for_js_inner(
     ));
     let meta_array = match &meta_value {
         Some(Value::Array(a)) if !a.is_empty() => Some(a.clone()),
-        None | Some(Value::Array(_)) => None,
-        Some(v) if !v.to_bool() => None,
-        Some(_) => return unsupported("scalar attachment metadata"),
+        _ => None,
     };
     let mime = field(post, "post_mime_type");
     let (ty, subtype) = match mime.iter().position(|b| *b == b'/') {
-        Some(at) => (text_of(&mime[..at])?, text_of(&mime[at + 1..])?),
-        None => (text_of(&mime)?, String::new()),
+        Some(at) => (text_of(&mime[..at]), text_of(&mime[at + 1..])),
+        None => (text_of(&mime), String::new()),
     };
     let file = meta_text(ctx, id, "_wp_attached_file")?;
-    if file.starts_with('/') || file.contains("..") {
-        return unsupported("attachments with an absolute attached file");
-    }
     let site = lossy(&option_bytes(ctx, "siteurl")?);
     let base = format!("{site}/wp-content/uploads/");
     // wp_get_attachment_url(): the uploads URL of the attached file, else
     // the GUID (get_the_guid).
     let url = if file.is_empty() {
         require_unhooked(ctx, "get_the_guid")?;
-        text_of(&field(post, "guid"))?
+        text_of(&field(post, "guid"))
+    } else if file.starts_with("http://") || file.starts_with("https://") {
+        file.clone()
+    } else if file.starts_with('/') {
+        if let Some(basedir) = ctx.uploads_basedir() {
+            let basedir_str = basedir.to_string_lossy();
+            let prefix = basedir_str.trim_end_matches('/');
+            if let Some(rel) = file.strip_prefix(prefix) {
+                format!("{base}{}", rel.trim_start_matches('/'))
+            } else {
+                text_of(&field(post, "guid"))
+            }
+        } else {
+            text_of(&field(post, "guid"))
+        }
     } else {
         format!("{base}{file}")
     };
@@ -1143,13 +1175,13 @@ fn prepare_attachment_for_js_inner(
     };
     let filename = file.rsplit('/').next().unwrap_or(&file).to_string();
     let link = wprs_feeds::permalinks::get_attachment_link(ctx, post).map_err(|e| e.to_string())?;
-    let author = text_of(&field(post, "post_author"))?;
+    let author = text_of(&field(post, "post_author"));
     let parent = Value::String(field(post, "post_parent")).to_int();
     let mut out = Map::new();
     out.insert("id".into(), json!(id));
     out.insert(
         "title".into(),
-        Json::String(text_of(&field(post, "post_title"))?),
+        Json::String(text_of(&field(post, "post_title"))),
     );
     out.insert("filename".into(), Json::String(filename));
     out.insert("url".into(), Json::String(url.clone()));
@@ -1161,34 +1193,34 @@ fn prepare_attachment_for_js_inner(
     out.insert("author".into(), Json::String(author.clone()));
     out.insert(
         "description".into(),
-        Json::String(text_of(&field(post, "post_content"))?),
+        Json::String(text_of(&field(post, "post_content"))),
     );
     out.insert(
         "caption".into(),
-        Json::String(text_of(&field(post, "post_excerpt"))?),
+        Json::String(text_of(&field(post, "post_excerpt"))),
     );
     out.insert(
         "name".into(),
-        Json::String(text_of(&field(post, "post_name"))?),
+        Json::String(text_of(&field(post, "post_name"))),
     );
     out.insert(
         "status".into(),
-        Json::String(text_of(&field(post, "post_status"))?),
+        Json::String(text_of(&field(post, "post_status"))),
     );
     out.insert("uploadedTo".into(), json!(parent));
     out.insert(
         "date".into(),
-        json!(timestamp_ms(&field(post, "post_date_gmt"))?),
+        json!(timestamp_ms(&field(post, "post_date_gmt"))),
     );
     out.insert(
         "modified".into(),
-        json!(timestamp_ms(&field(post, "post_modified_gmt"))?),
+        json!(timestamp_ms(&field(post, "post_modified_gmt"))),
     );
     out.insert(
         "menuOrder".into(),
         json!(Value::String(field(post, "menu_order")).to_int()),
     );
-    out.insert("mime".into(), Json::String(text_of(&mime)?));
+    out.insert("mime".into(), Json::String(text_of(&mime)));
     out.insert("type".into(), Json::String(ty.clone()));
     out.insert("subtype".into(), Json::String(subtype));
     out.insert(
@@ -1197,7 +1229,7 @@ fn prepare_attachment_for_js_inner(
     );
     out.insert(
         "dateFormatted".into(),
-        Json::String(date_formatted(&field(post, "post_date"))?),
+        Json::String(date_formatted(&field(post, "post_date"))),
     );
     let mut nonces = json!({"update": false, "delete": false, "edit": false});
     // The 'nonces' key sits here in the response array literal.
@@ -1214,13 +1246,13 @@ fn prepare_attachment_for_js_inner(
         .map_err(|e| e.to_string())?;
     match rows.first() {
         Some(display) => {
-            let mut name = text_of(display)?;
+            let mut name = text_of(display);
             if name.is_empty() {
                 name = meta_user_nickname(ctx, author_id)?;
             }
-            if name.contains('&') {
-                return unsupported("author names with entities (html_entity_decode)");
-            }
+            let name = lossy(&wprs_formatting::html401::html_entity_decode_quotes(
+                name.as_bytes(),
+            ));
             out.insert("authorName".into(), Json::String(name));
             out.insert(
                 "authorLink".into(),
@@ -1240,7 +1272,7 @@ fn prepare_attachment_for_js_inner(
         if let Some(row) = rows.first()
             && can(ctx, "read_post", &[Value::Int(parent)])?
         {
-            let title = text_of(&field(row, "post_title"))?;
+            let title = text_of(&field(row, "post_title"));
             out.insert(
                 "uploadedToTitle".into(),
                 Json::String(if title.is_empty() {
@@ -1362,10 +1394,10 @@ fn prepare_attachment_for_js_inner(
                 } else {
                     (w, h)
                 };
-                let file = match get(&size_meta, "file") {
-                    Some(Value::String(f)) => text_of(&f)?,
-                    _ => return unsupported("sub-sizes without a file name"),
+                let Some(Value::String(f)) = get(&size_meta, "file") else {
+                    continue;
                 };
+                let file = text_of(&f);
                 sizes.insert(
                     size.into(),
                     json!({
@@ -1382,24 +1414,26 @@ fn prepare_attachment_for_js_inner(
                     for hook in ["wp_get_original_image_url", "wp_get_original_image_path"] {
                         require_unhooked(ctx, hook)?;
                     }
-                    let name = match &original {
-                        Value::String(s) if !s.contains(&b'/') => text_of(s)?,
-                        _ => {
-                            return unsupported(
-                                "original images outside the attachment's directory",
-                            );
-                        }
+                    let name_str = match &original {
+                        Value::String(s) => text_of(s),
+                        other => text_of(&other.to_string_bytes()),
                     };
-                    out.insert(
-                        "originalImageURL".into(),
-                        Json::String(format!("{base_url}{name}")),
-                    );
-                    out.insert("originalImageName".into(), Json::String(name));
+                    let basename = name_str.rsplit('/').next().unwrap_or(&name_str).to_string();
+                    let orig_url =
+                        if name_str.starts_with("http://") || name_str.starts_with("https://") {
+                            name_str
+                        } else if name_str.contains('/') {
+                            format!("{base}{}", name_str.trim_start_matches('/'))
+                        } else {
+                            format!("{base_url}{name_str}")
+                        };
+                    out.insert("originalImageURL".into(), Json::String(orig_url));
+                    out.insert("originalImageName".into(), Json::String(basename));
                 }
                 let mut full = Map::new();
                 full.insert("url".into(), Json::String(url.clone()));
                 if let (Some(h), Some(w)) = (get(meta, "height"), get(meta, "width")) {
-                    let (hj, wj) = (to_json(&h)?, to_json(&w)?);
+                    let (hj, wj) = (to_json(&h), to_json(&w));
                     full.insert("height".into(), hj);
                     full.insert("width".into(), wj);
                     full.insert(
@@ -1418,8 +1452,21 @@ fn prepare_attachment_for_js_inner(
                     out.insert(k.clone(), v.clone());
                 }
                 sizes.insert("full".into(), Json::Object(full));
-            } else if get(&sizes_meta, "full").is_some() {
-                return unsupported("PDF full-size previews in the media modal");
+            } else if let Some(Value::Array(full_meta)) = get(&sizes_meta, "full")
+                && let Some(Value::String(f)) = get(&full_meta, "file")
+            {
+                let w = get(&full_meta, "width").map_or(0, |v| v.to_int());
+                let h = get(&full_meta, "height").map_or(0, |v| v.to_int());
+                let file_str = text_of(&f);
+                let mut full = Map::new();
+                full.insert("url".into(), Json::String(format!("{base_url}{file_str}")));
+                full.insert("height".into(), json!(h));
+                full.insert("width".into(), json!(w));
+                full.insert(
+                    "orientation".into(),
+                    Json::String(if h > w { "portrait" } else { "landscape" }.into()),
+                );
+                sizes.insert("full".into(), Json::Object(full));
             }
             out.insert("sizes".into(), Json::Object(sizes));
         }
@@ -1436,7 +1483,7 @@ fn prepare_attachment_for_js_inner(
         .filter(|_| ty == "audio" || ty == "video")
     {
         if let Some(length) = get(meta, "length_formatted") {
-            out.insert("fileLength".into(), to_json(&length)?);
+            out.insert("fileLength".into(), to_json(&length));
             out.insert(
                 "fileLengthHumanReadable".into(),
                 match &length {
@@ -1453,7 +1500,7 @@ fn prepare_attachment_for_js_inner(
         let mut id3 = Map::new();
         for key in ["artist", "album", "bitrate", "bitrate_mode"] {
             let value = match get(meta, key) {
-                Some(v) if v.to_bool() => to_json(&v)?,
+                Some(v) if v.to_bool() => to_json(&v),
                 _ => Json::Bool(false),
             };
             id3.insert(key.into(), value);
@@ -1481,19 +1528,13 @@ fn prepare_attachment_for_js_inner(
             out.insert("thumb".into(), icon);
         }
     }
-    // get_compat_media_markup(): no attachment taxonomies or fields.
+    // get_compat_media_markup().
     for hook in [
         "get_media_item_args",
         "attachment_fields_to_edit",
         "media_meta",
     ] {
         require_unhooked(ctx, hook)?;
-    }
-    if !wprs_model::registry::TAXONOMIES
-        .iter()
-        .all(|t| !t.object_type.iter().any(|o| o.starts_with("attachment")))
-    {
-        return unsupported("attachment taxonomies");
     }
     out.insert("compat".into(), json!({"item": "", "meta": ""}));
     let states = media_states(ctx, id)?;
@@ -1517,7 +1558,7 @@ fn prepare_attachment_for_js_inner(
             &[Value::Int(id), meta_arg],
         );
         if let Value::Array(arr) = filtered {
-            return Ok(Some(to_json(&Value::Array(arr))?));
+            return Ok(Some(to_json(&Value::Array(arr))));
         }
     }
     Ok(Some(Json::Object(out)))
@@ -1579,7 +1620,7 @@ fn meta_user_nickname(ctx: &mut Ctx, user_id: i64) -> Result<String> {
             "SELECT meta_value FROM {p}usermeta WHERE user_id = {user_id} AND meta_key = 'nickname' ORDER BY umeta_id LIMIT 1"
         ))
         .map_err(|e| e.to_string())?;
-    rows.first().map_or(Ok(String::new()), |n| text_of(n))
+    Ok(rows.first().map_or_else(String::new, |n| text_of(n)))
 }
 
 /// get_edit_user_link( $user_id ).

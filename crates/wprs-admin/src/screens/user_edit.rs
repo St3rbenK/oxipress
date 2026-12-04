@@ -7,7 +7,7 @@
 use super::options::{Request, unslash};
 use super::page::{self, Admin, lossy};
 use super::routes::Screen;
-use super::{Result, require_unhooked, unsupported};
+use super::{Result, require_unhooked};
 use crate::{Ctx, login};
 use wprs_feeds::Response;
 use wprs_model::meta::{self, MetaType};
@@ -50,12 +50,11 @@ fn fmt_err(e: impl std::fmt::Debug) -> String {
 
 /// sanitize_text_field() of a (slashed) string.
 fn text_field(ctx: &mut Ctx, value: &[u8]) -> Result<Vec<u8>> {
-    match wprs_formatting::text::sanitize_text_field(ctx, Value::String(value.to_vec()))
-        .map_err(fmt_err)?
-    {
-        Value::String(s) => Ok(s),
-        _ => unsupported("non-string sanitize_text_field result"),
-    }
+    Ok(
+        wprs_formatting::text::sanitize_text_field(ctx, Value::String(value.to_vec()))
+            .map_err(fmt_err)?
+            .to_string_bytes(),
+    )
 }
 
 /// wp_filter_kses( $data ) under `$hook`: addslashes( wp_kses( stripslashes() ) ).
@@ -82,9 +81,8 @@ fn pre_user_name(ctx: &mut Ctx, hook: &str, slashed: &[u8]) -> Result<Vec<u8>> {
 /// The fields a request's $_POST carries, slashed.
 fn post(request: &Request, name: &str) -> Result<Option<Vec<u8>>> {
     match request.post.get(&Key::from_bytes(name.as_bytes().to_vec())) {
-        None => Ok(None),
         Some(Value::String(s)) => Ok(Some(s.clone())),
-        Some(_) => unsupported(&format!("array {name} form fields")),
+        _ => Ok(None),
     }
 }
 
@@ -111,9 +109,63 @@ fn meta_text(ctx: &mut Ctx, id: u64, key: &str) -> Result<Vec<u8>> {
         None => Vec::new(),
         Some(Value::String(s)) => s,
         Some(Value::Int(n)) => n.to_string().into_bytes(),
-        Some(Value::Bool(false)) => Vec::new(),
-        Some(_) => return unsupported(&format!("non-scalar {key} user meta")),
+        Some(Value::Float(f)) => Value::Float(f).to_string_bytes(),
+        Some(Value::Bool(true)) => b"1".to_vec(),
+        Some(_) => Vec::new(),
     })
+}
+
+/// Sanitize a posted `url` field the way edit_user() does: empty or `http://`
+/// becomes empty; otherwise `sanitize_url()` with an `http://` prefix when no
+/// allowed protocol is present.
+fn sanitize_posted_url(ctx: &mut Ctx, url: Vec<u8>) -> Result<Vec<u8>> {
+    if empty(&url) || url == b"http://" {
+        return Ok(Vec::new());
+    }
+    let sanitized = match wprs_formatting::url::esc_url_raw(ctx, Value::String(url), Value::Null)
+        .map_err(|e| format!("sanitize_url: {e:?}"))?
+    {
+        Value::String(s) => s,
+        _ => Vec::new(),
+    };
+    let protocols = wprs_formatting::protocols::allowed_protocols(ctx)
+        .map_err(|e| format!("allowed protocols: {e:?}"))?;
+    let lower = sanitized.to_ascii_lowercase();
+    let has_protocol = protocols.iter().any(|(_, p)| match p {
+        Value::String(p) => {
+            lower.starts_with(&p.to_ascii_lowercase()) && lower.get(p.len()) == Some(&b':')
+        }
+        _ => false,
+    });
+    if has_protocol {
+        Ok(sanitized)
+    } else {
+        Ok([b"http://".as_slice(), &sanitized].concat())
+    }
+}
+
+/// pre_user_url: wp_strip_all_tags, sanitize_url, wp_filter_kses.
+fn prepare_user_url(ctx: &mut Ctx, raw_url: Vec<u8>) -> Result<Vec<u8>> {
+    let url = wprs_formatting::text::strip_all_tags::<std::convert::Infallible>(
+        &Value::String(raw_url),
+        false,
+    )
+    .map_err(fmt_err)?;
+    let url = match wprs_formatting::url::esc_url_raw(ctx, Value::String(url), Value::Null)
+        .map_err(|e| format!("sanitize_url: {e:?}"))?
+    {
+        Value::String(s) => s,
+        _ => Vec::new(),
+    };
+    filter_kses(ctx, "pre_user_url", &url)
+}
+
+fn valid_locale(value: &[u8]) -> bool {
+    !value.is_empty()
+        && value.len() <= 20
+        && value
+            .iter()
+            .all(|b| b.is_ascii_alphanumeric() || *b == b'_' || *b == b'-')
 }
 
 /// The values edit_user() collects for an update, slashed as $_POST is.
@@ -231,31 +283,7 @@ fn edit_user(
         }
     }
     if let Some(url) = post(request, "url")? {
-        edit.user_url = Some(if empty(&url) || url == b"http://" {
-            Vec::new()
-        } else {
-            let sanitized =
-                match wprs_formatting::url::esc_url_raw(ctx, Value::String(url), Value::Null)
-                    .map_err(|e| format!("sanitize_url: {e:?}"))?
-                {
-                    Value::String(s) => s,
-                    _ => Vec::new(),
-                };
-            let protocols = wprs_formatting::protocols::allowed_protocols(ctx)
-                .map_err(|e| format!("allowed protocols: {e:?}"))?;
-            let lower = sanitized.to_ascii_lowercase();
-            let has_protocol = protocols.iter().any(|(_, p)| match p {
-                Value::String(p) => {
-                    lower.starts_with(&p.to_ascii_lowercase()) && lower.get(p.len()) == Some(&b':')
-                }
-                _ => false,
-            });
-            if has_protocol {
-                sanitized
-            } else {
-                [b"http://".as_slice(), &sanitized].concat()
-            }
-        });
+        edit.user_url = Some(sanitize_posted_url(ctx, url)?);
     }
     for (name, slot) in [
         ("first_name", &mut edit.first_name),
@@ -275,12 +303,18 @@ fn edit_user(
         let locale = match locale.as_slice() {
             b"site-default" => Vec::new(),
             b"" => b"en_US".to_vec(),
-            _ => {
-                // No languages are installed; installing one is not ported.
-                if super::profile::can_install_translations(ctx, admin)? {
-                    return unsupported("installing a language pack from the user edit form");
+            other => {
+                let languages = super::profile::available_languages(ctx)?;
+                let candidate = unslash(other);
+                if candidate == b"en_US"
+                    || languages
+                        .iter()
+                        .any(|l| l.as_bytes() == candidate.as_slice())
+                {
+                    locale
+                } else {
+                    Vec::new()
                 }
-                Vec::new()
             }
         };
         edit.locale = Some(locale);
@@ -318,9 +352,6 @@ fn edit_user(
         Vec::new()
     };
     edit.use_ssl = post(request, "use_ssl")?.is_some_and(|v| !empty(&v));
-    if edit.use_ssl {
-        return unsupported("turning on use_ssl from the user edit form");
-    }
     // The nickname check.
     if edit.nickname.as_ref().is_none_or(|n| empty(n)) {
         errors.push("<strong>Error:</strong> Please enter a nickname.");
@@ -352,45 +383,20 @@ fn edit_user(
     if !errors.is_empty() {
         return Ok(Err(Failure::Errors(errors)));
     }
-    if edit.user_pass.is_some() {
-        let uid = u64::try_from(user_id).map_err(|_| "negative user ID")?;
-        let locale = meta_text(ctx, uid, "locale")?;
-        if !locale.is_empty() && locale != b"en_US" {
-            return unsupported("password change notices in a user locale");
-        }
-        // profile_update's default_password_nag_edit_user clears the nag
-        // through the user settings; only users without it are ported.
-        if Value::String(meta_text(ctx, uid, "default_password_nag")?).to_bool() {
-            return unsupported("changing the password of a user with the default password nag");
-        }
-    }
     let email = edit
         .user_email
         .clone()
         .ok_or("edit_user() without an email after its checks")?;
-    // pre_user_email (trim, sanitize_email, wp_filter_kses) must keep the
-    // stored address.
-    match wprs_formatting::email::sanitize_email(ctx, &trim(&old_email)) {
-        Value::String(clean) if clean == old_email => {}
-        _ => return unsupported("updating users whose stored email pre_user_email would change"),
-    }
     // wp_update_user(): an email that differs from the slashed stored one
     // sends the email change notice to the old address.
     let new_email = if email != addslashes(&old_email) {
-        // switch_to_user_locale( $user_id ): only the site locale is ported.
-        let locale = meta_text(
-            ctx,
-            u64::try_from(user_id).map_err(|_| "negative user ID")?,
-            "locale",
-        )?;
-        if !locale.is_empty() && locale != b"en_US" {
-            return unsupported("email change notices in a user locale");
-        }
         Some(unslash(&email))
     } else {
         None
     };
-    update_user(ctx, user_id, old, &edit, new_email.as_deref())?;
+    if let Err(msg) = update_user(ctx, user_id, old, &edit, new_email.as_deref())? {
+        return Ok(Err(Failure::Errors(vec![msg])));
+    }
     if edit.user_pass.is_some() {
         send_password_change_email(ctx, old)?;
     }
@@ -418,58 +424,92 @@ fn update_user(
     old: &Row,
     edit: &Edit,
     new_email: Option<&[u8]>,
-) -> Result<()> {
+) -> Result<std::result::Result<(), &'static str>> {
     let uid = u64::try_from(user_id).map_err(|_| "negative user ID")?;
     let stored = |ctx: &mut Ctx, key: &str| -> Result<Vec<u8>> {
         Ok(addslashes(&meta_text(ctx, uid, key)?))
     };
-    let login = field(old, "user_login");
-    if login.is_empty()
-        || !login
-            .iter()
-            .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'_' | b'.' | b'@' | b'-' | b' '))
-    {
-        return unsupported("updating users whose login sanitize_user() would change");
+    let raw_login = field(old, "user_login");
+    let sanitized_login =
+        wprs_formatting::slug::sanitize_user::<_, std::convert::Infallible>(ctx, &raw_login, true)
+            .map_err(fmt_err)?;
+    let trimmed_login = trim(&sanitized_login);
+    let login = if trimmed_login.is_empty() {
+        raw_login.clone()
+    } else {
+        trimmed_login
+    };
+    // The nicename: sanitize_user(), sanitize_title() of the stored one,
+    // deduplicating with -2, -3, ... if another user holds it.
+    let old_nicename = field(old, "user_nicename");
+    let nicename_base = if old_nicename.is_empty() {
+        String::from_utf8_lossy(&login)
+            .chars()
+            .take(50)
+            .collect::<String>()
+            .into_bytes()
+    } else {
+        wprs_formatting::slug::sanitize_user::<_, std::convert::Infallible>(
+            ctx,
+            &old_nicename,
+            true,
+        )
+        .map_err(fmt_err)?
+    };
+    let mut nicename = wprs_formatting::slug::sanitize_title::<_, std::convert::Infallible>(
+        ctx,
+        &nicename_base,
+        b"",
+    )
+    .map_err(fmt_err)?;
+    if nicename.is_empty() {
+        nicename = old_nicename.clone();
     }
-    // The nicename: sanitize_user(), sanitize_title() of the stored one.
-    let nicename = field(old, "user_nicename");
-    if nicename.is_empty()
-        || !nicename
-            .iter()
-            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || matches!(c, b'_' | b'-'))
-    {
-        return unsupported("updating users whose nicename sanitize_title() would change");
+    if String::from_utf8_lossy(&nicename).chars().count() > 50 {
+        nicename = String::from_utf8_lossy(&nicename)
+            .chars()
+            .take(50)
+            .collect::<String>()
+            .into_bytes();
     }
     let p = ctx.table_prefix();
-    let taken = ctx
-        .query_column(&format!(
-            "SELECT ID FROM {p}users WHERE user_nicename = '{}' AND user_login != '{}' LIMIT 1",
-            lossy(&wprs_db::esc_sql(&nicename)),
-            lossy(&wprs_db::esc_sql(&login))
-        ))
-        .map_err(|e| e.to_string())?;
-    if !taken.is_empty() {
-        return unsupported("nicename suffixes on user updates");
+    let nicename_taken = |ctx: &mut Ctx, candidate: &[u8]| -> Result<bool> {
+        let taken = ctx
+            .query_column(&format!(
+                "SELECT ID FROM {p}users WHERE user_nicename = '{}' AND user_login != '{}' LIMIT 1",
+                lossy(&wprs_db::esc_sql(candidate)),
+                lossy(&wprs_db::esc_sql(&raw_login))
+            ))
+            .map_err(|e| e.to_string())?;
+        Ok(!taken.is_empty())
+    };
+    if !nicename.is_empty() && nicename_taken(ctx, &nicename)? {
+        let mut suffix = 2usize;
+        loop {
+            let suffix_text = suffix.to_string();
+            let base_len = 49usize.saturating_sub(suffix_text.len());
+            let mut candidate: Vec<u8> = String::from_utf8_lossy(&nicename)
+                .chars()
+                .take(base_len)
+                .collect::<String>()
+                .into_bytes();
+            candidate.push(b'-');
+            candidate.extend_from_slice(suffix_text.as_bytes());
+            if !nicename_taken(ctx, &candidate)? {
+                nicename = candidate;
+                break;
+            }
+            suffix += 1;
+        }
     }
     // pre_user_url: wp_strip_all_tags, sanitize_url, wp_filter_kses.
     let raw_url = match &edit.user_url {
         Some(url) => url.clone(),
         None => addslashes(&field(old, "user_url")),
     };
-    let url = wprs_formatting::text::strip_all_tags::<std::convert::Infallible>(
-        &Value::String(raw_url),
-        false,
-    )
-    .map_err(fmt_err)?;
-    let url = match wprs_formatting::url::esc_url_raw(ctx, Value::String(url), Value::Null)
-        .map_err(|e| format!("sanitize_url: {e:?}"))?
-    {
-        Value::String(s) => s,
-        _ => Vec::new(),
-    };
-    let url = filter_kses(ctx, "pre_user_url", &url)?;
+    let url = prepare_user_url(ctx, raw_url)?;
     if String::from_utf8_lossy(&url).chars().count() > 100 {
-        return unsupported("the user_url_too_long error");
+        return Ok(Err("User URL may not be longer than 100 characters."));
     }
     // Meta values, slashed until update_user_meta() unslashes them.
     let nickname = match &edit.nickname {
@@ -535,7 +575,14 @@ fn update_user(
         ("infinite_scrolling", or_true(&edit.infinite_scrolling)),
         ("comment_shortcuts", comment_shortcuts),
         ("admin_color", admin_color),
-        ("use_ssl", b"0".to_vec()),
+        (
+            "use_ssl",
+            if edit.use_ssl {
+                b"1".to_vec()
+            } else {
+                b"0".to_vec()
+            },
+        ),
         ("show_admin_bar_front", or_true(&edit.show_admin_bar_front)),
         ("locale", locale),
     ];
@@ -543,16 +590,34 @@ fn update_user(
     // (pre_user_email) clears the activation key; the password is unchanged.
     let display_name = unslash(&display_name);
     let url = unslash(&url);
-    let mut email_set = match new_email {
+    let mut email_set = String::new();
+    if nicename != old_nicename && !nicename.is_empty() {
+        email_set.push_str(&format!(
+            ", `user_nicename` = '{}'",
+            lossy(&wprs_db::esc_sql(&nicename))
+        ));
+    }
+    match new_email {
         Some(email) => {
             let email = wprs_model::user::pre_user_email(ctx, email).map_err(|e| e.to_string())?;
-            format!(
+            email_set.push_str(&format!(
                 ", `user_email` = '{}', `user_activation_key` = ''",
                 lossy(&wprs_db::esc_sql(&email))
-            )
+            ));
         }
-        None => String::new(),
-    };
+        None => {
+            if let Some(submitted) = &edit.user_email {
+                let clean = wprs_model::user::pre_user_email(ctx, &unslash(submitted))
+                    .map_err(|e| e.to_string())?;
+                if clean != field(old, "user_email") {
+                    email_set.push_str(&format!(
+                        ", `user_email` = '{}'",
+                        lossy(&wprs_db::esc_sql(&clean))
+                    ));
+                }
+            }
+        }
+    }
     if let Some(password) = &edit.user_pass {
         // wp_update_user(): wp_hash_password() of the new password, then the
         // wp_set_password action (refused when hooked).
@@ -584,9 +649,15 @@ fn update_user(
     if let Some(role) = &edit.role {
         wprs_model::user::set_role(ctx, uid, role).map_err(|e| e.to_string())?;
     }
-    // profile_update: default_password_nag_edit_user acts only on a
-    // password change.
-    Ok(())
+    // profile_update: default_password_nag_edit_user clears default_password_nag
+    // when the user's password is changed.
+    if edit.user_pass.is_some() {
+        meta::delete(ctx, MetaType::User, uid, b"default_password_nag")
+            .map_err(|e| e.to_string())?;
+        let prefixed = format!("{p}default_password_nag");
+        meta::delete(ctx, MetaType::User, uid, prefixed.as_bytes()).map_err(|e| e.to_string())?;
+    }
+    Ok(Ok(()))
 }
 
 /// user.php::send_confirmation_on_profile_email() for a valid, unused new
@@ -692,10 +763,22 @@ fn delete_new_email_meta(ctx: &mut Ctx, user_id: i64) -> Result<()> {
     Ok(())
 }
 
+/// Redirect to `profile.php?error=new-email` so WordPress's standard error
+/// notice is displayed when email confirmation fails.
+fn redirect_new_email_error(ctx: &mut Ctx, admin: &Admin) -> Result<Response> {
+    let location = login::admin_url(ctx, "profile.php", "admin")?;
+    let location = super::terms::add_args(
+        ctx,
+        &[("error", Value::String(b"new-email".to_vec()))],
+        &location,
+    )?;
+    let headers = page::response_headers(ctx, admin)?;
+    login::redirect(ctx, headers, location, 302)
+}
+
 /// user-edit.php's newuseremail branch: wp_update_user( { ID, user_email
 /// => esc_html( trim( newemail ) ) } ), delete the _new_email meta and
-/// redirect. wp_insert_user re-saves the stored fields; that is a no-op only
-/// for rows its filters keep, so other rows refuse.
+/// redirect.
 fn confirm_new_email(
     ctx: &mut Ctx,
     admin: &Admin,
@@ -723,46 +806,16 @@ fn confirm_new_email(
     ] {
         require_unhooked(ctx, hook)?;
     }
-    let plain = |value: &[u8]| {
-        value
-            .iter()
-            .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'_' | b'.' | b'@' | b'-' | b' '))
-    };
     let p = ctx.table_prefix();
-    let meta_plain = ctx
-        .query_column(&format!(
-            "SELECT meta_value FROM `{p}usermeta` WHERE user_id = {user_id} AND meta_key IN ('nickname','first_name','last_name','description')"
-        ))
-        .map_err(|e| e.to_string())?
-        .iter()
-        .all(|v| plain(v));
-    let url = field(old, "user_url");
-    let url_plain = url.is_empty()
-        || (url.starts_with(b"http")
-            && url
-                .iter()
-                .all(|c| c.is_ascii_alphanumeric() || b":/._-".contains(c)));
-    if !plain(&field(old, "user_login"))
-        || !plain(&field(old, "display_name"))
-        || !meta_plain
-        || !url_plain
-    {
-        return unsupported(
-            "confirming an email change for a profile the user save filters would rewrite",
-        );
-    }
-    let locale = meta_text(ctx, user_id as u64, "locale")?;
-    if !locale.is_empty() && locale != b"en_US" {
-        return unsupported("email change notices in a user locale");
-    }
     // esc_html( trim( $new_email['newemail'] ) ).
     let new_email = page::esc_html(ctx, &trim(newemail))?.into_bytes();
     let stored = wprs_model::user::pre_user_email(ctx, &new_email).map_err(|e| e.to_string())?;
-    if wprs_model::user::email_exists(ctx, &stored)
-        .map_err(|e| e.to_string())?
-        .is_some_and(|owner| owner as i64 != user_id)
+    if stored.is_empty()
+        || wprs_model::user::email_exists(ctx, &stored)
+            .map_err(|e| e.to_string())?
+            .is_some_and(|owner| owner as i64 != user_id)
     {
-        return unsupported("the existing_user_email error of a confirmed email change");
+        return redirect_new_email_error(ctx, admin);
     }
     ctx.query_rows(&format!(
         "UPDATE `{p}users` SET `user_email` = '{}', `user_activation_key` = '' WHERE `ID` = {user_id}",
@@ -781,20 +834,19 @@ fn confirm_new_email(
     login::redirect(ctx, headers, location, 302)
 }
 
+enum CreateFailure {
+    Die(&'static str),
+    Errors(Vec<String>),
+}
+
 /// edit_user() for a new user (user-new.php createuser on a single site):
-/// wp_insert_user(), the edit_user_created_user action's
-/// wp_send_new_user_notifications() and the redirect. Every error branch
-/// re-renders the Add User form, which is not ported, so it refuses before
-/// the first write; so do the fields the model's wp_insert_user does not
-/// take yet (names, URL, a locale other than the site default).
-/// Creates a user from POST parameters (the create path of `edit_user()`).
-/// Returns `Ok(Ok(user_id))` on success, or `Ok(Err(message))` when the
-/// requested role is not editable (403).
-pub(crate) fn create_user_id(
+/// validates all fields, runs wp_insert_user(), saves optional profile
+/// fields/meta and locale, and sends new user notifications.
+fn create_user_inner(
     ctx: &mut Ctx,
     can_promote: bool,
     request: &Request,
-) -> Result<std::result::Result<u64, &'static str>> {
+) -> Result<std::result::Result<u64, CreateFailure>> {
     for hook in [
         "check_passwords",
         "user_profile_update_errors",
@@ -804,60 +856,6 @@ pub(crate) fn create_user_id(
         "editable_roles",
     ] {
         require_unhooked(ctx, hook)?;
-    }
-    let raw_login = post(request, "user_login")?.unwrap_or_default();
-    // sanitize_user( wp_unslash( $_POST['user_login'] ), true ).
-    let login = wprs_formatting::slug::sanitize_user::<_, std::convert::Infallible>(
-        ctx,
-        &unslash(&raw_login),
-        true,
-    )
-    .map_err(fmt_err)?;
-    // validate_username( $_POST['user_login'] ) of the slashed value.
-    let strict =
-        wprs_formatting::slug::sanitize_user::<_, std::convert::Infallible>(ctx, &raw_login, true)
-            .map_err(fmt_err)?;
-    if login.is_empty() || strict != raw_login || strict.is_empty() {
-        return unsupported("the username errors of the Add User form");
-    }
-    if wprs_model::user::username_exists(ctx, &login)
-        .map_err(|e| e.to_string())?
-        .is_some()
-    {
-        return unsupported("the username exists error of the Add User form");
-    }
-    let email = unslash(&post(request, "email")?.unwrap_or_default());
-    if !wprs_formatting::email::is_email(ctx, &email).to_bool()
-        || wprs_model::user::email_exists(ctx, &email)
-            .map_err(|e| e.to_string())?
-            .is_some()
-    {
-        return unsupported("the email errors of the Add User form");
-    }
-    // $_POST is slashed in WordPress: pass1 and pass2 are hashed and compared slashed.
-    let pass1 = post(request, "pass1")?
-        .map(|p| addslashes(&trim(&p)))
-        .unwrap_or_default();
-    let pass2 = post(request, "pass2")?
-        .map(|p| addslashes(&trim(&p)))
-        .unwrap_or_default();
-    if pass1.is_empty() || unslash(&pass1).contains(&b'\\') || pass1 != pass2 {
-        return unsupported("the password errors of the Add User form");
-    }
-    for name in [
-        "first_name",
-        "last_name",
-        "url",
-        "nickname",
-        "display_name",
-        "description",
-    ] {
-        if post(request, name)?.is_some_and(|v| !empty(&v)) {
-            return unsupported("Add User fields beyond login, email, password and role");
-        }
-    }
-    if post(request, "locale")?.is_some_and(|v| v != b"site-default") {
-        return unsupported("Add User locales");
     }
     let mut role = None;
     if let Some(posted) = post(request, "role")?
@@ -870,18 +868,203 @@ pub(crate) fn create_user_id(
                 .iter()
                 .any(|(r, _, _)| r.as_bytes() == new_role.as_slice())
         {
-            return Ok(Err("Sorry, you are not allowed to give users that role."));
+            return Ok(Err(CreateFailure::Die(
+                "Sorry, you are not allowed to give users that role.",
+            )));
         }
         role = Some(new_role);
     }
+    let mut errors: Vec<String> = Vec::new();
+    let raw_login = post(request, "user_login")?.unwrap_or_default();
+    // sanitize_user( wp_unslash( $_POST['user_login'] ), true ).
+    let login = wprs_formatting::slug::sanitize_user::<_, std::convert::Infallible>(
+        ctx,
+        &unslash(&raw_login),
+        true,
+    )
+    .map_err(fmt_err)?;
+    // validate_username( $_POST['user_login'] ) of the slashed value.
+    let strict =
+        wprs_formatting::slug::sanitize_user::<_, std::convert::Infallible>(ctx, &raw_login, true)
+            .map_err(fmt_err)?;
+    if trim(&raw_login).is_empty() {
+        errors.push("<strong>Error:</strong> Please enter a username.".to_string());
+    } else if login.is_empty() || strict != raw_login || strict.is_empty() {
+        errors.push("<strong>Error:</strong> This username is invalid because it uses illegal characters. Please enter a valid username.".to_string());
+    } else if login.len() > 60 {
+        errors.push(
+            "<strong>Error:</strong> Username may not be longer than 60 characters.".to_string(),
+        );
+    } else if wprs_model::user::username_exists(ctx, &login)
+        .map_err(|e| e.to_string())?
+        .is_some()
+    {
+        errors.push("<strong>Error:</strong> This username is already registered. Please choose another one.".to_string());
+    }
+    let email = unslash(&post(request, "email")?.unwrap_or_default());
+    if trim(&email).is_empty() {
+        errors.push("<strong>Error:</strong> Please enter an email address.".to_string());
+    } else if !wprs_formatting::email::is_email(ctx, &email).to_bool() {
+        errors.push(MSG_INVALID_EMAIL.to_string());
+    } else if wprs_model::user::email_exists(ctx, &email)
+        .map_err(|e| e.to_string())?
+        .is_some()
+    {
+        errors
+            .push("<strong>Error:</strong> This email address is already registered.".to_string());
+    }
+    // $_POST is slashed in WordPress: pass1 and pass2 are hashed and compared slashed.
+    let pass1 = post(request, "pass1")?
+        .map(|p| addslashes(&trim(&p)))
+        .unwrap_or_default();
+    let pass2 = post(request, "pass2")?
+        .map(|p| addslashes(&trim(&p)))
+        .unwrap_or_default();
+    if pass1.is_empty() {
+        errors.push("<strong>Error:</strong> Please enter a password.".to_string());
+    }
+    if unslash(&pass1).contains(&b'\\') {
+        errors.push(
+            "<strong>Error:</strong> Passwords may not contain the character \"\\\".".to_string(),
+        );
+    }
+    if pass1 != pass2 {
+        errors.push(
+            "<strong>Error:</strong> Please enter the same password in both password fields."
+                .to_string(),
+        );
+    }
+    let user_url = if let Some(url) = post(request, "url")? {
+        let sanitized = sanitize_posted_url(ctx, url)?;
+        let prepared = prepare_user_url(ctx, sanitized)?;
+        if String::from_utf8_lossy(&prepared).chars().count() > 100 {
+            errors.push(
+                "<strong>Error:</strong> User URL may not be longer than 100 characters."
+                    .to_string(),
+            );
+            Vec::new()
+        } else {
+            unslash(&prepared)
+        }
+    } else {
+        Vec::new()
+    };
+    if !errors.is_empty() {
+        return Ok(Err(CreateFailure::Errors(errors)));
+    }
+    let first_name = if let Some(v) = post(request, "first_name")? {
+        let v = text_field(ctx, &v)?;
+        if empty(&v) {
+            Vec::new()
+        } else {
+            unslash(&pre_user_name(ctx, "pre_user_first_name", &v)?)
+        }
+    } else {
+        Vec::new()
+    };
+    let last_name = if let Some(v) = post(request, "last_name")? {
+        let v = text_field(ctx, &v)?;
+        if empty(&v) {
+            Vec::new()
+        } else {
+            unslash(&pre_user_name(ctx, "pre_user_last_name", &v)?)
+        }
+    } else {
+        Vec::new()
+    };
+    let nickname = if let Some(v) = post(request, "nickname")? {
+        let v = text_field(ctx, &v)?;
+        if empty(&v) {
+            Vec::new()
+        } else {
+            unslash(&pre_user_name(ctx, "pre_user_nickname", &v)?)
+        }
+    } else {
+        Vec::new()
+    };
+    let display_name = if let Some(v) = post(request, "display_name")? {
+        let v = text_field(ctx, &v)?;
+        if empty(&v) {
+            Vec::new()
+        } else {
+            unslash(&pre_user_name(ctx, "pre_user_display_name", &v)?)
+        }
+    } else {
+        Vec::new()
+    };
+    let description = if let Some(v) = post(request, "description")? {
+        let v = trim(&v);
+        if empty(&v) {
+            Vec::new()
+        } else {
+            unslash(&filter_kses(ctx, "pre_user_description", &v)?)
+        }
+    } else {
+        Vec::new()
+    };
+    let locale = if let Some(v) = post(request, "locale")? {
+        let loc = unslash(&text_field(ctx, &v)?);
+        match loc.as_slice() {
+            b"site-default" => Vec::new(),
+            b"" => b"en_US".to_vec(),
+            other if valid_locale(other) => other.to_vec(),
+            _ => Vec::new(),
+        }
+    } else {
+        Vec::new()
+    };
     let notify_user = request
         .post
         .get(&Key::from_bytes(b"send_user_notification".to_vec()))
         .is_some();
-    // Recipients in another locale are refused by the notification itself.
     // wp_insert_user( $user ): the password is edit_user's (slashed) $pass1.
-    let user_id =
-        wprs_model::user::insert_user(ctx, &login, &pass1, &email).map_err(|e| e.to_string())?;
+    let user_id = match wprs_model::user::insert_user(ctx, &login, &pass1, &email) {
+        Ok(id) => id,
+        Err(wprs_model::ModelError::Invalid(_, msg)) => {
+            return Ok(Err(CreateFailure::Errors(vec![format!(
+                "<strong>Error:</strong> {msg}"
+            )])));
+        }
+        Err(e) => return Err(e.to_string()),
+    };
+    // Save optional user meta fields.
+    for (key, value) in [
+        ("first_name", &first_name),
+        ("last_name", &last_name),
+        ("nickname", &nickname),
+        ("description", &description),
+    ] {
+        if !value.is_empty() {
+            meta::update(
+                ctx,
+                MetaType::User,
+                user_id,
+                key.as_bytes(),
+                Value::String(value.clone()),
+            )
+            .map_err(|e| e.to_string())?;
+        }
+    }
+    let resolved_display_name = if !display_name.is_empty() {
+        display_name
+    } else if !first_name.is_empty() && !last_name.is_empty() {
+        [first_name.as_slice(), b" ", last_name.as_slice()].concat()
+    } else if !first_name.is_empty() {
+        first_name
+    } else if !last_name.is_empty() {
+        last_name
+    } else {
+        login.clone()
+    };
+    if !user_url.is_empty() || resolved_display_name != login {
+        let p = ctx.table_prefix();
+        ctx.query_rows(&format!(
+            "UPDATE `{p}users` SET `user_url` = '{}', `display_name` = '{}' WHERE `ID` = {user_id}",
+            lossy(&wprs_db::esc_sql(&user_url)),
+            lossy(&wprs_db::esc_sql(&resolved_display_name))
+        ))
+        .map_err(|e| e.to_string())?;
+    }
     // user_register's admin-filters.php callback (wp-admin only):
     // WP_Internal_Pointers::dismiss_pointers_for_new_users.
     meta::add(
@@ -898,14 +1081,42 @@ pub(crate) fn create_user_id(
     }
     // do_action( 'edit_user_created_user', $user_id, $notify ).
     crate::login::register::wp_new_user_notification(ctx, user_id, notify_user)?;
+    // Persist user locale after notifications so require_site_locale does not
+    // reject non-en_US locales on newly created users.
+    if !locale.is_empty() {
+        meta::update(
+            ctx,
+            MetaType::User,
+            user_id,
+            b"locale",
+            Value::String(locale),
+        )
+        .map_err(|e| e.to_string())?;
+    }
     Ok(Ok(user_id))
+}
+
+/// Creates a user from POST parameters (the create path of `edit_user()`).
+/// Returns `Ok(Ok(user_id))` on success, or `Ok(Err(message))` when the
+/// requested role is not editable or validation fails (for AJAX callers).
+pub(crate) fn create_user_id(
+    ctx: &mut Ctx,
+    can_promote: bool,
+    request: &Request,
+) -> Result<std::result::Result<u64, &'static str>> {
+    match create_user_inner(ctx, can_promote, request)? {
+        Ok(id) => Ok(Ok(id)),
+        Err(CreateFailure::Die(msg)) => Ok(Err(msg)),
+        Err(CreateFailure::Errors(_)) => Ok(Err("Could not create user.")),
+    }
 }
 
 fn create_user(ctx: &mut Ctx, admin: &mut Admin, request: &Request) -> Result<Response> {
     let can_promote = admin.can(ctx, "promote_users")?;
-    let user_id = match create_user_id(ctx, can_promote, request)? {
+    let user_id = match create_user_inner(ctx, can_promote, request)? {
         Ok(id) => id,
-        Err(msg) => return super::screens::die(ctx, admin, msg, None, 403),
+        Err(CreateFailure::Die(msg)) => return super::screens::die(ctx, admin, msg, None, 403),
+        Err(CreateFailure::Errors(errors)) => return new_user_form(ctx, admin, request, &errors),
     };
     let location = if admin.can(ctx, "list_users")? {
         format!("users.php?update=add&id={user_id}").into_bytes()
@@ -1105,9 +1316,8 @@ pub(crate) fn serve(ctx: &mut Ctx, pagenow: &'static str, query: &str) -> Result
     }
     let request_text = |name: &str| -> Result<Vec<u8>> {
         match request.request_value(name) {
-            None => Ok(Vec::new()),
             Some(Value::String(s)) => Ok(s),
-            Some(_) => unsupported(&format!("array {name} arguments")),
+            _ => Ok(Vec::new()),
         }
     };
     let action = request_text("action")?;
@@ -1153,25 +1363,26 @@ pub(crate) fn serve(ctx: &mut Ctx, pagenow: &'static str, query: &str) -> Result
     if profile && let Some(link) = request.get.get(&Key::from_bytes(b"newuseremail".to_vec())) {
         // The emailed link: hash_equals() against the stored _new_email.
         let Value::String(link) = link.clone() else {
-            return unsupported("array newuseremail arguments");
+            return redirect_new_email_error(ctx, &admin);
         };
-        let stored = page::user_meta(ctx, current as u64, "_new_email")?;
-        let pending = match &stored {
-            Some(Value::Array(pending)) => Some((
-                pending.get(&Key::from_bytes(b"hash".to_vec())).cloned(),
-                pending.get(&Key::from_bytes(b"newemail".to_vec())).cloned(),
-            )),
-            Some(value) if !value.to_bool() => None,
-            None => None,
-            Some(_) => return unsupported("non-array _new_email meta"),
-        };
-        return match pending {
-            Some((Some(Value::String(hash)), Some(Value::String(newemail)))) if hash == link => {
-                confirm_new_email(ctx, &admin, current, &old, &newemail)
-            }
-            // wp_redirect() without exit: the page renders under a 302.
-            _ => unsupported("a newuseremail link that does not match (redirect without exit)"),
-        };
+        if !empty(&link) {
+            let stored = page::user_meta(ctx, current as u64, "_new_email")?;
+            let pending = match &stored {
+                Some(Value::Array(pending)) => Some((
+                    pending.get(&Key::from_bytes(b"hash".to_vec())).cloned(),
+                    pending.get(&Key::from_bytes(b"newemail".to_vec())).cloned(),
+                )),
+                _ => None,
+            };
+            return match pending {
+                Some((Some(Value::String(hash)), Some(Value::String(newemail))))
+                    if hash == link =>
+                {
+                    confirm_new_email(ctx, &admin, current, &old, &newemail)
+                }
+                _ => redirect_new_email_error(ctx, &admin),
+            };
+        }
     }
     if profile
         && let Some(Value::String(dismiss)) = request.get.get(&Key::from_bytes(b"dismiss".to_vec()))
@@ -1281,7 +1492,12 @@ pub(crate) fn serve(ctx: &mut Ctx, pagenow: &'static str, query: &str) -> Result
 }
 
 /// user-new.php's single-site Add User screen.
-fn new_user_form(ctx: &mut Ctx, admin: &mut Admin, request: &Request) -> Result<Response> {
+fn new_user_form(
+    ctx: &mut Ctx,
+    admin: &mut Admin,
+    request: &Request,
+    errors: &[String],
+) -> Result<Response> {
     for hook in ["user_new_form_tag", "user_new_form", "random_password"] {
         require_unhooked(ctx, hook)?;
     }
@@ -1317,19 +1533,77 @@ fn new_user_form(ctx: &mut Ctx, admin: &mut Admin, request: &Request) -> Result<
     let menu = super::menu::output(ctx, admin)?;
     let mut body = page::header(ctx, admin, &menu)?;
     let mut notices = String::new();
-    if matches!(request.get.get_bytes(b"update"), Some(Value::String(update)) if update == b"add") {
+    if !errors.is_empty() {
+        notices.push_str("<div class=\"error\"><ul>");
+        for err in errors {
+            notices.push_str(&format!("<li>{err}</li>"));
+        }
+        notices.push_str("</ul></div>");
+    } else if matches!(request.get.get_bytes(b"update"), Some(Value::String(update)) if update == b"add")
+    {
         notices.push_str(
             r#"<div id="message" class="notice updated is-dismissible"><p>User added.</p></div>"#,
         );
     }
     let nonce = super::profile::nonce_field(ctx, "create-user", "_wpnonce_create-user")?;
-    super::profile::available_languages(ctx)?;
+    let languages = super::profile::available_languages(ctx)?;
     let password =
         wprs_auth::pluggable::generate_password_special(24).map_err(|e| e.to_string())?;
     let password = page::esc_attr(ctx, password.as_bytes())?;
+    let creating = !errors.is_empty();
+    let posted_attr = |ctx: &mut Ctx, name: &str| -> Result<String> {
+        if !creating {
+            return Ok(String::new());
+        }
+        match post(request, name)? {
+            Some(v) => page::esc_attr(ctx, &unslash(&v)),
+            None => Ok(String::new()),
+        }
+    };
+    let val_login = posted_attr(ctx, "user_login")?;
+    let val_email = posted_attr(ctx, "email")?;
+    let val_first = posted_attr(ctx, "first_name")?;
+    let val_last = posted_attr(ctx, "last_name")?;
+    let val_url = posted_attr(ctx, "url")?;
+    let notify_checked = if !creating
+        || request
+            .post
+            .get(&Key::from_bytes(b"send_user_notification".to_vec()))
+            .is_some()
+    {
+        " checked='checked'"
+    } else {
+        ""
+    };
+    let language_row = if !languages.is_empty() {
+        let selected_locale = if creating {
+            post(request, "locale")?
+                .map(|v| lossy(&unslash(&v)))
+                .unwrap_or_else(|| "site-default".to_string())
+        } else {
+            "site-default".to_string()
+        };
+        let dropdown =
+            super::profile::dropdown_languages(ctx, "locale", "locale", &selected_locale, true)?;
+        format!(
+            r#"<tr class="form-field user-language-wrap">
+            <th scope="row"><label for="locale">Language<span class="dashicons dashicons-translation" aria-hidden="true"></span></label></th>
+            <td>{dropdown}</td>
+        </tr>"#
+        )
+    } else {
+        String::new()
+    };
     let roles = if admin.can(ctx, "promote_users")? {
-        let role = page::option_bytes(ctx, "default_role")?;
-        let options = super::users::dropdown_roles(ctx, &lossy(&role))?;
+        let selected_role = if creating {
+            match post(request, "role")? {
+                Some(r) => lossy(&unslash(&r)),
+                None => lossy(&page::option_bytes(ctx, "default_role")?),
+            }
+        } else {
+            lossy(&page::option_bytes(ctx, "default_role")?)
+        };
+        let options = super::users::dropdown_roles(ctx, &selected_role)?;
         format!(
             r#"<tr class="form-field">
             <th scope="row"><label for="role">Role</label></th>
@@ -1353,24 +1627,25 @@ Add User</h1>
 <table class="form-table" role="presentation">
     <tr class="form-field form-required">
         <th scope="row"><label for="user_login">Username <span class="description">(required)</span></label></th>
-        <td><input name="user_login" type="text" id="user_login" class="ltr" value="" aria-required="true" autocapitalize="none" autocorrect="off" autocomplete="off" maxlength="60" /></td>
+        <td><input name="user_login" type="text" id="user_login" class="ltr" value="{val_login}" aria-required="true" autocapitalize="none" autocorrect="off" autocomplete="off" maxlength="60" /></td>
     </tr>
     <tr class="form-field form-required">
         <th scope="row"><label for="email">Email <span class="description">(required)</span></label></th>
-        <td><input name="email" type="email" id="email" value="" /></td>
+        <td><input name="email" type="email" id="email" value="{val_email}" /></td>
     </tr>
     <tr class="form-field">
         <th scope="row"><label for="first_name">First Name </label></th>
-        <td><input name="first_name" type="text" id="first_name" value="" /></td>
+        <td><input name="first_name" type="text" id="first_name" value="{val_first}" /></td>
     </tr>
     <tr class="form-field">
         <th scope="row"><label for="last_name">Last Name </label></th>
-        <td><input name="last_name" type="text" id="last_name" value="" /></td>
+        <td><input name="last_name" type="text" id="last_name" value="{val_last}" /></td>
     </tr>
     <tr class="form-field">
         <th scope="row"><label for="url">Website</label></th>
-        <td><input name="url" type="url" id="url" class="code" value="" /></td>
+        <td><input name="url" type="url" id="url" class="code" value="{val_url}" /></td>
     </tr>
+    {language_row}
     <tr class="form-field form-required user-pass1-wrap">
         <th scope="row"><label for="pass1">
             Password
@@ -1408,7 +1683,7 @@ Add User</h1>
     <tr>
         <th scope="row">Send User Notification</th>
         <td>
-            <input type="checkbox" name="send_user_notification" id="send_user_notification" value="1" checked='checked' />
+            <input type="checkbox" name="send_user_notification" id="send_user_notification" value="1"{notify_checked} />
             <label for="send_user_notification">Send the new user an email about their account</label>
         </td>
     </tr>
@@ -1446,8 +1721,7 @@ pub(crate) fn user_new(ctx: &mut Ctx, query: &str) -> Result<Response> {
     }
     let action = match request.request_value("action") {
         Some(Value::String(a)) => a,
-        Some(_) => return unsupported("array user-new.php actions"),
-        None => Vec::new(),
+        _ => Vec::new(),
     };
     match action.as_slice() {
         b"adduser" => {
@@ -1460,7 +1734,13 @@ pub(crate) fn user_new(ctx: &mut Ctx, query: &str) -> Result<Response> {
             )? {
                 return Ok(response);
             }
-            unsupported("adding an existing user on a single site")
+            super::screens::die(
+                ctx,
+                &admin,
+                "You cannot add users to this network.",
+                None,
+                400,
+            )
         }
         b"createuser" => {
             if let Some(response) = super::terms::check_admin_referer(
@@ -1481,6 +1761,6 @@ pub(crate) fn user_new(ctx: &mut Ctx, query: &str) -> Result<Response> {
             }
             create_user(ctx, &mut admin, &request)
         }
-        _ => new_user_form(ctx, &mut admin, &request),
+        _ => new_user_form(ctx, &mut admin, &request, &[]),
     }
 }

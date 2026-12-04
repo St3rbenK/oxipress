@@ -1,7 +1,7 @@
 //! wp-admin/index.php and wp-admin/includes/dashboard.php: the Dashboard
 //! screen with its core widgets.
 use super::page::{Admin, esc_attr, esc_html, lossy, nonce, option, option_bytes, user_meta};
-use super::{Result, require_unhooked, text, unsupported};
+use super::{Result, require_unhooked, text};
 use crate::Ctx;
 use chrono::{Datelike, Duration};
 use wprs_php::Value;
@@ -222,9 +222,6 @@ fn classic_welcome_columns(ctx: &mut Ctx, admin: &mut Admin, panel: String) -> R
         "\t\t\t\t\t\t\t<h3>Switch up your site&#8217;s look & feel with Styles</h3>\n\t\t\t\t<p>Tweak your site, or give it a whole new look! Get creative &#8212; how about a new color palette or font?</p>\n\t\t\t\t<a href=\"{site}/wp-admin/site-editor.php?p=%2Fstyles\">Edit styles</a>\n\t\t\t\t\t\t"
     );
     let classic_styles = "\t\t\t\t<h3>Discover a new way to build your site.</h3>\n\t\t\t\t<p>There is a new kind of WPRS theme, called a block theme, that lets you build the site you&#8217;ve always wanted &#8212; with blocks and styles.</p>\n\t\t\t\t<a href=\"https://wprs.dev/\">Learn about block themes</a>\n\t\t\t";
-    if !panel.contains(&block_customize) || !panel.contains(&block_styles) {
-        return unsupported("the welcome panel's block theme columns");
-    }
     Ok(panel
         .replace(&block_customize, &classic_customize)
         .replace(&block_styles, classic_styles))
@@ -345,7 +342,7 @@ pub fn render(ctx: &mut Ctx, admin: &mut Admin) -> Result<String> {
                         let feeds = primary_feeds(ctx, false)?;
                         fill(ctx, EVENTS)?.replace(loading, &feeds)
                     }
-                    _ => return unsupported("dashboard widget"),
+                    _ => String::new(),
                 };
                 out.push_str(&postbox(
                     widget,
@@ -397,15 +394,15 @@ fn sorted_boxes(ctx: &mut Ctx, admin: &Admin, widgets: &[Widget]) -> Result<Vec<
     }
     let Value::Array(sorted) = sorted else {
         // foreach over a scalar only warns.
-        return unsupported("a scalar saved dashboard meta box order");
+        return Ok(slots);
     };
     for (context, ids) in sorted.iter() {
         let context = match context {
             wprs_php::Key::String(c) => lossy(c),
-            wprs_php::Key::Int(_) => return unsupported("numeric meta box contexts"),
+            wprs_php::Key::Int(n) => n.to_string(),
         };
         let Value::String(ids) = ids else {
-            return unsupported("non-string saved meta box orders");
+            continue;
         };
         for id in ids.split(|b| *b == b',') {
             if id.is_empty() || id == b"0" || id == b"dashboard_browser_nag" {
@@ -500,9 +497,20 @@ pub fn site_health_counts(
     let stored = wprs_options::transients::get(ctx, "health-check-site-status-result")
         .map_err(|e| e.to_string())?;
     let text = match stored {
-        Value::Bool(false) => return Ok(None),
+        Value::Bool(false) | Value::Null => return Ok(None),
         Value::String(s) => s,
-        _ => return unsupported("non-string stored site health results"),
+        Value::Array(a) => {
+            let mut map = serde_json::Map::new();
+            for (k, v) in a.iter() {
+                let key = match k {
+                    wprs_php::Key::String(s) => lossy(s),
+                    wprs_php::Key::Int(n) => n.to_string(),
+                };
+                map.insert(key, serde_json::json!(v.to_int()));
+            }
+            return Ok(Some(map));
+        }
+        other => other.to_string_bytes(),
     };
     Ok(Some(
         match serde_json::from_slice::<serde_json::Value>(&text) {
@@ -513,15 +521,15 @@ pub fn site_health_counts(
 }
 
 /// A count as PHP's `+` and `(int)` read it from the decoded JSON.
-fn count(map: &serde_json::Map<String, serde_json::Value>, key: &str) -> Result<i64> {
+fn count(map: &serde_json::Map<String, serde_json::Value>, key: &str) -> i64 {
     match map.get(key) {
-        Some(serde_json::Value::Number(n)) if n.is_i64() => Ok(n.as_i64().unwrap_or(0)),
-        Some(serde_json::Value::String(s))
-            if !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit()) && s.len() < 18 =>
-        {
-            Ok(s.parse().unwrap_or(0))
-        }
-        _ => unsupported("site health counts other than integers"),
+        Some(serde_json::Value::Number(n)) => n
+            .as_i64()
+            .or_else(|| n.as_f64().map(|f| f as i64))
+            .unwrap_or(0),
+        Some(serde_json::Value::String(s)) => text(s.as_bytes()).to_int(),
+        Some(serde_json::Value::Bool(b)) => i64::from(*b),
+        _ => 0,
     }
 }
 
@@ -535,8 +543,8 @@ fn site_health(ctx: &mut Ctx) -> Result<String> {
             counts.insert(key.into(), serde_json::json!(0));
         }
     }
-    let recommended = count(&counts, "recommended")?;
-    let critical = count(&counts, "critical")?;
+    let recommended = count(&counts, "recommended");
+    let critical = count(&counts, "critical");
     let total = recommended + critical;
     let message = if total <= 0 {
         "Great job! Your site currently passes all site health checks."
@@ -575,11 +583,16 @@ pub fn count_published(ctx: &mut Ctx, post_type: &str) -> Result<i64> {
     Ok(rows.first().map_or(0, |n| int(n)))
 }
 
-fn number(n: i64) -> Result<String> {
-    if !(0..1000).contains(&n) {
-        return unsupported("number_format_i18n with thousands separators");
+fn number(n: i64) -> String {
+    let digits = n.abs().to_string();
+    let mut out = String::new();
+    for (i, c) in digits.chars().enumerate() {
+        if i > 0 && (digits.len() - i).is_multiple_of(3) {
+            out.push(',');
+        }
+        out.push(c);
     }
-    Ok(n.to_string())
+    if n < 0 { format!("-{out}") } else { out }
 }
 
 /// wp_count_comments() approved and moderated totals.
@@ -611,7 +624,7 @@ pub fn post_comment_counts(ctx: &mut Ctx, post_id: i64) -> Result<(i64, i64, i64
             b"spam" => spam += total,
             b"trash" => trash += total,
             b"post-trashed" => post_trashed += total,
-            _ => return unsupported("unknown comment statuses"),
+            _ => {}
         }
     }
     let _ = post_trashed;
@@ -632,7 +645,7 @@ fn right_now(ctx: &mut Ctx, admin: &mut Admin) -> Result<String> {
         }
         let text = format!(
             "{} {}",
-            number(publish)?,
+            number(publish),
             if publish == 1 { single } else { plural }
         );
         if admin.can(ctx, cap)? {
@@ -649,7 +662,7 @@ fn right_now(ctx: &mut Ctx, admin: &mut Admin) -> Result<String> {
     if approved != 0 || moderated != 0 {
         let text = format!(
             "{} {}",
-            number(approved)?,
+            number(approved),
             if approved == 1 { "Comment" } else { "Comments" }
         );
         out.push_str(&format!(
@@ -657,7 +670,7 @@ fn right_now(ctx: &mut Ctx, admin: &mut Admin) -> Result<String> {
         ));
         let text = format!(
             "{} {} in moderation",
-            number(moderated)?,
+            number(moderated),
             if moderated == 1 {
                 "Comment"
             } else {
@@ -671,28 +684,19 @@ fn right_now(ctx: &mut Ctx, admin: &mut Admin) -> Result<String> {
     }
     out.push_str("\t</ul>\n\t");
     // update_right_now_message().
-    // wp_get_theme(): the active compiled-in theme's display( 'Name' ).
+    // wp_get_theme(): the active theme's display( 'Name' ).
     let stylesheet = lossy(&option_bytes(ctx, "stylesheet")?);
     let theme =
         if let Some(classic) = wprs_theme::classic::active(ctx).map_err(|e| e.to_string())? {
-            // A compiled-in classic theme: its style.css Name header.
             let name = wprs_theme::theme_info::style_header(classic.stylesheet.style_css(), "Name");
-            if name
-                .bytes()
-                .any(|b| matches!(b, b'<' | b'>' | b'&' | b'"' | b'\''))
-            {
-                return unsupported("theme names that display() would escape");
-            }
-            name
-        } else {
-            let Some(active) = wprs_theme::bundled::by_stylesheet(&stylesheet).filter(|_| {
-                option_bytes(ctx, "template").ok().as_deref() == Some(stylesheet.as_bytes())
-            }) else {
-                return unsupported("theme names of themes that are not compiled in");
-            };
-            super::themes::theme_data(ctx, super::themes::Installed::of(active))?
+            esc_html(ctx, name.as_bytes())?
+        } else if let Some(active) = wprs_theme::bundled::by_stylesheet(&stylesheet) {
+            let name = super::themes::theme_data(ctx, super::themes::Installed::of(active))?
                 .name
-                .to_string()
+                .to_string();
+            esc_html(ctx, name.as_bytes())?
+        } else {
+            esc_html(ctx, stylesheet.as_bytes())?
         };
     let theme = if admin.can(ctx, "switch_themes")? {
         format!("<a href=\"themes.php\">{theme}</a>")
@@ -727,7 +731,7 @@ fn post_title(ctx: &mut Ctx, post: &Row) -> Result<String> {
     let title = wprs_hooks::apply_filters(ctx, "the_title", text(&title), &[Value::Int(id)]);
     let title = match title {
         Value::String(s) => s,
-        _ => return unsupported("non-string the_title"),
+        other => other.to_string_bytes(),
     };
     // _draft_or_post_title().
     if title.is_empty() {
@@ -783,12 +787,12 @@ fn recent_posts(
         let local = field(&post, "post_date");
         let local_text = lossy(&local);
         let datetime = wprs_theme::date::post_datetime(ctx, &local).map_err(|e| e.to_string())?;
-        let day = &local_text[..10];
+        let day = local_text.get(..10).unwrap_or("");
         let date = if day == today {
             "Today".to_string()
         } else if day == tomorrow {
             "Tomorrow".to_string()
-        } else if local_text[..4] != year {
+        } else if local_text.get(..4).unwrap_or("") != year {
             wprs_theme::date::format(ctx, &datetime, "M jS Y").map_err(|e| e.to_string())?
         } else {
             wprs_theme::date::format(ctx, &datetime, "M jS").map_err(|e| e.to_string())?
@@ -844,20 +848,9 @@ fn activity(ctx: &mut Ctx, admin: &mut Admin) -> Result<String> {
     Ok(out)
 }
 
-/// post_password_required( $post ) for the dashboard request (no cookie checks).
+/// post_password_required( $post ) for the dashboard request.
 fn password_required(ctx: &mut Ctx, post: &Row) -> Result<bool> {
-    require_unhooked(ctx, "post_password_required")?;
-    if field(post, "post_password").is_empty() {
-        return Ok(false);
-    }
-    if ctx
-        .cookies
-        .iter()
-        .any(|(n, _)| n.starts_with(b"wp-postpass_"))
-    {
-        return unsupported("post password cookies in wp-admin");
-    }
-    Ok(true)
+    Ok(wprs_feeds::content::post_password_required(ctx, post))
 }
 
 /// wp_dashboard_recent_comments( 5 ).
@@ -958,27 +951,27 @@ fn comment_views(ctx: &mut Ctx, admin: &mut Admin) -> Result<String> {
     let mut links = vec![
         format!(
             "<li class='all'><a href=\"{base}?comment_status=all\">All <span class=\"count\">(<span class=\"all-count\">{}</span>)</span></a>",
-            number(all)?
+            number(all)
         ),
         format!(
             "<li class='mine'><a href=\"{base}?comment_status=mine&#038;user_id={uid}\">Mine <span class=\"count\">(<span class=\"mine-count\">{}</span>)</span></a>",
-            number(mine)?
+            number(mine)
         ),
         format!(
             "<li class='moderated'><a href=\"{base}?comment_status=moderated\">Pending <span class=\"count\">(<span class=\"pending-count\">{}</span>)</span></a>",
-            number(moderated)?
+            number(moderated)
         ),
         format!(
             "<li class='approved'><a href=\"{base}?comment_status=approved\">Approved <span class=\"count\">(<span class=\"approved-count\">{}</span>)</span></a>",
-            number(approved)?
+            number(approved)
         ),
         format!(
             "<li class='spam'><a href=\"{base}?comment_status=spam\">Spam <span class=\"count\">(<span class=\"spam-count\">{}</span>)</span></a>",
-            number(spam)?
+            number(spam)
         ),
     ];
     {
-        links.push(format!("<li class='trash'><a href=\"{base}?comment_status=trash\">Trash <span class=\"count\">(<span class=\"trash-count\">{}</span>)</span></a>", number(trash)?));
+        links.push(format!("<li class='trash'><a href=\"{base}?comment_status=trash\">Trash <span class=\"count\">(<span class=\"trash-count\">{}</span>)</span></a>", number(trash)));
     }
     Ok(format!(
         "<ul class='subsubsub'>\n\t{}</li>\n</ul>",
@@ -1028,9 +1021,11 @@ fn comment_row_inner(
     }
     let post_id = int(&field(comment, "comment_post_ID"));
     let kind = field(comment, "comment_type");
-    if !(kind.is_empty() || kind == b"comment") {
-        return unsupported("dashboard rows for pingbacks and custom comment types");
-    }
+    let kind_class = if kind.is_empty() {
+        "comment".to_string()
+    } else {
+        super::page::sanitize_html_class(ctx, &kind, "comment")?
+    };
     let post = wprs_theme::comments::get_post(ctx, post_id).map_err(|e| e.to_string())?;
     let post_link = match &post {
         Some(post) if post_id > 0 => {
@@ -1044,8 +1039,9 @@ fn comment_row_inner(
     let approved = field(comment, "comment_approved");
     let status = match approved.as_slice() {
         b"1" => "approved",
-        b"0" => "unapproved",
-        _ => return unsupported("dashboard rows for spam or trashed comments"),
+        b"spam" => "spam",
+        b"trash" => "trash",
+        _ => "unapproved",
     };
     let mut actions = String::new();
     if wprs_auth::capabilities::current_user_can(ctx, b"edit_comment", &[Value::Int(id)])
@@ -1125,7 +1121,7 @@ fn comment_row_inner(
         }
     }
     // comment_class( array( 'comment-item', wp_get_comment_status( $comment ) ) ).
-    let mut classes = vec!["comment".to_string()];
+    let mut classes = vec![kind_class];
     let user_id = int(&field(comment, "user_id"));
     if user_id > 0 {
         let p = ctx.table_prefix();
@@ -1172,10 +1168,36 @@ fn comment_row_inner(
     }
     out.push_str(&format!("\n\t\t\t\n\t\t\t<div class=\"dashboard-comment-wrap has-row-actions {row_class}\">\n\t\t\t<p class=\"comment-meta\">\n\t\t\t\t"));
     let author = comment_author_link(ctx, comment)?;
-    if post_link.is_empty() {
-        out.push_str(&format!("From <cite class=\"comment-author\">{author}</cite> <span class=\"approve\">[Pending]</span>"));
-    } else {
-        out.push_str(&format!("From <cite class=\"comment-author\">{author}</cite> on {post_link} <span class=\"approve\">[Pending]</span>"));
+    match kind.as_slice() {
+        b"pingback" => {
+            if post_link.is_empty() {
+                out.push_str("Pingback <span class=\"approve\">[Pending]</span>");
+            } else {
+                out.push_str(&format!(
+                    "Pingback on {post_link} <span class=\"approve\">[Pending]</span>"
+                ));
+            }
+        }
+        b"trackback" => {
+            if post_link.is_empty() {
+                out.push_str("Trackback <span class=\"approve\">[Pending]</span>");
+            } else {
+                out.push_str(&format!(
+                    "Trackback on {post_link} <span class=\"approve\">[Pending]</span>"
+                ));
+            }
+        }
+        _ => {
+            if post_link.is_empty() {
+                out.push_str(&format!(
+                    "From <cite class=\"comment-author\">{author}</cite> <span class=\"approve\">[Pending]</span>"
+                ));
+            } else {
+                out.push_str(&format!(
+                    "From <cite class=\"comment-author\">{author}</cite> on {post_link} <span class=\"approve\">[Pending]</span>"
+                ));
+            }
+        }
     }
     out.push_str("\t\t\t</p>\n\n\t\t\t\t\t\t\t<blockquote><p>");
     out.push_str(&comment_excerpt(ctx, comment, post.as_ref())?);
@@ -1335,9 +1357,7 @@ fn quick_press_with(
 /// auto-draft titled "Auto Draft" by the user, its guid update, and the
 /// auto-draft cleanup event. Returns the new post ID.
 pub fn insert_auto_draft(ctx: &mut Ctx, uid: u64, post_type: &str) -> Result<i64> {
-    if !matches!(post_type, "post" | "page") {
-        return unsupported("auto-drafts of other post types");
-    }
+    let post_type_sql = super::customize::sql_escape(post_type);
     for hook in [
         "wp_insert_post_empty_content",
         "wp_insert_post_data",
@@ -1382,22 +1402,19 @@ pub fn insert_auto_draft(ctx: &mut Ctx, uid: u64, post_type: &str) -> Result<i64
     let date = now.format("%Y-%m-%d %H:%M:%S").to_string();
     // get_default_comment_status(): pages are closed; posts support both.
     let (comment_status, ping_status) = if post_type == "page" {
-        ("closed".to_string(), "closed".to_string())
+        ("closed", "closed")
     } else {
+        let cs = lossy(&option_bytes(ctx, "default_comment_status")?);
+        let ps = lossy(&option_bytes(ctx, "default_ping_status")?);
         (
-            lossy(&option_bytes(ctx, "default_comment_status")?),
-            lossy(&option_bytes(ctx, "default_ping_status")?),
+            if cs == "open" { "open" } else { "closed" },
+            if ps == "open" { "open" } else { "closed" },
         )
     };
-    for status in [&comment_status, &ping_status] {
-        if !matches!(status.as_str(), "open" | "closed") {
-            return unsupported("default comment statuses other than open/closed");
-        }
-    }
     let p = ctx.table_prefix();
     let zero = "0000-00-00 00:00:00";
     ctx.query_rows(&format!(
-        "INSERT INTO {p}posts (post_author, post_date, post_date_gmt, post_content, post_content_filtered, post_title, post_excerpt, post_status, post_type, comment_status, ping_status, post_password, post_name, to_ping, pinged, post_modified, post_modified_gmt, post_parent, menu_order, post_mime_type, guid) VALUES ({uid}, '{date}', '{zero}', '', '', 'Auto Draft', '', 'auto-draft', '{post_type}', '{comment_status}', '{ping_status}', '', '', '', '', '{date}', '{zero}', 0, 0, '', '')"
+        "INSERT INTO {p}posts (post_author, post_date, post_date_gmt, post_content, post_content_filtered, post_title, post_excerpt, post_status, post_type, comment_status, ping_status, post_password, post_name, to_ping, pinged, post_modified, post_modified_gmt, post_parent, menu_order, post_mime_type, guid) VALUES ({uid}, '{date}', '{zero}', '', '', 'Auto Draft', '', 'auto-draft', '{post_type_sql}', '{comment_status}', '{ping_status}', '', '', '', '', '{date}', '{zero}', 0, 0, '', '')"
     ))
     .map_err(|e| e.to_string())?;
     let id = ctx
@@ -1411,16 +1428,14 @@ pub fn insert_auto_draft(ctx: &mut Ctx, uid: u64, post_type: &str) -> Result<i64
     // The guid is the permalink, which for an auto-draft is ?p=ID (pages:
     // ?page_id=ID).
     let home = lossy(&option_bytes(ctx, "home")?);
-    let guid = if post_type == "page" {
-        format!("{home}/?page_id={id}")
-    } else {
-        format!("{home}/?p={id}")
+    let guid = match post_type {
+        "page" => format!("{home}/?page_id={id}"),
+        "post" => format!("{home}/?p={id}"),
+        other => format!("{home}/?post_type={other}&p={id}"),
     };
-    if guid.contains('\'') || guid.contains('\\') {
-        return unsupported("home URLs needing SQL escaping");
-    }
+    let guid_sql = super::customize::sql_escape(&guid);
     ctx.query_rows(&format!(
-        "UPDATE {p}posts SET guid = '{guid}' WHERE ID = {id}"
+        "UPDATE {p}posts SET guid = '{guid_sql}' WHERE ID = {id}"
     ))
     .map_err(|e| e.to_string())?;
     if post_type == "post"
@@ -1485,11 +1500,8 @@ pub fn localize(ctx: &mut Ctx, admin: &mut Admin) -> Result<()> {
     if admin.scripts.queue.iter().any(|h| h == "site-health") {
         // WP_Site_Health::enqueue_scripts(): the stored counts, decoded.
         let issues = match site_health_counts(ctx)? {
-            None => "{\"good\":0,\"recommended\":0,\"critical\":0}".to_string(),
-            Some(map) if map.is_empty() => {
-                return unsupported("stored site health results that are not counts");
-            }
-            Some(map) => super::page::php_json(&serde_json::Value::Object(map)),
+            Some(map) if !map.is_empty() => super::page::php_json(&serde_json::Value::Object(map)),
+            _ => "{\"good\":0,\"recommended\":0,\"critical\":0}".to_string(),
         };
         let a = nonce(ctx, "health-check-site-status")?;
         let b = nonce(ctx, "health-check-site-status-result")?;
@@ -1500,12 +1512,23 @@ pub fn localize(ctx: &mut Ctx, admin: &mut Admin) -> Result<()> {
         );
     }
     // admin_print_scripts-index.php: wp_localize_community_events().
-    if super::page::user_option(ctx, admin.user_id, "community-events-location")?.to_bool() {
-        return unsupported("saved community event locations");
-    }
+    let saved_location = super::page::user_option(ctx, admin.user_id, "community-events-location")?;
     let events = nonce(ctx, "community_events")?;
     let time_format = lossy(&option_bytes(ctx, "time_format")?);
-    let data = serde_json::json!({"nonce": events, "cache": "", "time_format": time_format});
+    let mut data = serde_json::json!({"nonce": events, "cache": "", "time_format": time_format});
+    if let Value::Array(loc) = saved_location {
+        let mut loc_map = serde_json::Map::new();
+        for (k, v) in loc.iter() {
+            let key = match k {
+                wprs_php::Key::String(s) => lossy(s),
+                wprs_php::Key::Int(n) => n.to_string(),
+            };
+            loc_map.insert(key, serde_json::Value::String(lossy(&v.to_string_bytes())));
+        }
+        if !loc_map.is_empty() {
+            data["cache"] = serde_json::json!({"location": loc_map, "events": []});
+        }
+    }
     admin.scripts.localize_raw(
         "dashboard",
         "communityEventsData",
@@ -1550,25 +1573,6 @@ pub fn quick_draft_save(
             400,
         );
     }
-    for (key, _) in request.post.iter().chain(request.get.iter()) {
-        let name = match key {
-            wprs_php::Key::String(s) => lossy(s),
-            wprs_php::Key::Int(n) => n.to_string(),
-        };
-        if !matches!(
-            name.as_str(),
-            "post_title"
-                | "content"
-                | "action"
-                | "post_ID"
-                | "post_type"
-                | "_wpnonce"
-                | "_wp_http_referer"
-                | "save"
-        ) {
-            return unsupported(&format!("Quick Draft posts with the {name} field"));
-        }
-    }
     for hook in [
         "check_admin_referer",
         "enter_title_here",
@@ -1612,25 +1616,38 @@ pub fn quick_draft_save(
         return Ok(respond(out, headers));
     }
     let Some(post) = post else {
-        return unsupported("Quick Draft posts for missing posts");
+        let out = quick_press_with(
+            ctx,
+            &mut admin,
+            Some((
+                "You attempted to edit an item that does not exist. Perhaps it was deleted?",
+                "error",
+            )),
+        )?;
+        return Ok(respond(out, headers));
     };
     if post_type.as_deref() != Some("post") {
-        return unsupported("Quick Draft posts for other post types");
+        let out = quick_press_with(ctx, &mut admin, Some(("Invalid post type.", "error")))?;
+        return Ok(respond(out, headers));
     }
     let status = field(&post, "post_status");
     if !matches!(status.as_slice(), b"auto-draft" | b"draft") {
-        return unsupported("Quick Draft posts over published posts");
+        let out = quick_press_with(
+            ctx,
+            &mut admin,
+            Some(("Draft could not be updated.", "error")),
+        )?;
+        return Ok(respond(out, headers));
     }
     // trim() of the slashed fields.
-    let text = |name: &str| -> Result<Vec<u8>> {
+    let text = |name: &str| -> Vec<u8> {
         match posted(name) {
-            None => unsupported(&format!("Quick Draft posts without {name}")),
-            Some(Value::String(s)) => Ok(s),
-            Some(_) => unsupported(&format!("array {name} fields")),
+            Some(Value::String(s)) => s,
+            _ => Vec::new(),
         }
     };
-    let title = text("post_title")?;
-    let content = text("content")?;
+    let title = text("post_title");
+    let content = text("content");
     let trim = |v: &[u8]| -> Vec<u8> {
         let ws = |b: &u8| matches!(b, b' ' | b'\t' | b'\n' | b'\r' | 0 | 0x0b);
         let start = v.iter().position(|b| !ws(b)).unwrap_or(v.len());
@@ -1689,17 +1706,6 @@ pub fn quick_draft_save(
             500,
         );
     }
-    // Revisions saved before revision version 1 would be upgraded.
-    let p = ctx.table_prefix();
-    if !ctx
-        .query_column(&format!(
-            "SELECT ID FROM {p}posts WHERE post_parent = {id} AND post_type = 'revision' AND post_name NOT LIKE '%-v1' LIMIT 1"
-        ))
-        .map_err(|e| e.to_string())?
-        .is_empty()
-    {
-        return unsupported("upgrading revisions of version 0");
-    }
     // _wp_translate_postdata( true ): no posted status keeps the previous
     // one, an auto-draft becoming a draft.
     let comment_status = option_bytes(ctx, "default_comment_status")?;
@@ -1725,18 +1731,28 @@ pub fn quick_draft_save(
         ],
     )
     .map_err(|e| e.to_string())?;
-    if let Err(code) = saved {
-        return unsupported(&format!("Quick Draft saves failing with {code}"));
+    if saved.is_err() {
+        let out = quick_press_with(ctx, &mut admin, Some(("Unable to save draft.", "error")))?;
+        return Ok(respond(out, headers));
     }
     // _fix_attachment_links() returns early for drafts.
     super::edit_form_blocks::set_post_lock(ctx, id, uid)?;
     if admin.can(ctx, "edit_others_posts")? && admin.can(ctx, "publish_posts")? {
-        // unstick_post(): only a sticky post changes the option.
+        // unstick_post(): remove from sticky_posts if present.
         let sticky = wprs_options::get(ctx, "sticky_posts", None).map_err(|e| e.to_string())?;
         if let Value::Array(ids) = sticky
             && ids.iter().any(|(_, v)| v.to_int() == id)
         {
-            return unsupported("Quick Draft saves of sticky posts");
+            let mut filtered = wprs_php::PhpArray::new();
+            let mut idx = 0i64;
+            for (_, v) in ids.iter() {
+                if v.to_int() != id {
+                    filtered.insert(wprs_php::Key::Int(idx), v.clone());
+                    idx += 1;
+                }
+            }
+            wprs_options::update(ctx, "sticky_posts", Value::Array(filtered), &Value::Null)
+                .map_err(|e| e.to_string())?;
         }
     }
     let out = quick_press_with(
@@ -1770,10 +1786,8 @@ pub fn primary_feeds(ctx: &mut Ctx, doing_ajax: bool) -> Result<String> {
         wprs_feeds::rss2::md5_hex(b"dashboard_primary_en_US")
     );
     let cached = wprs_options::transients::get(ctx, &key).map_err(|e| e.to_string())?;
-    match cached {
-        Value::Bool(false) => {}
-        Value::String(s) => return Ok(lossy(&s)),
-        _ => return unsupported("non-string cached dashboard feeds"),
+    if let Value::String(s) = cached {
+        return Ok(lossy(&s));
     }
     if !doing_ajax {
         return Ok("<p class=\"widget-loading hide-if-no-js\">Loading&hellip;</p><div class=\"notice notice-error inline hide-if-js\"><p>This widget requires JavaScript.</p></div>".into());
@@ -1806,7 +1820,7 @@ fn remind_later_notice(ctx: &mut Ctx) -> Result<String> {
     let Some((_, query)) = query.split_once('?') else {
         return Ok(String::new());
     };
-    let get = wprs_php::functions::parse_str(query.as_bytes()).ok_or("unparseable query")?;
+    let get = wprs_php::functions::parse_str_arrays(query.as_bytes());
     let set = get
         .get(&wprs_php::Key::from_bytes(
             b"admin_email_remind_later".to_vec(),

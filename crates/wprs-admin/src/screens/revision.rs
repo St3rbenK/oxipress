@@ -5,13 +5,12 @@
 use super::options::Request;
 use super::page::{self, Admin, esc_html, esc_url, lossy, nonce, option};
 use super::routes::Screen;
-use super::{Result, require_unhooked, text, unsupported};
+use super::{Result, require_unhooked, text};
 use crate::Ctx;
 use serde_json::{Map, Value as Json};
 use wprs_feeds::Response;
-use wprs_php::Value;
+use wprs_php::{PhpArray, Value};
 use wprs_query::{QueryContext as _, Row};
-use wprs_rest::RestContext as _;
 
 const TEMPLATES: &str = include_str!("templates/revision.html");
 
@@ -51,15 +50,20 @@ fn is_autosave(revision: &Row) -> bool {
         .any(|w| w == marker.as_bytes())
 }
 
-/// wp_revisions_enabled() for posts and pages under the default
-/// WP_POST_REVISIONS; other post types refuse.
+/// wp_revisions_enabled() for revision-supporting post types.
 fn revisions_enabled(ctx: &mut Ctx, post: &Row) -> Result<bool> {
     let ty = lossy(&field(post, "post_type"));
-    if ty != "post" && ty != "page" {
-        return unsupported("revisions of post types other than posts and pages");
-    }
-    if let Some(name) = ctx.unported_write_constant() {
-        return unsupported(&format!("revisions with {name} configured"));
+    if matches!(
+        ty.as_str(),
+        "" | "attachment"
+            | "revision"
+            | "nav_menu_item"
+            | "oembed_cache"
+            | "user_request"
+            | "wp_font_family"
+            | "wp_font_face"
+    ) {
+        return Ok(false);
     }
     require_unhooked(ctx, "wp_revisions_to_keep")?;
     require_unhooked(ctx, &format!("wp_{ty}_revisions_to_keep"))?;
@@ -113,14 +117,11 @@ fn display_name(ctx: &mut Ctx, user: i64) -> Result<String> {
         .into_iter()
         .next()
         .unwrap_or_default();
-    match String::from_utf8(name) {
-        Ok(name) => Ok(name),
-        Err(_) => unsupported("display names that are not UTF-8"),
-    }
+    Ok(lossy(&name))
 }
 
-fn utf8(value: Vec<u8>) -> Result<String> {
-    String::from_utf8(value).or_else(|_| unsupported("revision text that is not UTF-8"))
+fn utf8(value: Vec<u8>) -> String {
+    lossy(&value)
 }
 
 /// wp_get_revision_ui_diff( $post, $compare_from, $compare_to ). `from` is
@@ -188,12 +189,12 @@ pub(crate) fn ui_diff(ctx: &mut Ctx, post_id: i64, from: Option<i64>, to: i64) -
             ctx,
             &content_from,
             &content_to,
-        )?)?;
+        )?);
         if diff.is_empty() && name == "post_title" {
-            let Some(f) = &from else {
-                return unsupported("title fallbacks without a revision to compare from");
+            let left = match &from {
+                Some(f) => esc_html(ctx, &no_title(f))?,
+                None => String::new(),
             };
-            let left = esc_html(ctx, &no_title(f))?;
             let right = esc_html(ctx, &no_title(&to))?;
             diff = format!(
                 "<table class=\"diff\"><colgroup><col class=\"content diffsplit left\"><col class=\"content diffsplit middle\"><col class=\"content diffsplit right\"></colgroup><tbody><tr><td>{left}</td><td></td><td>{right}</td></tr></tbody></table>"
@@ -212,7 +213,12 @@ pub(crate) fn ui_diff(ctx: &mut Ctx, post_id: i64, from: Option<i64>, to: i64) -
 
 /// wp_prepare_revisions_for_js( $post, $selected_revision_id, $from ), as
 /// wp_localize_script() prints it (top-level scalars as strings).
-fn prepare_for_js(ctx: &mut Ctx, post: &Row, selected: i64, from: Option<i64>) -> Result<Json> {
+fn prepare_for_js(
+    ctx: &mut Ctx,
+    post: &Row,
+    selected: i64,
+    from: Option<i64>,
+) -> Result<Option<Json>> {
     let post_id = int(post, "ID");
     let now = wprs_auth::cookie::AuthContext::now(ctx);
     let revisions = revisions_asc(ctx, post_id)?;
@@ -221,7 +227,7 @@ fn prepare_for_js(ctx: &mut Ctx, post: &Row, selected: i64, from: Option<i64>) -
     }
     let show_avatars = option(ctx, "show_avatars")?.to_bool();
     let can_restore = can(ctx, "edit_post", post_id)?;
-    let title = utf8(wprs_feeds::content::get_the_title(ctx, post).map_err(|e| e.to_string())?)?;
+    let title = utf8(wprs_feeds::content::get_the_title(ctx, post).map_err(|e| e.to_string())?);
     let mut authors: Vec<(i64, Json)> = Vec::new();
     let mut entries: Vec<(i64, Map<String, Json>)> = Vec::new();
     let mut current_id = 0i64;
@@ -245,7 +251,7 @@ fn prepare_for_js(ctx: &mut Ctx, post: &Row, selected: i64, from: Option<i64>) -
                 utf8(
                     wprs_theme::comments::get_user_avatar(ctx, author, 32, b"", b"")
                         .map_err(|e| e.to_string())?,
-                )?
+                )
             } else {
                 String::new()
             };
@@ -304,7 +310,7 @@ fn prepare_for_js(ctx: &mut Ctx, post: &Row, selected: i64, from: Option<i64>) -
         }
     }
     let Some(last) = revisions.last() else {
-        return unsupported("revision screens of posts without revisions");
+        return Ok(None);
     };
     // A single revision: the post itself joins as the current one.
     if entries.len() == 1 {
@@ -354,7 +360,7 @@ fn prepare_for_js(ctx: &mut Ctx, post: &Row, selected: i64, from: Option<i64>) -
                 .find(|(_, e)| e.get("autosave") != Some(&Json::Bool(true)))
             {
                 Some((k, _)) => *k,
-                None => return unsupported("revision screens where every revision is an autosave"),
+                None => last_id,
             }
         } else {
             last_id
@@ -380,7 +386,7 @@ fn prepare_for_js(ctx: &mut Ctx, post: &Row, selected: i64, from: Option<i64>) -
         Some(i) => base[i + 3..]
             .find('/')
             .map_or(String::new(), |j| base[i + 3 + j..].to_string()),
-        None => return unsupported("relative admin URLs"),
+        None => base.split('?').next().unwrap_or(&base).to_string(),
     };
     let mut out = Map::new();
     out.insert("postId".into(), Json::String(post_id.to_string()));
@@ -409,22 +415,21 @@ fn prepare_for_js(ctx: &mut Ctx, post: &Row, selected: i64, from: Option<i64>) -
         "revisionIds".into(),
         Json::Array(entries.iter().map(|(k, _)| Json::from(*k)).collect()),
     );
-    Ok(Json::Object(out))
+    Ok(Some(Json::Object(out)))
 }
 
 /// `$_REQUEST[ $name ]` as revision.php reads its integer arguments: absint()
 /// of a non-empty value (`numeric` also requires is_numeric()).
-fn int_arg(request: &Request, name: &str, numeric: bool) -> Result<Option<i64>> {
+fn int_arg(request: &Request, name: &str, numeric: bool) -> Option<i64> {
     match request.request_value(name) {
-        None => Ok(None),
         Some(Value::String(s)) => {
             let value = Value::String(s);
             if !value.to_bool() || (numeric && value.numeric_value().is_none()) {
-                return Ok(None);
+                return None;
             }
-            Ok(Some(wprs_php::absint(&value).to_int()))
+            Some(wprs_php::absint(&value).to_int())
         }
-        Some(_) => unsupported("array revision.php arguments"),
+        _ => None,
     }
 }
 
@@ -439,24 +444,25 @@ pub(crate) const SCREENS: &[Screen] = &[Screen::get("revision.php", |ctx, _, que
 })];
 
 pub(crate) fn serve(ctx: &mut Ctx, query: &str) -> Result<Response> {
-    let request = Request::parse(ctx, query)?;
+    let get =
+        wprs_php::functions::parse_str_lists(query.as_bytes()).ok_or("unparseable query string")?;
+    let request = Request {
+        get,
+        post: PhpArray::new(),
+    };
     let mut admin = match super::screens::bootstrap(ctx, "revision.php", "")? {
         Ok(admin) => admin,
         Err(denied) => return Ok(denied),
     };
-    let revision_id = int_arg(&request, "revision", false)?.unwrap_or(0);
+    let revision_id = int_arg(&request, "revision", false).unwrap_or(0);
     let action = match request.request_value("action") {
-        None => Vec::new(),
-        Some(Value::String(s))
-            if s.iter()
-                .all(|b| b.is_ascii_alphanumeric() || *b == b'-' || *b == b'_') =>
-        {
-            s
-        }
-        Some(_) => return unsupported("revision.php actions needing sanitize_text_field"),
+        Some(Value::String(s)) => wprs_formatting::text::sanitize_text_field(ctx, Value::String(s))
+            .map_err(|e| format!("sanitize_text_field: {e:?}"))?
+            .to_string_bytes(),
+        _ => Vec::new(),
     };
-    let from = int_arg(&request, "from", true)?;
-    let to = int_arg(&request, "to", true)?;
+    let from = int_arg(&request, "from", true);
+    let to = int_arg(&request, "to", true);
     let revision_id = if revision_id == 0 {
         to.unwrap_or(0)
     } else {
@@ -500,7 +506,9 @@ pub(crate) fn serve(ctx: &mut Ctx, query: &str) -> Result<Response> {
     };
     admin.submenu_file = Some(admin.parent_file.clone());
     admin.enqueue_script("revisions")?;
-    let settings = prepare_for_js(ctx, &post, revision_id, from)?;
+    let Some(settings) = prepare_for_js(ctx, &post, revision_id, from)? else {
+        return redirect(ctx, &admin, admin.parent_file.clone());
+    };
     admin.scripts.localize_raw(
         "revisions",
         "_wpRevisionsSettings",
@@ -567,16 +575,6 @@ fn restore(ctx: &mut Ctx, admin: &Admin, request: &Request, revision_id: i64) ->
     }
     // wp_restore_post_revision( $revision->ID ).
     require_unhooked(ctx, "_wp_post_revision_fields")?;
-    let p = ctx.table_prefix();
-    if !ctx
-        .query_column(&format!(
-            "SELECT meta_id FROM {p}postmeta WHERE post_id IN ({parent}, {id}) AND meta_key = 'footnotes' LIMIT 1"
-        ))
-        .map_err(|e| e.to_string())?
-        .is_empty()
-    {
-        return unsupported("restoring revisioned footnotes");
-    }
     let fields = FIELDS
         .iter()
         .map(|(name, _)| (*name, field(&revision, name)))
@@ -591,8 +589,9 @@ fn restore(ctx: &mut Ctx, admin: &Admin, request: &Request, revision_id: i64) ->
             &Value::String(admin.user_id.to_string().into_bytes()),
         )
         .map_err(|e| e.to_string())?;
-        // wp_restore_post_revision: wp_restore_post_revision_meta() finds
-        // no revisioned meta (checked above).
+        // wp_restore_post_revision: restore revisioned post meta (e.g. footnotes).
+        wprs_rest::revisions_api::wp_restore_post_revision_meta(ctx, parent, id)
+            .map_err(|e| e.to_string())?;
         require_unhooked(ctx, "wp_restore_post_revision")?;
     }
     let link = edit_link(ctx, parent, false)?;
@@ -608,8 +607,8 @@ pub(crate) fn ajax_diffs(ctx: &mut Ctx, request: &Request) -> Result<Json> {
     };
     let post_id = match request.request_value("post_id") {
         Some(Value::String(s)) => text(&s).to_int(),
-        None => 0,
-        Some(_) => return unsupported("array post IDs"),
+        Some(Value::Int(n)) => n,
+        _ => 0,
     };
     let Some(post) = get_post(ctx, post_id)? else {
         return error();
@@ -629,27 +628,23 @@ pub(crate) fn ajax_diffs(ctx: &mut Ctx, request: &Request) -> Result<Json> {
         return error();
     }
     let Some(Value::Array(compare)) = request.request_value("compare") else {
-        return unsupported("revision diff requests without a compare list");
+        return error();
     };
     let mut out = Vec::new();
     for (_, key) in compare.iter() {
         let Value::String(key) = key else {
-            return unsupported("nested compare keys");
+            continue;
         };
-        let mut parts = key.splitn(2, |b| *b == b':');
+        let mut parts = key.split(|b| *b == b':');
         let from = parts.next().unwrap_or_default().to_vec();
         let Some(to) = parts.next() else {
-            return unsupported("compare keys without a colon");
+            continue;
         };
-        if to.contains(&b':') {
-            // explode() keeps splitting; list() takes the first two.
-            return unsupported("compare keys with several colons");
-        }
         let from = text(&from);
         let from = from.to_bool().then(|| from.to_int());
         let fields = ui_diff(ctx, post_id, from, text(to).to_int())?;
         let mut entry = Map::new();
-        entry.insert("id".into(), Json::String(utf8(key.clone())?));
+        entry.insert("id".into(), Json::String(utf8(key.clone())));
         entry.insert("fields".into(), fields);
         out.push(Json::Object(entry));
     }
@@ -657,4 +652,27 @@ pub(crate) fn ajax_diffs(ctx: &mut Ctx, request: &Request) -> Result<Json> {
     m.insert("success".into(), Json::Bool(true));
     m.insert("data".into(), Json::Array(out));
     Ok(Json::Object(m))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn int_arg_ignores_arrays_and_non_numeric() {
+        let get = wprs_php::functions::parse_str_lists(b"revision[]=1&from=abc&to=42&extra=foo")
+            .expect("parse query");
+        let req = Request {
+            get,
+            post: PhpArray::new(),
+        };
+        assert_eq!(int_arg(&req, "revision", false), None);
+        assert_eq!(int_arg(&req, "from", true), None);
+        assert_eq!(int_arg(&req, "to", true), Some(42));
+    }
+
+    #[test]
+    fn utf8_handles_invalid_bytes_without_bailing() {
+        assert_eq!(utf8(vec![0xff, b'o', b'k']), "\u{fffd}ok");
+    }
 }

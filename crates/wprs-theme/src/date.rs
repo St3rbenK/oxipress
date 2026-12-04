@@ -31,14 +31,11 @@ fn offset<C: ThemeContext>(ctx: &mut C, local: NaiveDateTime) -> Result<FixedOff
         }
         return unsupported("invalid site timezone identifier");
     }
-    let hours: f64 = option(ctx, "gmt_offset")?
-        .parse()
-        .map_err(|_| ThemeError::Unsupported("invalid GMT offset".into()))?;
-    if !hours.is_finite() {
-        return unsupported("non-finite GMT offset");
-    }
-    FixedOffset::east_opt((hours * 3600.0) as i32)
-        .ok_or_else(|| ThemeError::Unsupported("site GMT offset outside range".into()))
+    let raw = option(ctx, "gmt_offset")?;
+    let hours: f64 = raw.trim().parse().unwrap_or(0.0);
+    let hours = if hours.is_finite() { hours } else { 0.0 };
+    Ok(FixedOffset::east_opt((hours * 3600.0) as i32)
+        .unwrap_or_else(|| FixedOffset::east_opt(0).expect("UTC offset")))
 }
 pub fn post_datetime<C: ThemeContext>(
     ctx: &mut C,

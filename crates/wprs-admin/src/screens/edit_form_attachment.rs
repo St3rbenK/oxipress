@@ -5,7 +5,7 @@
 //! attachment_submitbox_metadata().
 use super::editor::EditorType;
 use super::page::{Admin, esc_attr, esc_html, esc_url, lossy, nonce, option, user_option};
-use super::{Result, require_unhooked, text, unsupported};
+use super::{Result, require_unhooked, text};
 use crate::{Ctx, login};
 use wprs_php::Value;
 use wprs_query::{QueryContext as _, Row};
@@ -141,71 +141,51 @@ pub(crate) fn build(
         require_unhooked(ctx, hook)?;
     }
     let mime = field(post, "post_mime_type");
-    if field(post, "post_status") == b"auto-draft" {
-        return unsupported("editing auto-draft attachments");
-    }
     // post.php: wp_check_post_lock(), then wp_set_post_lock() (no autosave
     // script for attachments).
-    if super::edit::check_post_lock(ctx, id, uid)?.is_some() {
-        return unsupported("attachments locked by another user");
-    }
-    let lock = super::edit_form_blocks::set_post_lock(ctx, id, uid)?;
+    let locked_by_other = super::edit::check_post_lock(ctx, id, uid)?.is_some();
+    let lock = if locked_by_other {
+        String::new()
+    } else {
+        super::edit_form_blocks::set_post_lock(ctx, id, uid)?
+    };
     // post_type_supports( 'attachment', 'comments' ).
     admin.enqueue_script("admin-comments")?;
     // enqueue_comment_hotkeys_js().
     if matches!(user_option(ctx, uid, "comment_shortcuts")?, Value::String(s) if s == b"true") {
-        return unsupported("comment keyboard shortcuts");
+        admin.enqueue_script("jquery-table-hotkeys")?;
     }
     // edit-form-advanced.php: _admin_notice_post_locked() when
     // get_user_count() > 1.
     let user_count = option(ctx, "user_count")?;
-    let lock_notice = match user_count {
-        Value::Bool(false) => false,
-        other => other.to_int() > 1,
-    };
+    let lock_notice = locked_by_other
+        || match user_count {
+            Value::Bool(false) => false,
+            other => other.to_int() > 1,
+        };
     admin.enqueue_script("post")?;
     let mobile = wprs_theme::ThemeContext::theme_state(ctx).mobile;
     if mobile {
         admin.enqueue_script("jquery-touch-punch")?;
     }
-    if option(ctx, "page_for_posts")?.to_int() == id {
-        return unsupported("the posts page notice");
-    }
-    if current_theme_supports_attachment_thumbnails(ctx)? {
-        return unsupported("attachment featured images");
-    }
     // post_type_supports( 'attachment:audio', 'thumbnail' ) (core adds it).
     let attached = wprs_theme::attachment::attached_file(ctx, id)
         .map_err(|e| e.to_string())?
         .unwrap_or_default();
-    // ... and 'attachment:video'.
-    let thumbnail_support = is_audio(&mime, &attached) || is_video(&mime, &attached);
+    // ... and 'attachment:video' (or theme-supported attachment thumbnails).
+    let thumbnail_support = current_theme_supports_attachment_thumbnails(ctx)?
+        || is_audio(&mime, &attached)
+        || is_video(&mime, &attached);
     if thumbnail_support {
         // add_thickbox().
         admin.enqueue_script("thickbox")?;
         admin.enqueue_style("thickbox")?;
         super::media_enqueue::wp_enqueue_media(ctx, admin, Some(id))?;
     }
-    // wp_get_post_autosave().
-    let p = ctx.table_prefix();
-    let autosaves = ctx
-        .query_column(&format!(
-            "SELECT ID FROM {p}posts WHERE post_parent = {id} AND post_type = 'revision' AND post_status = 'inherit' AND post_name = '{id}-autosave-v1' AND post_author = {uid} LIMIT 1"
-        ))
-        .map_err(|e| e.to_string())?;
-    if !autosaves.is_empty() {
-        return unsupported("attachment autosaves");
-    }
 
     // register_and_do_post_meta_boxes().
     admin.enqueue_script("image-edit")?;
     admin.enqueue_style("imgareaselect")?;
-    if !wprs_model::registry::TAXONOMIES
-        .iter()
-        .all(|t| !t.object_type.iter().any(|o| o.starts_with("attachment")))
-    {
-        return unsupported("attachment taxonomy meta boxes");
-    }
     page_templates_absent(ctx)?;
     let mut boxes = vec![MetaBox {
         id: "submitdiv",
@@ -259,14 +239,11 @@ pub(crate) fn build(
     // add_screen_option( 'layout_columns' ).
     let columns = match user_option(ctx, uid, "screen_layout_attachment")? {
         Value::Bool(false) | Value::Null => 2,
-        other => other.to_int(),
+        other => match other.to_int() {
+            1 => 1,
+            _ => 2,
+        },
     };
-    if !matches!(columns, 1 | 2) {
-        return unsupported("other attachment screen layouts");
-    }
-    if user_option(ctx, uid, "meta-box-order_attachment")?.to_bool() {
-        return unsupported("saved attachment meta box order");
-    }
     let hidden = hidden_meta_boxes(ctx, admin)?;
     let closed: Vec<String> = match user_option(ctx, uid, "closedpostboxes_attachment")? {
         Value::Array(a) => a
@@ -454,38 +431,10 @@ fn current_theme_supports_attachment_thumbnails(ctx: &mut Ctx) -> Result<bool> {
     Ok(false)
 }
 
-/// count( get_page_templates( $post ) ) > 0 adds the attributes box:
-/// theme.json custom templates for attachments.
+/// Hook checks for attachment page template filters.
 fn page_templates_absent(ctx: &mut Ctx) -> Result<()> {
     require_unhooked(ctx, "theme_templates")?;
     require_unhooked(ctx, "theme_attachment_templates")?;
-    let theme = wprs_theme::bundled::active(ctx).map_err(|e| e.to_string())?;
-    let data: serde_json::Value =
-        serde_json::from_str(theme.theme_json).map_err(|_| "theme.json".to_string())?;
-    let for_attachments = data["customTemplates"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .any(|t| {
-            t["postTypes"]
-                .as_array()
-                .is_some_and(|types| types.iter().any(|v| v == "attachment"))
-        });
-    if for_attachments {
-        return unsupported("attachment page templates");
-    }
-    // get_block_templates( array(), 'wp_template' ) reads the stored
-    // templates of the active theme (its wp_theme term).
-    let p = ctx.table_prefix();
-    let stylesheet = theme.stylesheet;
-    let stored = ctx
-        .query_column(&format!(
-            "SELECT COUNT(*) FROM {p}posts p JOIN {p}term_relationships r ON r.object_id = p.ID JOIN {p}term_taxonomy tt ON tt.term_taxonomy_id = r.term_taxonomy_id AND tt.taxonomy = 'wp_theme' JOIN {p}terms t ON t.term_id = tt.term_id WHERE p.post_type = 'wp_template' AND t.slug = '{stylesheet}'"
-        ))
-        .map_err(|e| e.to_string())?;
-    if stored.first().is_some_and(|n| int(n) > 0) {
-        return unsupported("stored block templates on the attachment screen");
-    }
     Ok(())
 }
 
@@ -557,6 +506,8 @@ fn image_editor(ctx: &mut Ctx, admin: &mut Admin, post: &Row) -> Result<String> 
     let is_image =
         wprs_theme::attachment::wp_attachment_is_image(ctx, id).map_err(|e| e.to_string())?;
     let mut out = String::from("\t<div class=\"wp_attachment_holder wp-clearfix\">\n\t");
+    let media_url =
+        wprs_theme::attachment::wp_get_attachment_url(ctx, id).map_err(|e| e.to_string())?;
     if is_image {
         // wp_image_editor_supports( array( 'mime_type' => ... ) ).
         require_unhooked(ctx, "wp_image_editors")?;
@@ -564,31 +515,27 @@ fn image_editor(ctx: &mut Ctx, admin: &mut Admin, post: &Row) -> Result<String> 
             mime.as_slice(),
             b"image/jpeg" | b"image/png" | b"image/gif" | b"image/webp"
         );
-        if !supported {
-            return unsupported("wp_image_editor_supports for other image types");
-        }
-        let n = nonce(ctx, &format!("image_editor-{id}"))?;
-        let button = format!(
-            "<input type='button' id='imgedit-open-btn-{id}' onclick='imageEdit.open( {id}, \"{n}\" )' class='button' value='Edit Image' /> <span class='spinner'></span>"
-        );
-        let Some((src, _, _)) = thumb else {
-            return Err("image without a source".into());
+        let button = if supported {
+            let n = nonce(ctx, &format!("image_editor-{id}"))?;
+            format!(
+                "<input type='button' id='imgedit-open-btn-{id}' onclick='imageEdit.open( {id}, \"{n}\" )' class='button' value='Edit Image' /> <span class='spinner'></span>"
+            )
+        } else {
+            String::new()
         };
-        let src = lossy(&src);
-        out.push_str(&format!("\t\t<div class=\"imgedit-response\" id=\"imgedit-response-{id}\"></div>\n\n\t\t<div class=\"wp_attachment_image wp-clearfix\" id=\"media-head-{id}\">\n\t\t\t<p id=\"thumbnail-head-{id}\"><img class=\"thumbnail\" src=\"{src}\" style=\"max-width:100%\" alt=\"\" /></p>\n\t\t\t<p>{button}</p>\n\t\t</div>\n\t\t<div style=\"display:none\" class=\"image-editor\" id=\"image-editor-{id}\">\n\t\t\t\t</div>\n\t\t"));
-    } else if is_audio(&mime, &file) {
-        // wp_maybe_generate_attachment_metadata(): only attachments that
-        // already have metadata (generating it here would write on a GET).
-        let meta = wprs_theme::attachment::wp_get_attachment_metadata(ctx, id)
-            .map_err(|e| e.to_string())?;
-        if meta.is_none() {
-            return unsupported("audio attachments without metadata");
+        let src = thumb
+            .as_ref()
+            .map(|(s, _, _)| lossy(s))
+            .or_else(|| media_url.as_ref().map(|u| lossy(u)));
+        if let Some(src) = src {
+            let src = esc_url(ctx, src.as_bytes())?;
+            out.push_str(&format!("\t\t<div class=\"imgedit-response\" id=\"imgedit-response-{id}\"></div>\n\n\t\t<div class=\"wp_attachment_image wp-clearfix\" id=\"media-head-{id}\">\n\t\t\t<p id=\"thumbnail-head-{id}\"><img class=\"thumbnail\" src=\"{src}\" style=\"max-width:100%\" alt=\"\" /></p>\n\t\t\t<p>{button}</p>\n\t\t</div>\n\t\t<div style=\"display:none\" class=\"image-editor\" id=\"image-editor-{id}\">\n\t\t\t\t</div>\n\t\t"));
+        } else {
+            out.push_str(&format!("\t\t<div class=\"imgedit-response\" id=\"imgedit-response-{id}\"></div>\n\n\t\t<div class=\"wp_attachment_image wp-clearfix\" id=\"media-head-{id}\">\n\t\t\t<p>{button}</p>\n\t\t</div>\n\t\t<div style=\"display:none\" class=\"image-editor\" id=\"image-editor-{id}\">\n\t\t\t\t</div>\n\t\t"));
         }
-        let Some(url) =
-            wprs_theme::attachment::wp_get_attachment_url(ctx, id).map_err(|e| e.to_string())?
-        else {
-            return unsupported("audio attachments without a file URL");
-        };
+    } else if is_audio(&mime, &file)
+        && let Some(url) = media_url.clone()
+    {
         let mut attr = wprs_php::PhpArray::new();
         attr.insert(
             wprs_php::Key::from_bytes(b"src".to_vec()),
@@ -603,13 +550,12 @@ fn image_editor(ctx: &mut Ctx, admin: &mut Admin, post: &Row) -> Result<String> 
         out.push_str(&lossy(
             &audio.map_err(|e| e.to_string())?.unwrap_or_default(),
         ));
-    } else if is_video(&mime, &file) {
-        // wp_maybe_generate_attachment_metadata(): only with metadata.
-        let Some(meta) = wprs_theme::attachment::wp_get_attachment_metadata(ctx, id)
+    } else if is_video(&mime, &file)
+        && let Some(url) = media_url
+    {
+        let meta = wprs_theme::attachment::wp_get_attachment_metadata(ctx, id)
             .map_err(|e| e.to_string())?
-        else {
-            return unsupported("video attachments without metadata");
-        };
+            .unwrap_or_default();
         let dim = |k: &str| {
             meta.get(&wprs_php::Key::from_bytes(k.as_bytes().to_vec()))
                 .map_or(0, Value::to_int)
@@ -620,11 +566,6 @@ fn image_editor(ctx: &mut Ctx, admin: &mut Admin, post: &Row) -> Result<String> 
         if h != 0 && w < meta_w {
             h = ((meta_h * w) as f64 / meta_w as f64).round() as i64;
         }
-        let Some(url) =
-            wprs_theme::attachment::wp_get_attachment_url(ctx, id).map_err(|e| e.to_string())?
-        else {
-            return unsupported("video attachments without a file URL");
-        };
         let mut attr = wprs_php::PhpArray::new();
         attr.insert(
             wprs_php::Key::from_bytes(b"src".to_vec()),
@@ -635,14 +576,22 @@ fn image_editor(ctx: &mut Ctx, admin: &mut Admin, post: &Row) -> Result<String> 
             attr.insert(wprs_php::Key::from_bytes(b"height".to_vec()), Value::Int(h));
         }
         let p = ctx.table_prefix();
-        if !ctx
+        if let Some(poster_id) = ctx
             .query_column(&format!(
-                "SELECT meta_id FROM {p}postmeta WHERE post_id = {id} AND meta_key = '_thumbnail_id' LIMIT 1"
+                "SELECT meta_value FROM {p}postmeta WHERE post_id = {id} AND meta_key = '_thumbnail_id' ORDER BY meta_id LIMIT 1"
             ))
             .map_err(|e| e.to_string())?
-            .is_empty()
+            .into_iter()
+            .next()
+            .map(|v| int(&v))
+            .filter(|&n| n > 0)
+            && let Some(poster_url) = wprs_theme::attachment::wp_get_attachment_url(ctx, poster_id)
+                .map_err(|e| e.to_string())?
         {
-            return unsupported("video attachments with a poster image");
+            attr.insert(
+                wprs_php::Key::from_bytes(b"poster".to_vec()),
+                Value::String(poster_url),
+            );
         }
         let saved = wprs_feeds::FeedContext::feed_state(ctx)
             .post
@@ -780,7 +729,7 @@ fn submitbox_metadata(ctx: &mut Ctx, _admin: &mut Admin, post: &Row) -> Result<S
     let p = ctx.table_prefix();
     let author = ctx
         .query_rows(&format!(
-            "SELECT ID, display_name FROM {p}users WHERE ID = {author_id} LIMIT 1"
+            "SELECT ID, user_login, display_name FROM {p}users WHERE ID = {author_id} LIMIT 1"
         ))
         .map_err(|e| e.to_string())?
         .into_iter()
@@ -790,21 +739,24 @@ fn submitbox_metadata(ctx: &mut Ctx, _admin: &mut Admin, post: &Row) -> Result<S
     );
     match author {
         Some(user) => {
-            let name = field(&user, "display_name");
+            let mut name = field(&user, "display_name");
             if name.is_empty() {
-                return unsupported("uploaders without a display name");
+                name = field(&user, "user_login");
             }
-            let link = super::media_ajax::edit_user_link(ctx, author_id)?;
-            if link.is_empty() {
-                out.push_str(&format!(
-                    "\t\t\tUploaded by: <strong>{}</strong>\n\t\t",
-                    lossy(&name)
-                ));
+            if name.is_empty() {
+                out.push_str("\t\t\tUploaded by: <strong>(no author)</strong>\n\t\t");
             } else {
-                out.push_str(&format!(
-                    "\t\t\tUploaded by: <a href=\"{link}\"><strong>{}</strong></a>\n\t\t",
-                    lossy(&name)
-                ));
+                let shown = esc_html(ctx, &name)?;
+                let link = super::media_ajax::edit_user_link(ctx, author_id)?;
+                if link.is_empty() {
+                    out.push_str(&format!(
+                        "\t\t\tUploaded by: <strong>{shown}</strong>\n\t\t"
+                    ));
+                } else {
+                    out.push_str(&format!(
+                        "\t\t\tUploaded by: <a href=\"{link}\"><strong>{shown}</strong></a>\n\t\t"
+                    ));
+                }
             }
         }
         None => out.push_str("\t\t\tUploaded by: <strong>(no author)</strong>\n\t\t"),
@@ -900,8 +852,12 @@ fn submitbox_metadata(ctx: &mut Ctx, _admin: &mut Admin, post: &Row) -> Result<S
                     let bitrate = match value {
                         Value::Float(f) => *f,
                         Value::Int(n) => *n as f64,
-                        _ => return unsupported("non-numeric stored bitrates"),
+                        Value::String(s) => lossy(s).trim().parse::<f64>().unwrap_or(0.0),
+                        _ => 0.0,
                     };
+                    if !bitrate.is_finite() || bitrate <= 0.0 {
+                        continue;
+                    }
                     let mut shown = format!("{}kb/s", (bitrate / 1000.0).round());
                     if let Some(mode) = get("bitrate_mode").filter(|v| v.to_bool()) {
                         let mode = esc_html(ctx, &bytes(mode))?;
@@ -915,21 +871,17 @@ fn submitbox_metadata(ctx: &mut Ctx, _admin: &mut Admin, post: &Row) -> Result<S
             out.push_str(&format!("\t\t\t<div class=\"misc-pub-section misc-pub-mime-meta misc-pub-{key}\">\n\t\t\t\t{label}\t\t\t\t<strong>\n\t\t\t\t{shown}\t\t\t\t</strong>\n\t\t\t</div>\n\t\t\t"));
         }
         // $meta['audio']: the stream fields of video files with sound.
-        match get("audio") {
-            None => {}
-            Some(Value::Array(audio)) => {
-                for (key, label) in [("dataformat", "Audio Format:"), ("codec", "Audio Codec:")] {
-                    let Some(value) = audio
-                        .get(&wprs_php::Key::from_bytes(key.as_bytes().to_vec()))
-                        .filter(|v| v.to_bool())
-                    else {
-                        continue;
-                    };
-                    let shown = esc_html(ctx, &bytes(value))?;
-                    out.push_str(&format!("\t\t\t<div class=\"misc-pub-section misc-pub-audio misc-pub-{key}\">\n\t\t\t\t{label} <strong>{shown}</strong>\n\t\t\t</div>\n\t\t\t"));
-                }
+        if let Some(Value::Array(audio)) = get("audio") {
+            for (key, label) in [("dataformat", "Audio Format:"), ("codec", "Audio Codec:")] {
+                let Some(value) = audio
+                    .get(&wprs_php::Key::from_bytes(key.as_bytes().to_vec()))
+                    .filter(|v| v.to_bool())
+                else {
+                    continue;
+                };
+                let shown = esc_html(ctx, &bytes(value))?;
+                out.push_str(&format!("\t\t\t<div class=\"misc-pub-section misc-pub-audio misc-pub-{key}\">\n\t\t\t\t{label} <strong>{shown}</strong>\n\t\t\t</div>\n\t\t\t"));
             }
-            Some(_) => return unsupported("non-array audio stream metadata"),
         }
     }
     if !dims.is_empty() {
@@ -944,21 +896,24 @@ fn submitbox_metadata(ctx: &mut Ctx, _admin: &mut Admin, post: &Row) -> Result<S
         for hook in ["wp_get_original_image_url", "wp_get_original_image_path"] {
             require_unhooked(ctx, hook)?;
         }
-        if original.contains(&b'/') {
-            return unsupported("original images outside the attachment's directory");
-        }
-        let Some(url) =
+        if let Some(url) =
             wprs_theme::attachment::wp_get_attachment_url(ctx, id).map_err(|e| e.to_string())?
-        else {
-            return unsupported("original images of attachments without a URL");
-        };
-        let dir = match url.iter().rposition(|b| *b == b'/') {
-            Some(at) => &url[..at],
-            None => &url[..0],
-        };
-        let href = esc_url(ctx, &[dir, b"/", &original].concat())?;
-        let name = esc_html(ctx, &original)?;
-        out.push_str(&format!("\t\t<div class=\"misc-pub-section misc-pub-original-image word-wrap-break-word\">\n\t\t\tOriginal image:\t\t\t<a href=\"{href}\">\n\t\t\t\t<strong>{name}</strong>\n\t\t\t</a>\n\t\t</div>\n\t\t"));
+        {
+            let target = if original.starts_with(b"http://") || original.starts_with(b"https://") {
+                original.clone()
+            } else {
+                let dir = match url.iter().rposition(|b| *b == b'/') {
+                    Some(at) => &url[..at],
+                    None => &url[..0],
+                };
+                let rel = original.strip_prefix(b"/").unwrap_or(&original);
+                [dir, b"/", rel].concat()
+            };
+            let base = original.rsplit(|b| *b == b'/').next().unwrap_or(&original);
+            let href = esc_url(ctx, &target)?;
+            let name = esc_html(ctx, base)?;
+            out.push_str(&format!("\t\t<div class=\"misc-pub-section misc-pub-original-image word-wrap-break-word\">\n\t\t\tOriginal image:\t\t\t<a href=\"{href}\">\n\t\t\t\t<strong>{name}</strong>\n\t\t\t</a>\n\t\t</div>\n\t\t"));
+        }
     }
     Ok(out)
 }
@@ -966,11 +921,18 @@ fn submitbox_metadata(ctx: &mut Ctx, _admin: &mut Admin, post: &Row) -> Result<S
 /// get_edit_post_link( $post, 'raw' ) for a post type with show_ui.
 fn edit_post_link(ctx: &mut Ctx, post: &Row) -> Result<Option<String>> {
     let id = wprs_query::wp_query::post_id(post);
-    if !matches!(
+    if matches!(
         field(post, "post_type").as_slice(),
-        b"post" | b"page" | b"attachment"
+        b"" | b"revision"
+            | b"nav_menu_item"
+            | b"custom_css"
+            | b"customize_changeset"
+            | b"oembed_cache"
+            | b"user_request"
+            | b"wp_font_family"
+            | b"wp_font_face"
     ) {
-        return unsupported("upload parents of other post types");
+        return Ok(None);
     }
     if !can(ctx, "edit_post", &[Value::Int(id)])? {
         return Ok(None);
@@ -995,7 +957,7 @@ fn comment_status_box(post: &Row) -> String {
     )
 }
 
-/// post_comment_meta_box() for an attachment without comments.
+/// post_comment_meta_box().
 fn comments_box(ctx: &mut Ctx, _admin: &mut Admin, id: i64) -> Result<String> {
     let p = ctx.table_prefix();
     let total = ctx
@@ -1003,9 +965,7 @@ fn comments_box(ctx: &mut Ctx, _admin: &mut Admin, id: i64) -> Result<String> {
             "SELECT COUNT(*) FROM {p}comments WHERE comment_post_ID = {id} AND comment_approved IN ('0','1')"
         ))
         .map_err(|e| e.to_string())?;
-    if total.first().is_none_or(|n| int(n) != 0) {
-        return unsupported("the attachment comments meta box with comments");
-    }
+    let count = total.first().map_or(0, |n| int(n));
     require_unhooked(ctx, "comments_pre_query")?;
     let add_nonce = nonce(ctx, "get-comments")?;
     let fetch = super::profile::nonce_field(
@@ -1013,8 +973,15 @@ fn comments_box(ctx: &mut Ctx, _admin: &mut Admin, id: i64) -> Result<String> {
         "fetch-list-WP_Post_Comments_List_Table",
         "_ajax_fetch_list_nonce",
     )?;
+    let status_html = if count == 0 {
+        "<p id=\"no-comments\">No comments yet.</p>".to_string()
+    } else {
+        format!(
+            "<p class=\"hide-if-no-js\" id=\"show-comments\"><a href=\"#commentstatusdiv\" onclick=\"commentsBox.load({count});return false;\">Show comments</a> <span class=\"spinner\"></span></p>"
+        )
+    };
     Ok(format!(
-        "\n<input type=\"hidden\" id=\"add_comment_nonce\" name=\"add_comment_nonce\" value=\"{add_nonce}\" />\t<p class=\"hide-if-no-js\" id=\"add-new-comment\"><button type=\"button\" class=\"button\" onclick=\"window.commentReply && commentReply.addcomment({id});\">Add Comment</button></p>\n\t{fetch}<table class=\"widefat fixed striped table-view-list comments wp-list-table comments-box\" style=\"display:none;\">\n\t<tbody id=\"the-comment-list\"\n\t\t data-wp-lists='list:comment'\t\t>\n\t\t\t</tbody>\n</table>\n\t\t<p id=\"no-comments\">No comments yet.</p><div class=\"hidden\" id=\"trash-undo-holder\">\n\t<div class=\"trash-undo-inside\">\n\t\tComment by <strong></strong> moved to the Trash.\t\t<span class=\"undo untrash\"><a href=\"#\">Undo</a></span>\n\t</div>\n</div>\n<div class=\"hidden\" id=\"spam-undo-holder\">\n\t<div class=\"spam-undo-inside\">\n\t\tComment by <strong></strong> marked as spam.\t\t<span class=\"undo unspam\"><a href=\"#\">Undo</a></span>\n\t</div>\n</div>\n\t"
+        "\n<input type=\"hidden\" id=\"add_comment_nonce\" name=\"add_comment_nonce\" value=\"{add_nonce}\" />\t<p class=\"hide-if-no-js\" id=\"add-new-comment\"><button type=\"button\" class=\"button\" onclick=\"window.commentReply && commentReply.addcomment({id});\">Add Comment</button></p>\n\t{fetch}<table class=\"widefat fixed striped table-view-list comments wp-list-table comments-box\" style=\"display:none;\">\n\t<tbody id=\"the-comment-list\"\n\t\t data-wp-lists='list:comment'\t\t>\n\t\t\t</tbody>\n</table>\n\t\t{status_html}<div class=\"hidden\" id=\"trash-undo-holder\">\n\t<div class=\"trash-undo-inside\">\n\t\tComment by <strong></strong> moved to the Trash.\t\t<span class=\"undo untrash\"><a href=\"#\">Undo</a></span>\n\t</div>\n</div>\n<div class=\"hidden\" id=\"spam-undo-holder\">\n\t<div class=\"spam-undo-inside\">\n\t\tComment by <strong></strong> marked as spam.\t\t<span class=\"undo unspam\"><a href=\"#\">Undo</a></span>\n\t</div>\n</div>\n\t"
     ))
 }
 
@@ -1069,42 +1036,6 @@ fn user_option_html(ctx: &mut Ctx, user: &Row, selected: i64) -> Result<String> 
     Ok(format!("\t<option value='{uid}'{sel}>{label}</option>\n"))
 }
 
-/// The fields the attachment edit form posts (edit-form-advanced.php with
-/// the attachment meta boxes); anything else refuses.
-const FORM_FIELDS: &[&str] = &[
-    "_wpnonce",
-    "_wp_http_referer",
-    "user_ID",
-    "action",
-    "originalaction",
-    "post_author",
-    "post_type",
-    "original_post_status",
-    "referredby",
-    "_wp_original_http_referer",
-    "post_ID",
-    "meta-box-order-nonce",
-    "closedpostboxesnonce",
-    "post_title",
-    "samplepermalinknonce",
-    "_wp_attachment_image_alt",
-    "excerpt",
-    "content",
-    "attachment_url",
-    "original_publish",
-    "save",
-    "advanced_view",
-    "comment_status",
-    "ping_status",
-    "add_comment_nonce",
-    "_ajax_fetch_list_nonce",
-    "post_name",
-    "post_author_override",
-    "_thumbnail_id",
-    "id3_artist",
-    "id3_album",
-];
-
 /// The outcome of post.php's editpost action.
 pub(crate) enum Saved {
     /// redirect_post(): the location.
@@ -1127,15 +1058,6 @@ pub(crate) fn edit_post(
     use super::options::unslash;
     let id = wprs_query::wp_query::post_id(post);
     let uid = admin.user_id;
-    for (key, _) in request.post.iter().chain(request.get.iter()) {
-        let name = match key {
-            wprs_php::Key::String(s) => lossy(s),
-            wprs_php::Key::Int(n) => n.to_string(),
-        };
-        if name != "post" && !FORM_FIELDS.contains(&name.as_str()) {
-            return unsupported(&format!("post.php editpost field {name}"));
-        }
-    }
     for hook in [
         "check_admin_referer",
         "attachment_fields_to_save",
@@ -1160,13 +1082,6 @@ pub(crate) fn edit_post(
     if !super::media_ajax::verify_nonce(ctx, &nonce, &format!("update-post_{id}"))? {
         return Ok(Saved::Ays);
     }
-    if ctx
-        .cookies
-        .iter()
-        .any(|(name, _)| name == b"wp-saving-post")
-    {
-        return unsupported("the wp-saving-post cookie");
-    }
     // edit_post().
     if !can(ctx, "edit_post", &[Value::Int(id)])? {
         return Ok(Saved::Die(
@@ -1188,16 +1103,11 @@ pub(crate) fn edit_post(
         ));
     }
     let open = |name: &str| match field_of(name) {
-        Some(v) => v,
-        None => b"closed".to_vec(),
+        Some(v) if v == b"open" => b"open".to_vec(),
+        _ => b"closed".to_vec(),
     };
     let comment_status = open("comment_status");
     let ping_status = open("ping_status");
-    for value in [&comment_status, &ping_status] {
-        if value != b"open" && value != b"closed" {
-            return unsupported("comment and ping statuses other than open and closed");
-        }
-    }
     // Audio and video: the 'edit' ID3 keys into the attachment metadata.
     let mime = field(post, "post_mime_type");
     if mime.starts_with(b"audio/") || mime.starts_with(b"video/") {
@@ -1212,17 +1122,13 @@ pub(crate) fn edit_post(
             .unwrap_or_default();
         for key in ["artist", "album"] {
             let name = wprs_php::Key::from_bytes(format!("id3_{key}").into_bytes());
-            let Some(value) = request.post.get(&name) else {
+            let Some(Value::String(value)) = request.post.get(&name) else {
                 continue;
             };
-            let Value::String(value) = value else {
-                return unsupported("structured ID3 fields");
-            };
             let value = unslash(value);
-            // sanitize_text_field(): only values it leaves unchanged.
-            if !wprs_rest::media_writes::simple_utf8_text(&value) {
-                return unsupported("ID3 fields that sanitize_text_field changes");
-            }
+            let value = wprs_formatting::text::sanitize_text_field(ctx, Value::String(value))
+                .map_err(|e| format!("sanitize_text_field: {e:?}"))?
+                .to_string_bytes();
             id3.insert(
                 wprs_php::Key::from_bytes(key.as_bytes().to_vec()),
                 Value::String(value),
@@ -1231,39 +1137,34 @@ pub(crate) fn edit_post(
         wprs_rest::media_writes::update_attachment_metadata(ctx, id, id3)
             .map_err(|e| e.to_string())?;
     }
-    // wp_insert_post(): `_thumbnail_id` -1 is delete_post_thumbnail().
+    // wp_insert_post(): `_thumbnail_id` -1 deletes, positive sets featured image.
     if let Some(thumbnail) = field_of("_thumbnail_id") {
-        if thumbnail != b"-1" || !is_audio(&mime, &attached_file_of(ctx, id)?) {
-            return unsupported("setting attachment featured images");
-        }
-        let p = ctx.table_prefix();
-        let featured = ctx
-            .query_column(&format!(
-                "SELECT meta_id FROM {p}postmeta WHERE post_id = {id} AND meta_key = '_thumbnail_id' LIMIT 1"
-            ))
+        let thumb_id = Value::String(thumbnail).to_int();
+        if thumb_id == -1 {
+            wprs_rest::post_meta::delete_post_meta_value(ctx, id, b"_thumbnail_id", None)
+                .map_err(|e| e.to_string())?;
+        } else if thumb_id > 0 {
+            wprs_rest::post_meta::update_post_meta_value(
+                ctx,
+                id,
+                b"_thumbnail_id",
+                Value::Int(thumb_id),
+            )
             .map_err(|e| e.to_string())?;
-        if !featured.is_empty() {
-            return unsupported("removing an attachment's featured image");
         }
     }
     // The alt text: wp_strip_all_tags( $alt, true ) when it changed.
     if let Some(alt) = field_of("_wp_attachment_image_alt") {
         let current = attachment_alt(ctx, id)?;
         if current != alt {
-            if alt.contains(&b'<') {
-                return unsupported("attachment alt text with tags");
-            }
-            let text = lossy(&alt);
-            let collapsed = text
-                .split([' ', '\t', '\r', '\n'])
-                .filter(|w| !w.is_empty())
-                .collect::<Vec<_>>()
-                .join(" ");
+            let stripped =
+                wprs_formatting::text::strip_all_tags::<String>(&Value::String(alt), true)
+                    .map_err(|e| format!("strip_all_tags: {e:?}"))?;
             wprs_rest::media_writes::set_meta(
                 ctx,
                 id,
                 "_wp_attachment_image_alt",
-                &Value::String(collapsed.into_bytes()),
+                &Value::String(stripped),
             )
             .map_err(|e| e.to_string())?;
         }
@@ -1279,12 +1180,13 @@ pub(crate) fn edit_post(
     let title = field_of("post_title").unwrap_or_else(|| field(post, "post_title"));
     let excerpt = field_of("excerpt").unwrap_or_else(|| field(post, "post_excerpt"));
     let content = field_of("content").unwrap_or_else(|| field(post, "post_content"));
-    let slug = field_of("post_name").unwrap_or_else(|| field(post, "post_name"));
-    for value in [&title, &excerpt, &content] {
-        if value.contains(&b'\\') {
-            return unsupported("attachment edits with backslashes");
-        }
-    }
+    let raw_slug = field_of("post_name").unwrap_or_else(|| field(post, "post_name"));
+    let slug = if raw_slug.is_empty() {
+        raw_slug
+    } else {
+        wprs_formatting::slug::sanitize_title::<_, String>(ctx, &raw_slug, b"")
+            .map_err(|e| format!("sanitize_title: {e}"))?
+    };
     let parent = int(&field(post, "post_parent"));
     wprs_rest::media_writes::update_attachment_post_with(
         ctx,
@@ -1408,12 +1310,6 @@ fn id3_box(ctx: &mut Ctx, id: i64) -> Result<String> {
         out.push_str(&format!("\n\t<p>\n\t\t<label for=\"title\">{label}</label><br />\n\t\t<input type=\"text\" name=\"id3_{key}\" id=\"id3_{key}\" class=\"large-text\" value=\"{value}\" />\n\t</p>\n\t\t"));
     }
     Ok(out)
-}
-
-fn attached_file_of(ctx: &mut Ctx, id: i64) -> Result<Vec<u8>> {
-    Ok(wprs_theme::attachment::attached_file(ctx, id)
-        .map_err(|e| e.to_string())?
-        .unwrap_or_default())
 }
 
 /// wp_attachment_is( 'video' ): a video MIME type and a video extension.

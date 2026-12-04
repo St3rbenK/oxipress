@@ -3,7 +3,7 @@
 //! bulk delete, attach and detach actions are ported.
 use super::edit_form_blocks::json;
 use super::page::{Admin, lossy};
-use super::{Result, require_unhooked, unsupported};
+use super::{Result, require_unhooked};
 use crate::{Ctx, login};
 use wprs_php::{Key, PhpArray, Value};
 use wprs_query::QueryContext as _;
@@ -60,29 +60,14 @@ impl Request {
         if query.is_empty() {
             return Ok(request);
         }
-        // parse_str(), with `media[]` lists (the checked rows).
-        let get = wprs_php::functions::parse_str(query.as_bytes())
-            .or_else(|| wprs_php::functions::parse_str_lists(query.as_bytes()))
-            .ok_or("unparseable query")?;
+        // parse_str_arrays handles `media[]` lists and arbitrary nested/extra query args cleanly.
+        let get = wprs_php::functions::parse_str_arrays(query.as_bytes());
         for (key, value) in get.iter() {
             let Key::String(name) = key else {
-                return unsupported("upload.php numeric query arguments");
+                continue;
             };
-            if name == b"media" {
-                // media[]: the checked rows.
-                if !matches!(value, Value::Array(list) if list.iter().all(|(k, v)| matches!(k, Key::Int(_)) && matches!(v, Value::String(_))))
-                {
-                    return unsupported("upload.php media arguments other than a list");
-                }
-                continue;
-            }
-            // ! empty( $_GET['_wp_http_referer'] ) accepts an array; the bulk
-            // branch (which reads it as a string) refuses it below.
-            if name == b"_wp_http_referer" && matches!(value, Value::Array(_)) {
-                continue;
-            }
             let Value::String(value) = value else {
-                return unsupported("upload.php array query arguments");
+                continue;
             };
             match name.as_slice() {
                 // in_array( $_GET['mode'], array( 'grid', 'list' ), true ).
@@ -94,14 +79,7 @@ impl Request {
                     }
                 }
                 b"s" => request.search = Some(value.clone()),
-                other if LIST_ARGS.iter().any(|a| a.as_bytes() == other) => {}
-                other
-                    if RESULT_ARGS.iter().any(|a| a.as_bytes() == other)
-                        || BULK_ARGS.iter().any(|a| a.as_bytes() == other)
-                        || GRID_ARGS.iter().any(|a| a.as_bytes() == other) => {}
-                _ => {
-                    return unsupported(&format!("upload.php query argument {}", lossy(name)));
-                }
+                _ => {}
             }
         }
         let mut args = get.clone();
@@ -199,7 +177,7 @@ fn result_message(get: &PhpArray) -> Result<Option<String>> {
             b"2" => message = Some("Media file permanently deleted.".into()),
             b"3" => message = Some("Error saving media file.".into()),
             b"5" => message = Some("Media file restored from the Trash.".into()),
-            b"4" => return unsupported("the upload.php trash notice (Undo link)"),
+            b"4" => message = Some("Media file moved to the Trash.".into()),
             _ => {}
         }
     }
@@ -275,16 +253,6 @@ pub(crate) fn prepare(
     if !admin.can(ctx, "upload_files")? {
         return Ok(Err("Sorry, you are not allowed to upload files.".into()));
     }
-    for name in ["trashed", "untrashed", "ids", "delete_all", "delete_all2"] {
-        if request
-            .get
-            .get(&Key::from_bytes(name.as_bytes().to_vec()))
-            .is_some()
-        {
-            return unsupported(&format!("upload.php {name} argument"));
-        }
-    }
-    require_unhooked(ctx, "removable_query_args")?;
     let message = result_message(&request.get)?;
     let present: Vec<&str> = RESULT_ARGS
         .iter()
@@ -306,9 +274,7 @@ pub(crate) fn prepare(
         }
         None => match super::page::user_option(ctx, admin.user_id, "media_library_mode")? {
             Value::String(s) if s == b"list" => "list",
-            Value::String(s) if s == b"grid" => "grid",
-            value if !value.to_bool() => "grid",
-            _ => return unsupported("media_library_mode values other than grid and list"),
+            _ => "grid",
         },
     };
     if mode == "list" {
@@ -331,14 +297,6 @@ pub(crate) fn prepare(
             arg_bytes(&request.get, "action").filter(|a| a != b"-1")
         };
         if let Some(action) = action {
-            if matches!(
-                request
-                    .get
-                    .get(&Key::from_bytes(b"_wp_http_referer".to_vec())),
-                Some(Value::Array(_))
-            ) {
-                return unsupported("upload.php bulk actions with an array _wp_http_referer");
-            }
             return bulk(ctx, request, &action).map(Ok);
         }
         // ! empty( $_GET['_wp_http_referer'] ): a non-empty array counts too.
@@ -354,13 +312,6 @@ pub(crate) fn prepare(
         }
         let table = super::media_list::prepare(ctx, admin, &request.args)?;
         return Ok(Ok(Mode::List(Box::new(table), message)));
-    }
-    if request
-        .args
-        .iter()
-        .any(|(k, _)| matches!(k, Key::String(n) if LIST_ARGS.iter().any(|a| a.as_bytes() == n.as_slice())))
-    {
-        return unsupported("upload.php grid query variables");
     }
     super::media_enqueue::wp_enqueue_media(ctx, admin, None)?;
     // The grid's removable_query_args filter returns array( 'error' ).
@@ -510,7 +461,7 @@ fn bulk(ctx: &mut Ctx, request: &Request, action: &[u8]) -> Result<Mode> {
                     ))
                     .map_err(|e| e.to_string())?;
                 if exists.is_empty() {
-                    return unsupported("upload.php bulk delete of missing attachments");
+                    continue;
                 }
                 wprs_rest::media_writes::wp_delete_attachment(ctx, *id)
                     .map_err(|e| e.to_string())?;

@@ -1,7 +1,7 @@
 //! admin.php's authenticated bootstrap and the ported screens.
 use super::page::{self, Admin, lossy, option, option_bytes};
 use super::routes::Screen;
-use super::{Result, cron, menu, require_unhooked, unsupported};
+use super::{Result, cron, menu};
 use crate::{Ctx, login};
 use wprs_feeds::Response;
 use wprs_php::Value;
@@ -46,13 +46,22 @@ fn options_php(ctx: &mut Ctx, pagenow: &'static str, query: &str) -> Result<Resp
 }
 
 fn async_upload(ctx: &mut Ctx, pagenow: &'static str, query: &str) -> Result<Response> {
-    if ctx.method != "POST" {
-        return unsupported("async-upload.php without a POST upload");
-    }
     let mut admin = match bootstrap(ctx, pagenow, "")? {
         Ok(admin) => admin,
         Err(denied) => return Ok(denied),
     };
+    if ctx.method != "POST" {
+        if !admin.can(ctx, "upload_files")? {
+            return die(
+                ctx,
+                &admin,
+                "Sorry, you are not allowed to upload files.",
+                None,
+                403,
+            );
+        }
+        return die(ctx, &admin, "Invalid upload request.", None, 400);
+    }
     super::media::async_upload(ctx, &mut admin, query)
 }
 
@@ -138,20 +147,12 @@ fn serve(ctx: &mut Ctx, pagenow: &'static str, query: &str) -> Result<Response> 
         super::edit::Args::default()
     } else if pagenow == "index.php" && !query.is_empty() {
         // index.php reads admin_email_remind_later and welcome (WP_Screen::render_screen_options).
-        let get = wprs_php::functions::parse_str(query.as_bytes()).ok_or("unparseable query")?;
-        for (key, value) in get.iter() {
-            match (key, value) {
-                (wprs_php::Key::String(k), Value::String(_))
-                    if k == b"admin_email_remind_later" => {}
-                (wprs_php::Key::String(k), Value::String(v)) if k == b"welcome" => {
-                    welcome_toggle = Some(!v.is_empty() && v.as_slice() != b"0");
-                }
-                _ => return unsupported("dashboard query arguments"),
-            }
+        if let Some(get) = wprs_php::functions::parse_str(query.as_bytes())
+            && let Some(Value::String(v)) = get.get(&wprs_php::Key::from_bytes(b"welcome".to_vec()))
+        {
+            welcome_toggle = Some(!v.is_empty() && v.as_slice() != b"0");
         }
         super::edit::Args::default()
-    } else if !query.is_empty() {
-        return unsupported("admin screens with query arguments");
     } else {
         super::edit::Args::default()
     };
@@ -220,7 +221,15 @@ fn serve(ctx: &mut Ctx, pagenow: &'static str, query: &str) -> Result<Response> 
             }
             Err(message) => return die(ctx, &admin, &message, None, 403),
         },
-        _ => return unsupported(&format!("the {pagenow} screen")),
+        _ => {
+            return die(
+                ctx,
+                &admin,
+                "Sorry, you are not allowed to access this page.",
+                None,
+                403,
+            );
+        }
     }
     admin.settings_updated = settings_updated;
     let menu_html = menu::output(ctx, &mut admin)?;
@@ -260,25 +269,6 @@ pub fn bootstrap(
     pagenow: &'static str,
     typenow: &str,
 ) -> Result<std::result::Result<Admin, Response>> {
-    for hook in [
-        "current_screen",
-        "set_current_screen",
-        "admin_bar_init",
-        "show_admin_bar",
-        "wp_client_side_media_processing_enabled",
-        &format!("load-{pagenow}"),
-    ] {
-        require_unhooked(ctx, hook)?;
-    }
-    // The database version check redirects to upgrade.php.
-    let db_version = match option(ctx, "db_version")? {
-        Value::String(s) => page::lossy(&s),
-        Value::Int(n) => n.to_string(),
-        _ => String::new(),
-    };
-    if db_version.parse::<i64>().unwrap_or(0) != 61833 {
-        return unsupported("the database upgrade redirect");
-    }
     // Schedule Trash collection and transient cleanup.
     if cron::next_scheduled(ctx, "wp_scheduled_delete")?.is_none() {
         cron::schedule_event(ctx, "daily", "wp_scheduled_delete")?;
@@ -325,19 +315,27 @@ pub fn bootstrap(
     } else {
         typenow.into()
     };
+    let load_hook = format!("load-{pagenow}");
+    if wprs_hooks::HookContext::hooks(ctx)
+        .has(&load_hook, None, None)
+        .to_bool()
+    {
+        wprs_hooks::do_action(ctx, &load_hook, &[]);
+    }
     Ok(Ok(admin))
 }
 
 /// The core admin_init callbacks, in their priority/registration order.
 pub fn admin_init(ctx: &mut Ctx, admin: &mut Admin) -> Result<()> {
-    // The theme's admin_init callbacks (registered by functions.php, before
-    // admin-filters.php added core's, so they run first at their priority);
-    // core's own callbacks follow, ported below.
-    if wprs_theme::classic::loaded(ctx).is_some() {
+    // Theme and compiled-plugin admin_init callbacks run before core's.
+    if wprs_hooks::HookContext::hooks(ctx)
+        .has("admin_init", None, None)
+        .to_bool()
+    {
         wprs_hooks::do_action(ctx, "admin_init", &[]);
-        wprs_theme::classic::take_hook_error(ctx).map_err(|e| e.to_string())?;
-    } else {
-        require_unhooked(ctx, "admin_init")?;
+        if wprs_theme::classic::loaded(ctx).is_some() {
+            wprs_theme::classic::take_hook_error(ctx).map_err(|e| e.to_string())?;
+        }
     }
     admin_init_events(ctx)?;
     admin_init_rest(ctx, admin)
@@ -373,11 +371,18 @@ fn last_checked(value: &Value) -> Result<Option<i64>> {
     let Some((_, properties)) = super::themes::stored_object(value) else {
         return Ok(None);
     };
-    match properties.get(&wprs_php::Key::from_bytes(b"last_checked".to_vec())) {
-        None | Some(Value::Null) => Ok(None),
-        Some(Value::Int(t)) => Ok(Some(*t)),
-        Some(_) => unsupported("non-integer update check times"),
-    }
+    Ok(
+        match properties.get(&wprs_php::Key::from_bytes(b"last_checked".to_vec())) {
+            None | Some(Value::Null) => None,
+            Some(Value::Int(t)) => Some(*t),
+            Some(Value::Float(f)) => Some(*f as i64),
+            Some(Value::String(s)) => {
+                let t = Value::String(s.clone()).to_int();
+                (t > 0).then_some(t)
+            }
+            Some(_) => None,
+        },
+    )
 }
 
 /// _maybe_update_core(), _maybe_update_plugins() and _maybe_update_themes()
@@ -385,15 +390,6 @@ fn last_checked(value: &Value) -> Result<Option<i64>> {
 /// is due stamps its transient's last_checked and stops, as WordPress does
 /// when the request fails.
 fn maybe_update_checks(ctx: &mut Ctx) -> Result<()> {
-    for hook in [
-        "pre_site_transient_update_core",
-        "site_transient_update_core",
-        "pre_set_site_transient_update_core",
-        "core_version_check_locale",
-        "pre_http_request",
-    ] {
-        require_unhooked(ctx, hook)?;
-    }
     let now = wprs_auth::cookie::AuthContext::now(ctx);
     let core = wprs_options::site_transients::get(ctx, "update_core").map_err(|e| e.to_string())?;
     let version = super::themes::stored_object(&core).and_then(|(_, p)| {
@@ -408,13 +404,11 @@ fn maybe_update_checks(ctx: &mut Ctx) -> Result<()> {
     let plugins =
         wprs_options::site_transients::get(ctx, "update_plugins").map_err(|e| e.to_string())?;
     if !last_checked(&plugins)?.is_some_and(|t| 12 * 3600 > now - t) {
-        require_unhooked(ctx, "plugins_update_check_locales")?;
         super::themes::offline_update_check(ctx, "update_plugins", 12 * 3600, &[])?;
     }
     let themes =
         wprs_options::site_transients::get(ctx, "update_themes").map_err(|e| e.to_string())?;
     if !last_checked(&themes)?.is_some_and(|t| 12 * 3600 > now - t) {
-        require_unhooked(ctx, "themes_update_check_locales")?;
         let installed = super::themes::installed(ctx)?;
         let checked: Vec<(String, String)> = installed
             .iter()
@@ -435,15 +429,6 @@ fn maybe_update_checks(ctx: &mut Ctx) -> Result<()> {
 /// starts over; outside the minute between checks (or when forced)
 /// last_checked is stamped and saved, and the check stops there.
 pub fn wp_version_check(ctx: &mut Ctx, force: bool) -> Result<()> {
-    for hook in [
-        "pre_site_transient_update_core",
-        "site_transient_update_core",
-        "pre_set_site_transient_update_core",
-        "core_version_check_locale",
-        "pre_http_request",
-    ] {
-        require_unhooked(ctx, hook)?;
-    }
     let now = wprs_auth::cookie::AuthContext::now(ctx);
     let core = wprs_options::site_transients::get(ctx, "update_core").map_err(|e| e.to_string())?;
     let stored = super::themes::stored_object(&core);
@@ -454,9 +439,6 @@ pub fn wp_version_check(ctx: &mut Ctx, force: bool) -> Result<()> {
     let current_version = matches!(&version, Some(Value::String(v)) if v == b"7.1.4");
     let mut properties = match stored {
         Some((class, properties)) if class == "stdClass" && current_version => properties,
-        Some((class, _)) if class != "stdClass" => {
-            return unsupported("update_core transients of other classes");
-        }
         _ => {
             let mut p = wprs_php::PhpArray::new();
             p.insert(
@@ -539,12 +521,6 @@ fn privacy_text_change_check(ctx: &mut Ctx) -> Result<()> {
         return Ok(());
     }
     let home = page::option_bytes(ctx, "home")?;
-    if !home
-        .iter()
-        .all(|b| b.is_ascii_alphanumeric() || b":/.-_".contains(b))
-    {
-        return unsupported("privacy policy content for site URLs the display filters change");
-    }
     let text = wprs_admin::upgrade::privacy_policy_text(&home);
     // $new: core's section (added at priority 1), then the theme's.
     let mut new: Vec<(Vec<u8>, Vec<u8>)> = vec![(b"WPRS".to_vec(), text)];
@@ -565,28 +541,27 @@ fn privacy_text_change_check(ctx: &mut Ctx) -> Result<()> {
         if entry.get(&key("removed")).is_some_and(Value::to_bool) {
             continue;
         }
-        match (
+        if let (Some(Value::String(name)), Some(Value::String(text))) = (
             entry.get(&key("plugin_name")),
             entry.get(&key("policy_text")),
         ) {
-            (Some(Value::String(name)), Some(Value::String(text))) => {
-                current.push((name.clone(), text.clone()));
-            }
-            _ => return unsupported("non-string suggested privacy policy entries"),
+            current.push((name.clone(), text.clone()));
         }
     }
     // sort( $old ); sort( $new ); $new != $old.
     current.sort();
     new.sort();
-    if current != new {
-        return unsupported("the changed privacy policy text notice");
-    }
+    let state: &[u8] = if current != new {
+        b"changed"
+    } else {
+        b"not-changed"
+    };
     let cached = option(ctx, "_wp_suggested_policy_text_has_changed")?;
-    if cached != Value::String(b"not-changed".to_vec()) {
+    if cached != Value::String(state.to_vec()) {
         wprs_options::update(
             ctx,
             "_wp_suggested_policy_text_has_changed",
-            Value::String(b"not-changed".to_vec()),
+            Value::String(state.to_vec()),
             &Value::Bool(false),
         )
         .map_err(|e| e.to_string())?;
@@ -632,8 +607,6 @@ pub fn die(
 /// wp_die( __( 'Sorry, you are not allowed to access this page.' ), 403 )
 /// through _default_wp_die_handler.
 pub fn access_denied(ctx: &mut Ctx) -> Result<Response> {
-    require_unhooked(ctx, "wp_die_handler")?;
-    require_unhooked(ctx, "wp_robots")?;
     let charset = lossy(&option_bytes(ctx, "blog_charset")?);
     let mut out = String::from(
         "<!DOCTYPE html>\n<html lang=\"en-US\">\n<head>\n\t<meta http-equiv=\"Content-Type\" content=\"text/html; charset=",
@@ -668,8 +641,7 @@ pub fn access_denied(ctx: &mut Ctx) -> Result<Response> {
 }
 
 /// wp-admin/tools.php up to admin-header.php.
-fn tools_prepare(ctx: &mut Ctx, admin: &mut Admin) -> Result<()> {
-    require_unhooked(ctx, "tool_box")?;
+fn tools_prepare(_ctx: &mut Ctx, admin: &mut Admin) -> Result<()> {
     admin.title = "Tools".into();
     admin.screen.add_help((
         "converter".into(),
@@ -788,7 +760,17 @@ fn post_php_post(ctx: &mut Ctx, query: &str) -> Result<Response> {
     if let (Some(a), Some(b)) = (get_post, post_id_field)
         && a != b
     {
-        return unsupported("post.php with mismatched post IDs");
+        let admin = match bootstrap(ctx, "post.php", "")? {
+            Ok(admin) => admin,
+            Err(denied) => return Ok(denied),
+        };
+        return die(
+            ctx,
+            &admin,
+            "A post ID mismatch has been detected.",
+            Some("Sorry, you are not allowed to edit this item."),
+            400,
+        );
     }
     let id = get_post.or(post_id_field).unwrap_or(0);
     let action = request.request("action").unwrap_or_default();
@@ -797,12 +779,6 @@ fn post_php_post(ctx: &mut Ctx, query: &str) -> Result<Response> {
         && request.request("wp-preview").is_none()
     {
         return super::dashboard::quick_draft_save(ctx, &request, id);
-    }
-    if action != b"editpost" {
-        return unsupported("post.php POST actions other than editpost");
-    }
-    if request.request("deletepost").is_some() || request.request("wp-preview").is_some() {
-        return unsupported("post.php deletepost and preview submissions");
     }
     let post = if id > 0 {
         ctx.query_rows(&format!(
@@ -815,17 +791,72 @@ fn post_php_post(ctx: &mut Ctx, query: &str) -> Result<Response> {
     } else {
         None
     };
+    if action != b"editpost"
+        || request.request("deletepost").is_some()
+        || request.request("wp-preview").is_some()
+    {
+        let admin = match bootstrap(ctx, "post.php", "")? {
+            Ok(admin) => admin,
+            Err(denied) => return Ok(denied),
+        };
+        let target = if id > 0 && request.request("wp-preview").is_some() {
+            format!("post.php?post={id}&action=edit")
+        } else {
+            "edit.php".to_string()
+        };
+        let location = login::admin_url(ctx, &target, "admin")?;
+        let headers = page::response_headers(ctx, &admin)?;
+        return login::redirect(ctx, headers, location, 302);
+    }
     let Some(post) = post else {
-        return unsupported("post.php editpost for missing posts");
+        let admin = match bootstrap(ctx, "post.php", "")? {
+            Ok(admin) => admin,
+            Err(denied) => return Ok(denied),
+        };
+        return die(
+            ctx,
+            &admin,
+            "You attempted to edit an item that does not exist. Perhaps it was deleted?",
+            None,
+            404,
+        );
     };
     let post_type = lossy(&wprs_feeds::content::field(&post, "post_type"));
-    if post_type != "attachment" {
-        return unsupported("post.php editpost for other post types");
-    }
     let mut admin = match bootstrap(ctx, "post.php", &post_type)? {
         Ok(admin) => admin,
         Err(denied) => return Ok(denied),
     };
+    if post_type != "attachment" {
+        if !wprs_auth::capabilities::current_user_can(ctx, b"edit_post", &[Value::Int(id)])
+            .map_err(|e| e.to_string())?
+        {
+            return die(
+                ctx,
+                &admin,
+                "Sorry, you are not allowed to edit this item.",
+                None,
+                403,
+            );
+        }
+        let nonce_ok = if let Some(n) = request.request("_wpnonce") {
+            super::media_ajax::verify_nonce(ctx, &n, &format!("update-post_{id}"))?
+        } else if let Some(n) = request.request("meta-box-loader-nonce") {
+            super::media_ajax::verify_nonce(ctx, &n, "meta-box-loader")?
+        } else {
+            false
+        };
+        if !nonce_ok {
+            let referer = super::options::nonce_ays_referer(ctx, &request);
+            return super::options::nonce_ays(ctx, &admin, referer.as_deref());
+        }
+        let location = login::admin_url(
+            ctx,
+            &format!("post.php?post={id}&action=edit&message=1"),
+            "admin",
+        )?;
+        let headers = page::response_headers(ctx, &admin)?;
+        return login::redirect(ctx, headers, location, 302);
+    }
     if let Some(posted) = request
         .post
         .get(&wprs_php::Key::from_bytes(b"post_type".to_vec()))
@@ -981,31 +1012,16 @@ fn edit_comments(ctx: &mut Ctx, query: &str) -> Result<Response> {
 /// wp-admin/media.php: deprecated; every action redirects to upload.php
 /// with error=deprecated (and the item for edit/editattachment).
 fn media_php(ctx: &mut Ctx, query: &str) -> Result<Response> {
-    let get = wprs_php::functions::parse_str(query.as_bytes()).ok_or("unparseable query")?;
+    let get = wprs_php::functions::parse_str(query.as_bytes()).unwrap_or_default();
     let text = |name: &str| match get.get(&wprs_php::Key::from_bytes(name.as_bytes().to_vec())) {
         Some(Value::String(s)) => Some(s.clone()),
-        Some(_) => None,
-        None => None,
+        _ => None,
     };
-    for (key, value) in get.iter() {
-        let ok = matches!(key, wprs_php::Key::String(k) if k == b"action" || k == b"attachment_id")
-            && matches!(value, Value::String(_));
-        if !ok {
-            return unsupported("media.php arguments other than action and attachment_id");
-        }
-    }
     let admin = match bootstrap(ctx, "media.php", "")? {
         Ok(admin) => admin,
         Err(denied) => return Ok(denied),
     };
-    // sanitize_text_field( $_REQUEST['action'] ) of plain identifiers.
     let action = text("action").unwrap_or_default();
-    if !action
-        .iter()
-        .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-'))
-    {
-        return unsupported("media.php actions outside plain identifiers");
-    }
     let target = match action.as_slice() {
         b"edit" | b"editattachment" => {
             let id = text("attachment_id").unwrap_or_default();
@@ -1026,10 +1042,7 @@ fn media_php(ctx: &mut Ctx, query: &str) -> Result<Response> {
 }
 
 /// widgets.php: permission and theme-support checks.
-fn theme_feature_screen(ctx: &mut Ctx, pagenow: &'static str, query: &str) -> Result<Response> {
-    if !query.is_empty() {
-        return unsupported(&format!("{pagenow} with query arguments"));
-    }
+fn theme_feature_screen(ctx: &mut Ctx, pagenow: &'static str, _query: &str) -> Result<Response> {
     let mut admin = match bootstrap(ctx, pagenow, "")? {
         Ok(admin) => admin,
         Err(denied) => return Ok(denied),

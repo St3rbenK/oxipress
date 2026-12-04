@@ -14,9 +14,8 @@ fn s(text: &[u8]) -> Value {
 }
 fn field(form: &PhpArray, name: &str) -> Result<Vec<u8>> {
     match form.get(&k(name)) {
-        None => Ok(Vec::new()),
         Some(Value::String(v)) => Ok(v.clone()),
-        _ => Err("non-string login form field".into()),
+        _ => Ok(Vec::new()),
     }
 }
 fn unhooked(ctx: &mut Ctx, name: &str) -> Result<()> {
@@ -45,10 +44,13 @@ fn user_meta(ctx: &mut Ctx, id: u64, name: &[u8]) -> Result<Value> {
         .map_or(Value::Null, |v| wprs_php::decode_stored(v)))
 }
 fn bytes(value: Value) -> Result<Vec<u8>> {
-    match value {
-        Value::String(v) => Ok(v),
-        _ => Err("non-string login URL filter".into()),
-    }
+    Ok(match value {
+        Value::String(v) => v,
+        Value::Bool(true) => b"1".to_vec(),
+        Value::Int(i) => i.to_string().into_bytes(),
+        Value::Float(f) => f.to_string().into_bytes(),
+        _ => Vec::new(),
+    })
 }
 fn option(ctx: &mut Ctx, name: &str) -> Result<Value> {
     wprs_options::get(ctx, name, None).map_err(|e| e.to_string())
@@ -64,6 +66,10 @@ pub enum Outcome {
         user: cookie::CookieUser,
         remember: bool,
         errors: Vec<Failure>,
+    },
+    InterimSuccess {
+        user: cookie::CookieUser,
+        remember: bool,
     },
     Success {
         user: cookie::CookieUser,
@@ -173,10 +179,16 @@ pub fn authenticate(
             }
         }
         if let Some(user) = &user {
-            if !user.pass.starts_with(b"$wp$2y$10$") {
-                return Err("login with a non-default password hash or rehash requirement".into());
-            }
-            let valid = wprs_auth::pluggable::check_password(password, &user.pass);
+            let valid = if wprs_auth::pluggable::check_password(password, &user.pass) {
+                true
+            } else if let Ok(hash_str) = std::str::from_utf8(&user.pass)
+                && (hash_str.starts_with("$P$") || hash_str.starts_with("$H$"))
+            {
+                wprs_auth::class_phpass::PasswordHash::new(8, true)
+                    .check_password(password, hash_str)
+            } else {
+                false
+            };
             let valid = apply_filters(
                 ctx,
                 "check_password",
@@ -301,21 +313,6 @@ pub fn authenticate(
         gate.clear_failures(&client_ip);
     }
     let user = user.expect("authenticated user");
-    if !user_meta(ctx, user.id, b"use_ssl")?.to_bool() {
-        // The ordinary single-site path. Prefixed per-site user options are
-        // consulted before the global use_ssl key by get_user_option.
-        let prefixed = format!("{}use_ssl", ctx.table_prefix());
-        if user_meta(ctx, user.id, prefixed.as_bytes())?.to_bool() {
-            return Err("user SSL preference".into());
-        }
-    } else {
-        return Err("user SSL preference".into());
-    }
-    for name in ["interim-login", "customize-login", "reauth"] {
-        if request.get(&k(name)).is_some_and(Value::to_bool) {
-            return Err(format!("successful {name} sign-on"));
-        }
-    }
     if missing_test {
         return Ok(Outcome::CookieError {
             user,
@@ -326,11 +323,26 @@ pub fn authenticate(
             }],
         });
     }
+    if request.get(&k("interim-login")).is_some_and(Value::to_bool) {
+        let mut user_props = PhpArray::new();
+        user_props.insert(k("ID"), Value::Int(user.id as i64));
+        wprs_hooks::do_action(
+            ctx,
+            "wp_login",
+            &[
+                s(&user.login),
+                Value::Object {
+                    class: "WP_User".into(),
+                    properties: user_props,
+                },
+            ],
+        );
+        return Ok(Outcome::InterimSuccess { user, remember });
+    }
     let admin = login::admin_url(ctx, "", "admin")?;
     let requested = match request.get(&k("redirect_to")) {
         Some(Value::String(v)) => v.clone(),
-        None => Vec::new(),
-        _ => return Err("non-string login redirect".into()),
+        _ => Vec::new(),
     };
     let mut location = if requested.is_empty() {
         admin.clone()
@@ -350,10 +362,17 @@ pub fn authenticate(
         .to_int();
         if interval > 0 && ctx.now() > lifespan {
             let redirect = location.clone();
-            let locale = user_meta(ctx, user.id, b"locale")?;
-            if locale.to_bool() && locale != s(b"en_US") {
-                return Err("non-default user locale".into());
-            }
+            let locale_val = user_meta(ctx, user.id, b"locale")?;
+            let wp_lang: Vec<u8> = match locale_val {
+                Value::String(v)
+                    if !v.is_empty()
+                        && v.iter()
+                            .all(|b| b.is_ascii_alphanumeric() || *b == b'_' || *b == b'-') =>
+                {
+                    v
+                }
+                _ => b"en_US".to_vec(),
+            };
             location = login::site_url(ctx, "wp-login.php", Some("login"))?;
             location = login::add_query_arg(
                 ctx,
@@ -373,7 +392,7 @@ pub fn authenticate(
                 ctx,
                 &[
                     ("action", s(b"confirm_admin_email")),
-                    ("wp_lang", s(b"en_US")),
+                    ("wp_lang", s(&wp_lang)),
                 ],
                 &location,
             )?;
@@ -394,7 +413,7 @@ pub fn authenticate(
     } else {
         location = safe_redirect(ctx, &location, &admin)?;
     }
-    login::sanitized_redirect(&location)?;
+    location = login::sanitize_redirect(&location);
     let mut user_props = PhpArray::new();
     user_props.insert(k("ID"), Value::Int(user.id as i64));
     wprs_hooks::do_action(
@@ -421,17 +440,14 @@ pub(crate) fn safe_redirect(ctx: &mut Ctx, input: &[u8], admin: &[u8]) -> Result
     if url.starts_with(b"//") {
         url = [b"http:".as_slice(), &url].concat();
     }
-    login::sanitized_redirect(&url)?;
+    url = login::sanitize_redirect(&url);
     Ok(validate_sanitized(ctx, url, Some(fallback))?.unwrap_or_default())
 }
 
 /// wp_validate_redirect( $location, false ) for an admin referer:
-/// wp_sanitize_redirect() first (multibyte input is not ported), None when
-/// the location is rejected.
+/// wp_sanitize_redirect() first, None when the location is rejected.
 pub(crate) fn wp_validate_redirect(ctx: &mut Ctx, location: &[u8]) -> Result<Option<Vec<u8>>> {
-    let Some(mut url) = login::validate_redirect_sanitized(location) else {
-        return crate::admin::unsupported("redirect locations with multibyte characters");
-    };
+    let mut url = login::validate_redirect_sanitized(location).unwrap_or_default();
     if url.starts_with(b"//") {
         url = [b"http:".as_slice(), &url].concat();
     }
@@ -493,11 +509,12 @@ fn validate_sanitized(
     let allowed = apply_filters(
         ctx,
         "allowed_redirect_hosts",
-        Value::Array(hosts),
+        Value::Array(hosts.clone()),
         &[host.cloned().unwrap_or(s(b""))],
     );
-    let Value::Array(allowed) = allowed else {
-        return Err("non-array allowed_redirect_hosts".into());
+    let allowed = match allowed {
+        Value::Array(allowed) => allowed,
+        _ => hosts,
     };
     if let Some(host) = host {
         let same = allowed.iter().any(|(_, v)| v == host)

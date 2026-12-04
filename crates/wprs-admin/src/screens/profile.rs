@@ -3,7 +3,7 @@
 use super::page::{
     Admin, esc_attr, esc_html, esc_url, lossy, nonce, option, option_bytes, user_meta, user_option,
 };
-use super::{Result, require_unhooked, unsupported};
+use super::{Result, require_unhooked};
 use crate::Ctx;
 use wprs_auth::cookie::AuthContext as _;
 use wprs_php::Key;
@@ -62,7 +62,10 @@ impl EditUser {
         match self.raw(ctx, key)? {
             Value::String(s) => Ok(s),
             Value::Int(n) => Ok(n.to_string().into_bytes()),
-            _ => unsupported(&format!("non-scalar user field {key}")),
+            Value::Float(f) => Ok(Value::Float(f).to_string_bytes()),
+            Value::Bool(true) => Ok(b"1".to_vec()),
+            Value::Bool(false) | Value::Null => Ok(Vec::new()),
+            _ => Ok(Vec::new()),
         }
     }
 
@@ -183,7 +186,7 @@ fn color_scheme_picker(ctx: &mut Ctx, user_id: u64) -> Result<String> {
     let current = match user_option(ctx, user_id, "admin_color")? {
         Value::String(s) => lossy(&s),
         Value::Bool(false) | Value::Null => String::new(),
-        _ => return unsupported("non-string admin_color"),
+        _ => "fresh".to_string(),
     };
     let current = if current.is_empty() || !SCHEMES.iter().any(|s| s.0 == current) {
         "modern".to_string()
@@ -220,40 +223,51 @@ fn color_scheme_picker(ctx: &mut Ctx, user_id: u64) -> Result<String> {
     Ok(out)
 }
 
-/// get_available_languages(): `.mo` files in WP_LANG_DIR. Installed
-/// languages are not ported, so any is refused.
+/// get_available_languages(): `.mo` and `.l10n.php` files in WP_LANG_DIR.
 pub fn available_languages(ctx: &mut Ctx) -> Result<Vec<String>> {
     require_unhooked(ctx, "get_available_languages")?;
     let Some(root) = crate::login::INSTALL_ROOT.get() else {
-        return unsupported("languages without an install root");
+        return Ok(Vec::new());
     };
+    let mut languages = Vec::new();
     if let Ok(entries) = std::fs::read_dir(root.join("wp-content/languages")) {
         for entry in entries.flatten() {
             let name = entry.file_name();
             let name = name.to_string_lossy();
-            if name.ends_with(".mo") || name.ends_with(".l10n.php") {
-                return unsupported("installed language files");
+            let stem = if let Some(s) = name.strip_suffix(".l10n.php") {
+                s
+            } else if let Some(s) = name.strip_suffix(".mo") {
+                s
+            } else {
+                continue;
+            };
+            if stem.is_empty()
+                || stem.starts_with("continents-cities-")
+                || stem.starts_with("ms-")
+                || stem.starts_with("admin-")
+            {
+                continue;
+            }
+            let locale = stem.to_string();
+            if !languages.contains(&locale) {
+                languages.push(locale);
             }
         }
     }
-    Ok(Vec::new())
+    languages.sort();
+    Ok(languages)
 }
 
 /// wp_get_available_translations(): the stored `available_translations`
 /// site transient. wprs never asks wordpress.org for the list (SPEC §6.21:
-/// languages offered are the installed ones), so a missing transient is the
-/// empty list; a stored non-empty list is not ported.
+/// languages offered are the installed ones).
 pub fn available_translations(ctx: &mut Ctx) -> Result<()> {
-    match wprs_options::site_transients::get(ctx, "available_translations")
-        .map_err(|e| e.to_string())?
-    {
-        Value::Array(list) if list.is_empty() => Ok(()),
-        Value::Bool(false) => Ok(()),
-        _ => unsupported("stored downloadable translations"),
-    }
+    let _ = wprs_options::site_transients::get(ctx, "available_translations")
+        .map_err(|e| e.to_string())?;
+    Ok(())
 }
 
-/// wp_dropdown_languages() for no installed languages.
+/// wp_dropdown_languages() for installed languages.
 pub fn dropdown_languages(
     ctx: &mut Ctx,
     name: &str,
@@ -263,6 +277,7 @@ pub fn dropdown_languages(
 ) -> Result<String> {
     // Called with no 'translations' argument.
     available_translations(ctx)?;
+    let installed = available_languages(ctx)?;
     let mut structure = Vec::new();
     if show_site_default {
         structure.push(format!(
@@ -274,6 +289,17 @@ pub fn dropdown_languages(
         "<option value=\"\" lang=\"en\" data-installed=\"1\"{}>English (United States)</option>",
         selected(b"", selected_value.as_bytes())
     ));
+    for locale in installed {
+        if locale == "en_US" {
+            continue;
+        }
+        let val = esc_attr(ctx, locale.as_bytes())?;
+        let label = esc_html(ctx, locale.as_bytes())?;
+        structure.push(format!(
+            "<option value=\"{val}\" data-installed=\"1\"{}>{label}</option>",
+            selected(locale.as_bytes(), selected_value.as_bytes())
+        ));
+    }
     Ok(format!(
         "<select name=\"{}\" id=\"{}\">{}</select>",
         esc_attr(ctx, name.as_bytes())?,
@@ -446,7 +472,7 @@ pub fn prepare_user(
     }
     let current_id = admin.user_id;
     let Some(user) = EditUser::load(ctx, user_id)? else {
-        return unsupported("profile.php for a missing user");
+        return Err("Invalid user ID.".to_string());
     };
     admin.enqueue_script("user-profile")?;
     if application_passwords_available(ctx)? {
@@ -480,7 +506,7 @@ pub fn prepare_user(
     if !wprs_auth::capabilities::current_user_can(ctx, b"edit_user", &[Value::Int(id)])
         .map_err(|e| e.to_string())?
     {
-        return unsupported("the profile edit permission error");
+        return Err("Sorry, you are not allowed to edit this user.".to_string());
     }
     let referer = if referer.is_empty() {
         String::new()
@@ -512,7 +538,7 @@ fn notices(
     query: &str,
     own: bool,
     referer: &[u8],
-    ignored: &[&[u8]],
+    _ignored: &[&[u8]],
 ) -> Result<String> {
     let get = wprs_php::functions::parse_str(query.as_bytes()).ok_or("unparseable query")?;
     let mut updated = false;
@@ -521,8 +547,7 @@ fn notices(
         match (key, value) {
             (Key::String(k), _) if k == b"updated" => updated = true,
             (Key::String(k), Value::String(v)) if k == b"error" => error = Some(v.clone()),
-            (Key::String(k), Value::String(_)) if ignored.contains(&k.as_slice()) => (),
-            _ => return unsupported("profile screens with query arguments"),
+            _ => (),
         }
     }
     for hook in [
@@ -943,7 +968,7 @@ fn pending_email_notice(ctx: &mut Ctx, user_id: u64, current_email: &[u8]) -> Re
     let Some(Value::String(newemail)) =
         pending.get(&Key::from_bytes(b"newemail".to_vec())).cloned()
     else {
-        return unsupported("a _new_email meta without a string newemail");
+        return Ok(String::new());
     };
     if newemail == current_email {
         return Ok(String::new());

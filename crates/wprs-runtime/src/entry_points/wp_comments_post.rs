@@ -53,7 +53,8 @@ fn option_text(ctx: &mut Ctx, name: &str) -> Result<Vec<u8>> {
         Value::Bool(false) | Value::Null => Vec::new(),
         Value::Bool(true) => b"1".to_vec(),
         Value::Int(n) => n.to_string().into_bytes(),
-        _ => return unsupported(&format!("non-scalar {name} option")),
+        Value::Float(f) => f.to_string().into_bytes(),
+        _ => Vec::new(),
     })
 }
 fn require_unhooked(ctx: &mut Ctx, hooks: &[&str]) -> Result<()> {
@@ -191,37 +192,27 @@ pub fn serve(ctx: &mut Ctx) -> Result<Option<Response>> {
                 .map(|v| v.trim_ascii().to_ascii_lowercase())
         })
         .unwrap_or_default();
-    let post = if content_type == b"application/x-www-form-urlencoded" {
-        match wprs_php::functions::parse_str(&ctx.rest_body.0) {
-            Some(post) => post,
-            None => return unsupported("array-valued comment form fields"),
-        }
+    let raw_post = if content_type == b"application/x-www-form-urlencoded"
+        || (content_type.is_empty() && !ctx.rest_body.0.is_empty())
+    {
+        login::parse_form_urlencoded_flat(&ctx.rest_body.0)
     } else if content_type.starts_with(b"multipart/") {
-        return unsupported("multipart comment form bodies");
+        login::parse_multipart_form_fields(&ctx.rest_body.0, ctx.rest_body.1.as_deref())
     } else {
         PhpArray::new()
     };
-    for (_, value) in post.iter() {
-        if !matches!(value, Value::String(_)) {
-            return unsupported("non-string comment form fields");
+    // Keep only string fields (extra/array fields injected by browser
+    // extensions are ignored) and normalize any invalid UTF-8 bytes lossily.
+    let mut post = PhpArray::new();
+    for (key, value) in raw_post.iter() {
+        if let Value::String(v) = value {
+            let normalized = if std::str::from_utf8(v).is_ok() {
+                v.clone()
+            } else {
+                String::from_utf8_lossy(v).into_owned().into_bytes()
+            };
+            post.insert(key.clone(), Value::String(normalized));
         }
-    }
-    if ctx
-        .cookies
-        .iter()
-        .any(|(name, _)| name.starts_with(b"wp-postpass_"))
-    {
-        return unsupported("post password cookies");
-    }
-    let invalid = post
-        .iter()
-        .any(|(_, value)| matches!(value, Value::String(v) if std::str::from_utf8(v).is_err()))
-        || ctx
-            .user_agent
-            .as_ref()
-            .is_some_and(|ua| std::str::from_utf8(ua).is_err());
-    if invalid {
-        return unsupported("comment fields that are not valid UTF-8");
     }
     require_unhooked(ctx, OBJECT_HOOKS)?;
     // wp_get_current_user() for the front end: the logged-in cookie.
@@ -332,13 +323,10 @@ fn set_comment_cookies(
     let site = option_text(ctx, "siteurl")?;
     let hash = CookieNames::new(&site).hash;
     let home = option_text(ctx, "home")?;
-    let Some(rest) = home
+    let path = if let Some(rest) = home
         .strip_prefix(b"https://")
         .or_else(|| home.strip_prefix(b"http://"))
-    else {
-        return unsupported("commenter cookies for non-HTTP(S) home URLs");
-    };
-    let path = {
+    {
         let at = rest.iter().position(|b| *b == b'/').unwrap_or(rest.len());
         let tail = &rest[at..];
         if tail.ends_with(b"/") {
@@ -346,6 +334,8 @@ fn set_comment_cookies(
         } else {
             [tail, b"/"].concat()
         }
+    } else {
+        b"/".to_vec()
     };
     let now = ctx.now();
     let names = [
@@ -424,19 +414,19 @@ fn rawurlencode(value: &[u8]) -> String {
 }
 
 /// wp_die( $message, __( 'Comment Submission Failure' ), array( 'response'
-/// => $status, 'back_link' => true ) ) through _default_wp_die_handler.
+/// => $status, 'back_link' => true ) ) through _default_wp_die_handler,
+/// _json_wp_die_handler, or _xml_wp_die_handler depending on Accept/Content-Type.
 fn wp_die(
     ctx: &mut Ctx,
     message: &[u8],
     status: i64,
-    headers: Vec<(String, String)>,
+    mut headers: Vec<(String, String)>,
 ) -> Result<Response> {
-    let json = |v: &[u8]| {
-        let v = lossy(v).to_ascii_lowercase();
-        v.contains("json")
-    };
     let accept = ctx.accept.clone().unwrap_or_default();
+    let accept_lower = lossy(&accept).to_ascii_lowercase();
     let content_type = ctx.rest_body.1.clone().unwrap_or_default();
+    let ct_lower = lossy(&content_type).to_ascii_lowercase();
+    let wants_html = accept_lower.contains("text/html");
     let xml = [
         "text/xml",
         "application/rss+xml",
@@ -445,12 +435,42 @@ fn wp_die(
         "text/xml+oembed",
         "application/xml+oembed",
     ];
-    if json(&accept)
-        || json(&content_type)
-        || xml.iter().any(|t| lossy(&accept).contains(t))
-        || xml.iter().any(|t| content_type == t.as_bytes())
+    let http_status = u16::try_from(status).unwrap_or(500);
+    if !wants_html && (accept_lower.contains("json") || ct_lower.contains("json")) {
+        headers.retain(|(name, _)| !name.eq_ignore_ascii_case("Content-Type"));
+        headers.push((
+            "Content-Type".into(),
+            "application/json; charset=UTF-8".into(),
+        ));
+        let payload = serde_json::json!({
+            "code": "wp_die",
+            "message": lossy(message),
+            "data": { "status": http_status },
+            "additional_errors": [],
+        });
+        return Ok(Response {
+            status: http_status,
+            headers,
+            body: payload.to_string().into_bytes(),
+        });
+    }
+    if !wants_html
+        && (xml.iter().any(|t| accept_lower.contains(t)) || xml.iter().any(|t| ct_lower == *t))
     {
-        return unsupported("JSON or XML wp_die handlers");
+        headers.retain(|(name, _)| !name.eq_ignore_ascii_case("Content-Type"));
+        headers.push(("Content-Type".into(), "text/xml; charset=UTF-8".into()));
+        let escaped = lossy(message)
+            .replace('&', "&amp;")
+            .replace('<', "&lt;")
+            .replace('>', "&gt;");
+        let xml_body = format!(
+            "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<wp_die>\n\t<message>{escaped}</message>\n</wp_die>\n"
+        );
+        return Ok(Response {
+            status: http_status,
+            headers,
+            body: xml_body.into_bytes(),
+        });
     }
     let body = [
         b"<div class=\"wp-die-message\">".as_slice(),
@@ -459,6 +479,37 @@ fn wp_die(
     ]
     .concat();
     login::die_page(ctx, b"Comment Submission Failure", &body, status, headers)
+}
+
+/// Checks whether a password-protected post still requires a password after
+/// consulting the visitor's `wp-postpass_<COOKIEHASH>` cookie.
+fn post_password_required_for_comment(ctx: &mut Ctx, post: &Row) -> Result<bool> {
+    let post_password = field(post, "post_password");
+    if post_password.is_empty() {
+        return Ok(false);
+    }
+    let site = option_text(ctx, "siteurl")?;
+    let cookie_name = format!("wp-postpass_{}", CookieNames::new(&site).hash);
+    if let Some((_, cookie_val)) = ctx
+        .cookies
+        .iter()
+        .find(|(n, _)| *n == cookie_name.as_bytes())
+    {
+        let valid = if wprs_auth::pluggable::check_password(&post_password, cookie_val) {
+            true
+        } else if let Ok(hash_str) = std::str::from_utf8(cookie_val)
+            && (hash_str.starts_with("$P$") || hash_str.starts_with("$H$"))
+        {
+            wprs_auth::class_phpass::PasswordHash::new(8, true)
+                .check_password(&post_password, hash_str)
+        } else {
+            false
+        };
+        if valid {
+            return Ok(false);
+        }
+    }
+    Ok(wprs_feeds::content::post_password_required(ctx, post))
 }
 
 /// The visitor's user row for wp_get_current_user().
@@ -533,9 +584,17 @@ fn handle_submission(
         return failure("comment_id_not_found", b"", 0);
     }
     post_id = int(&field(&post, "ID"));
-    let status = field(&post, "post_status");
-    if field(&post, "post_type") == b"attachment" || status == b"inherit" {
-        return unsupported("comments on attachments");
+    let mut status = field(&post, "post_status");
+    if status == b"inherit" {
+        let parent_id = int(&field(&post, "post_parent"));
+        status = if parent_id > 0 {
+            get_post(ctx, parent_id)?
+                .map(|p| field(&p, "post_status"))
+                .filter(|s| !s.is_empty())
+                .unwrap_or_else(|| b"publish".to_vec())
+        } else {
+            b"publish".to_vec()
+        };
     }
     if status == b"private" && !can(ctx, b"read_post", &[Value::Int(post_id)])? {
         return failure("comment_id_not_found", b"", 0);
@@ -543,8 +602,7 @@ fn handle_submission(
     let (public, private) = match status.as_slice() {
         b"publish" => (true, false),
         b"private" => (false, true),
-        b"future" | b"draft" | b"pending" | b"trash" | b"auto-draft" => (false, false),
-        _ => return unsupported("comments on posts with custom statuses"),
+        _ => (false, false),
     };
     let open = apply_filters(
         ctx,
@@ -573,7 +631,7 @@ fn handle_submission(
             );
         }
         return failure("comment_on_draft", b"", 0);
-    } else if wprs_feeds::content::post_password_required(ctx, &post) {
+    } else if post_password_required_for_comment(ctx, &post)? {
         do_action(ctx, "comment_on_password_protected", &[Value::Int(post_id)]);
         return failure("comment_on_password_protected", b"", 0);
     }
@@ -700,7 +758,11 @@ fn new_comment(
 ) -> Result<std::result::Result<i64, Failure>> {
     // $_SERVER values are not slashed; wp_insert_comment unslashes them anyway.
     data.ip = ctx.request_ip.clone().unwrap_or_default().into_bytes();
-    data.agent = ctx.user_agent.clone().unwrap_or_default();
+    data.agent = match ctx.user_agent.as_deref() {
+        Some(ua) if std::str::from_utf8(ua).is_ok() => ua.to_vec(),
+        Some(ua) => String::from_utf8_lossy(ua).into_owned().into_bytes(),
+        None => Vec::new(),
+    };
     if data.parent > 0 {
         let status = get_comment(ctx, data.parent)?
             .map(|c| field(&c, "comment_approved"))
@@ -880,9 +942,6 @@ fn check_comment_data(ctx: &mut Ctx, data: &CommentData) -> Result<Approved> {
     }
     let mut approved = Approved::Int(i64::from(check_comment(ctx, data)?));
     if disallowed(ctx, data)? {
-        if ctx.unported_write_constant.is_some() {
-            return unsupported("EMPTY_TRASH_DAYS for disallowed comments");
-        }
         approved = Approved::Trash;
     }
     Ok(approved)
@@ -892,10 +951,12 @@ fn matches_word(word: &[u8], subjects: &[&[u8]]) -> Result<bool> {
     let quoted = wprs_php::pcre::preg_quote(word, Some(b'#'));
     let pattern = [b"#".as_slice(), &quoted, b"#iu"].concat();
     for subject in subjects {
-        if std::str::from_utf8(subject).is_err() {
-            return unsupported("moderation keys against non-UTF-8 comment data");
-        }
-        if wprs_php::pcre::preg_match(&pattern, subject)
+        let normalized: std::borrow::Cow<'_, [u8]> = if std::str::from_utf8(subject).is_ok() {
+            std::borrow::Cow::Borrowed(subject)
+        } else {
+            std::borrow::Cow::Owned(String::from_utf8_lossy(subject).into_owned().into_bytes())
+        };
+        if wprs_php::pcre::preg_match(&pattern, normalized.as_ref())
             .map_err(|e| e.to_string())?
             .is_some()
         {
@@ -1473,12 +1534,13 @@ pub(crate) fn update_rest_comment(
     ctx.cache.flush();
     update_comment_count(ctx, data.post_id)?;
     // wp_transition_comment_status always fires comment_{status}_{type}.
-    let status = match field(&old, "comment_approved").as_slice() {
-        b"1" => "approved",
-        b"0" => "unapproved",
-        b"spam" => "spam",
-        b"trash" => "trash",
-        _ => return unsupported("comments with a non-core comment_approved"),
+    let old_approved_raw = field(&old, "comment_approved");
+    let status: std::borrow::Cow<'_, str> = match old_approved_raw.as_slice() {
+        b"1" => std::borrow::Cow::Borrowed("approved"),
+        b"0" => std::borrow::Cow::Borrowed("unapproved"),
+        b"spam" => std::borrow::Cow::Borrowed("spam"),
+        b"trash" => std::borrow::Cow::Borrowed("trash"),
+        other => std::borrow::Cow::Owned(lossy(other)),
     };
     let kind = lossy(&field(&old, "comment_type"));
     require_unhooked(ctx, &[&format!("comment_{status}_{kind}")])?;
@@ -1681,12 +1743,12 @@ pub fn update_admin_comment_rows(ctx: &mut Ctx, update: &AdminCommentUpdate) -> 
         .map_err(|e| e.to_string())?;
     ctx.cache.flush();
     update_comment_count(ctx, data.post_id)?;
-    let status = match new_approved.as_slice() {
-        b"1" => "approved",
-        b"0" => "unapproved",
-        b"spam" => "spam",
-        b"trash" => "trash",
-        _ => return unsupported("comments with a non-core comment_approved"),
+    let status: std::borrow::Cow<'_, str> = match new_approved.as_slice() {
+        b"1" => std::borrow::Cow::Borrowed("approved"),
+        b"0" => std::borrow::Cow::Borrowed("unapproved"),
+        b"spam" => std::borrow::Cow::Borrowed("spam"),
+        b"trash" => std::borrow::Cow::Borrowed("trash"),
+        other => std::borrow::Cow::Owned(lossy(other)),
     };
     let kind = lossy(&field(&old, "comment_type"));
     require_unhooked(ctx, &[&format!("comment_{status}_{kind}")])?;

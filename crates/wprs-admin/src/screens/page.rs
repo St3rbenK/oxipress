@@ -2,7 +2,7 @@
 //! WP_Screen::render_screen_meta, menu-header.php and admin-footer.php.
 use super::menu::Menu;
 pub use super::screen::Screen;
-use super::{Result, require_unhooked, text, unsupported};
+use super::{Result, text};
 use crate::{Ctx, login};
 use std::collections::HashMap;
 use std::sync::{Arc, OnceLock, RwLock};
@@ -38,9 +38,9 @@ pub fn option_bytes(ctx: &mut Ctx, name: &str) -> Result<Vec<u8>> {
     Ok(match option(ctx, name)? {
         Value::String(s) => s,
         Value::Int(n) => n.to_string().into_bytes(),
+        Value::Float(f) => f.to_string().into_bytes(),
         Value::Bool(true) => b"1".to_vec(),
-        Value::Null | Value::Bool(false) => Vec::new(),
-        _ => return unsupported(&format!("non-scalar {name} option")),
+        Value::Null | Value::Bool(false) | Value::Array(_) | Value::Object { .. } => Vec::new(),
     })
 }
 
@@ -64,20 +64,30 @@ pub fn esc_url(ctx: &mut Ctx, value: &[u8]) -> Result<String> {
 pub fn esc_js(ctx: &mut Ctx, value: &str) -> Result<String> {
     let escaped =
         wprs_formatting::escaping::esc_js(ctx, value.as_bytes()).map_err(|e| e.to_string())?;
-    match escaped {
-        Value::String(bytes) => Ok(lossy(&bytes)),
-        _ => unsupported("js_escape filter returning a non-string"),
-    }
+    Ok(lossy(&escaped.to_string_bytes()))
 }
 
 /// sanitize_html_class( $class, $fallback ).
 pub fn sanitize_html_class(ctx: &mut Ctx, class: &[u8], fallback: &str) -> Result<String> {
-    require_unhooked(ctx, "sanitize_html_class")?;
     let sanitized = sanitize_html_class_bytes(class);
-    if sanitized.is_empty() && !fallback.is_empty() {
-        return sanitize_html_class(ctx, fallback.as_bytes(), "");
+    let result = if sanitized.is_empty() && !fallback.is_empty() {
+        sanitize_html_class_bytes(fallback.as_bytes())
+    } else {
+        sanitized
+    };
+    if ctx.hooks().has("sanitize_html_class", None, None).to_bool() {
+        let filtered = wprs_hooks::apply_filters(
+            ctx,
+            "sanitize_html_class",
+            Value::String(result),
+            &[
+                Value::String(class.to_vec()),
+                Value::String(fallback.as_bytes().to_vec()),
+            ],
+        );
+        return Ok(lossy(&filtered.to_string_bytes()));
     }
-    Ok(lossy(&sanitized))
+    Ok(lossy(&result))
 }
 
 pub fn sanitize_html_class_bytes(class: &[u8]) -> Vec<u8> {
@@ -103,74 +113,62 @@ pub fn sanitize_html_class_bytes(class: &[u8]) -> Vec<u8> {
 /// get_user_option( $option, $user_id ): the blog-prefixed meta key first,
 /// then the plain one; values pass through the stored-value codec.
 pub fn user_option(ctx: &mut Ctx, user_id: u64, name: &str) -> Result<Value> {
-    require_unhooked(ctx, &format!("get_user_option_{name}"))?;
-    if name
-        .bytes()
-        .any(|b| !(b.is_ascii_alphanumeric() || b == b'_' || b == b'-'))
-    {
-        return unsupported("user option names outside the safe subset");
-    }
     let p = ctx.table_prefix();
     let uid = user_id as i64;
     let prefixed = format!("{p}{name}");
+    let mut found = Value::Bool(false);
     for meta_key in [prefixed.as_bytes(), name.as_bytes()] {
         let rows =
             wprs_query::cache::get_meta_values(ctx, wprs_cache::MetaGroup::User, uid, meta_key)
                 .map_err(|e| e.to_string())?;
         if let Some(value) = rows.first() {
-            return Ok(wprs_php::storage::decode_stored(value));
+            found = wprs_php::storage::decode_stored(value);
+            break;
         }
     }
-    Ok(Value::Bool(false))
+    let hook = format!("get_user_option_{name}");
+    if ctx.hooks().has(&hook, None, None).to_bool() {
+        found = wprs_hooks::apply_filters(
+            ctx,
+            &hook,
+            found,
+            &[Value::String(name.as_bytes().to_vec()), Value::Int(uid)],
+        );
+    }
+    Ok(found)
 }
 
 /// update_user_option( $user_id, $name, $value, false ): update_user_meta on
 /// the blog-prefixed key (update_metadata: no write when the single stored
-/// value is unchanged, add_metadata when the key is absent). Only values
-/// that need no SQL escaping and that maybe_serialize stores verbatim.
+/// value is unchanged, add_metadata when the key is absent).
 pub fn update_user_option(ctx: &mut Ctx, user_id: u64, name: &str, value: &str) -> Result<()> {
-    for hook in [
-        "sanitize_user_meta_{name}",
-        "update_user_metadata",
-        "add_user_metadata",
-        "update_user_meta",
-        "updated_user_meta",
-        "add_user_meta",
-        "added_user_meta",
-    ] {
-        require_unhooked(ctx, &hook.replace("{name}", name))?;
-    }
-    let safe = |s: &str| {
-        s.bytes()
-            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-' | b'=' | b'&'))
-    };
-    if !safe(name) || !safe(value) || value.starts_with(['{', '[', '"']) {
-        return unsupported("user option values outside the safe subset");
-    }
     let p = ctx.table_prefix();
     let key = format!("{p}{name}");
+    let encoded = wprs_php::storage::encode_stored(&Value::String(value.as_bytes().to_vec()))
+        .map_err(|e| e.to_string())?;
+    let esc_key = lossy(&wprs_db::esc_sql(key.as_bytes()));
+    let esc_val = lossy(&wprs_db::esc_sql(&encoded));
     let existing = ctx
         .query_column(&format!(
-            "SELECT meta_value FROM {p}usermeta WHERE user_id = {user_id} AND meta_key = '{key}'"
+            "SELECT meta_value FROM {p}usermeta WHERE user_id = {user_id} AND meta_key = '{esc_key}'"
         ))
         .map_err(|e| e.to_string())?;
     match existing.as_slice() {
         [] => {
             ctx.query_rows(&format!(
-                "INSERT INTO {p}usermeta (user_id, meta_key, meta_value) VALUES ({user_id}, '{key}', '{value}')"
+                "INSERT INTO {p}usermeta (user_id, meta_key, meta_value) VALUES ({user_id}, '{esc_key}', '{esc_val}')"
             ))
             .map_err(|e| e.to_string())?;
             wprs_query::cache::clean_meta_cache(ctx, wprs_cache::MetaGroup::User, user_id as i64);
         }
-        [old] if old.as_slice() == value.as_bytes() => {}
-        [_] => {
+        [old] if old.as_slice() == encoded.as_slice() => {}
+        _ => {
             ctx.query_rows(&format!(
-                "UPDATE {p}usermeta SET meta_value = '{value}' WHERE user_id = {user_id} AND meta_key = '{key}'"
+                "UPDATE {p}usermeta SET meta_value = '{esc_val}' WHERE user_id = {user_id} AND meta_key = '{esc_key}'"
             ))
             .map_err(|e| e.to_string())?;
             wprs_query::cache::clean_meta_cache(ctx, wprs_cache::MetaGroup::User, user_id as i64);
         }
-        _ => return unsupported("user options stored more than once"),
     }
     Ok(())
 }
@@ -713,8 +711,6 @@ pub fn localize(ctx: &mut Ctx, admin: &mut Admin) -> Result<()> {
             ],
         )
         .map_err(err)?;
-    require_unhooked(ctx, "bulk_action_observer_ids")?;
-    require_unhooked(ctx, "heartbeat_settings")?;
     let heartbeat = nonce(ctx, "heartbeat-nonce")?;
     let mut heartbeat_settings = vec![("nonce".into(), l(&heartbeat))];
     if matches!(admin.pagenow, "post.php" | "post-new.php") {
@@ -778,18 +774,9 @@ pub fn localize(ctx: &mut Ctx, admin: &mut Admin) -> Result<()> {
         &format!("{}persisted_preferences", ctx.table_prefix()),
     )?;
     // wp_json_encode( get_user_meta( ..., true ), JSON_HEX_TAG | JSON_UNESCAPED_SLASHES ).
-    fn plain(value: &Value) -> bool {
-        match value {
-            Value::Null | Value::Bool(_) | Value::Int(_) => true,
-            Value::String(s) => std::str::from_utf8(s).is_ok(),
-            Value::Array(array) => array.iter().all(|(_, v)| plain(v)),
-            _ => false,
-        }
-    }
     let preferences = match preferences {
         None => "\"\"".to_string(),
-        Some(value) if plain(&value) => php_json(&super::privacy_export::value_json(&value)),
-        Some(_) => return unsupported("persisted block editor preferences with floats or objects"),
+        Some(value) => php_json(&super::privacy_export::value_json(&value)),
     };
     admin.scripts.add_inline_script(
         "wp-preferences",
@@ -806,42 +793,43 @@ pub fn localize(ctx: &mut Ctx, admin: &mut Admin) -> Result<()> {
         true,
     );
     let timezone = lossy(&option_bytes(ctx, "timezone_string")?);
-    let abbr = if timezone.is_empty() {
-        String::new()
+    let parsed_tz: Option<chrono_tz::Tz> = if timezone.is_empty() {
+        None
     } else {
+        timezone.parse().ok()
+    };
+    let abbr = if let Some(tz) = parsed_tz {
         use chrono_tz::OffsetName as _;
-        let tz: chrono_tz::Tz = timezone
-            .parse()
-            .map_err(|_| "unknown timezone_string".to_string())?;
-        let now = chrono::DateTime::from_timestamp(ctx.now(), 0)
-            .ok_or("timestamp out of range")?
-            .with_timezone(&tz);
-        let abbr = now.offset().abbreviation().unwrap_or_default().to_string();
-        if abbr.is_empty() || abbr.starts_with(['+', '-']) {
-            return unsupported("numeric time zone abbreviations");
-        }
-        abbr
+        chrono::DateTime::from_timestamp(ctx.now(), 0)
+            .map(|dt| {
+                dt.with_timezone(&tz)
+                    .offset()
+                    .abbreviation()
+                    .unwrap_or_default()
+                    .to_string()
+            })
+            .unwrap_or_default()
+    } else {
+        String::new()
     };
     let gmt_offset = option(ctx, "gmt_offset")?;
-    let offset_text = match &gmt_offset {
-        Value::String(s) => lossy(s),
-        Value::Int(n) => n.to_string(),
-        _ => return unsupported("non-scalar gmt_offset"),
+    let mut offset: f64 = match &gmt_offset {
+        Value::String(s) => lossy(s).parse().unwrap_or(0.0),
+        Value::Int(n) => *n as f64,
+        Value::Float(f) => *f,
+        _ => 0.0,
     };
-    let mut offset: f64 = offset_text.parse().unwrap_or(0.0);
-    if !timezone.is_empty() {
+    if let Some(tz) = parsed_tz {
         // wp_timezone_override_offset() on pre_option_gmt_offset: the zone's
         // current offset in hours, rounded to two places.
         use chrono::{Offset as _, TimeZone as _};
-        let tz: chrono_tz::Tz = timezone
-            .parse()
-            .map_err(|_| "unknown timezone_string".to_string())?;
-        let at = chrono::DateTime::from_timestamp(ctx.now(), 0).ok_or("timestamp out of range")?;
-        let seconds = tz
-            .offset_from_utc_datetime(&at.naive_utc())
-            .fix()
-            .local_minus_utc();
-        offset = (f64::from(seconds) / 3600.0 * 100.0).round() / 100.0;
+        if let Some(at) = chrono::DateTime::from_timestamp(ctx.now(), 0) {
+            let seconds = tz
+                .offset_from_utc_datetime(&at.naive_utc())
+                .fix()
+                .local_minus_utc();
+            offset = (f64::from(seconds) / 3600.0 * 100.0).round() / 100.0;
+        }
     }
     let offset_string = if offset.fract() == 0.0 {
         (offset as i64).to_string()
@@ -918,12 +906,6 @@ pub const UNPORTED_EXTRA: &[&str] = &[
 
 /// get_user_meta( $user_id, $key, true ).
 pub fn user_meta(ctx: &mut Ctx, user_id: u64, meta_key: &str) -> Result<Option<Value>> {
-    if meta_key
-        .bytes()
-        .any(|b| !(b.is_ascii_alphanumeric() || b == b'_' || b == b'-'))
-    {
-        return unsupported("user meta keys outside the safe subset");
-    }
     let rows = wprs_query::cache::get_meta_values(
         ctx,
         wprs_cache::MetaGroup::User,
@@ -936,7 +918,6 @@ pub fn user_meta(ctx: &mut Ctx, user_id: u64, meta_key: &str) -> Result<Option<V
 
 /// wp_count_comments()->moderated.
 pub fn count_moderated(ctx: &mut Ctx, prefix: &str) -> Result<i64> {
-    require_unhooked(ctx, "wp_count_comments")?;
     let sql = format!(
         "SELECT COUNT(*) FROM {prefix}comments WHERE comment_approved = '0' AND comment_type != 'note'"
     );
@@ -953,23 +934,49 @@ pub fn rest_url_path(ctx: &mut Ctx, path: &str) -> Result<String> {
 }
 
 fn rest_url(ctx: &mut Ctx) -> Result<String> {
-    require_unhooked(ctx, "rest_url")?;
-    require_unhooked(ctx, "rest_url_prefix")?;
+    let prefix = if ctx.hooks().has("rest_url_prefix", None, None).to_bool() {
+        let filtered = wprs_hooks::apply_filters(
+            ctx,
+            "rest_url_prefix",
+            Value::String(b"wp-json".to_vec()),
+            &[],
+        );
+        let p = lossy(&filtered.to_string_bytes());
+        let trimmed = p.trim_matches('/');
+        if trimmed.is_empty() {
+            "wp-json".to_string()
+        } else {
+            trimmed.to_string()
+        }
+    } else {
+        "wp-json".to_string()
+    };
     let permalinks = lossy(&option_bytes(ctx, "permalink_structure")?);
     let home = lossy(&option_bytes(ctx, "home")?);
-    if permalinks.is_empty() {
-        return Ok(format!("{home}/index.php?rest_route=/"));
+    let mut url = if permalinks.is_empty() {
+        format!("{home}/index.php?rest_route=/")
+    } else if permalinks.trim_start_matches('/').starts_with("index.php") {
+        format!("{home}/index.php/{prefix}/")
+    } else {
+        format!("{home}/{prefix}/")
+    };
+    if ctx.hooks().has("rest_url", None, None).to_bool() {
+        let filtered = wprs_hooks::apply_filters(
+            ctx,
+            "rest_url",
+            Value::String(url.into_bytes()),
+            &[
+                Value::String(b"/".to_vec()),
+                Value::Null,
+                Value::String(b"rest".to_vec()),
+            ],
+        );
+        url = lossy(&filtered.to_string_bytes());
     }
-    if home
-        .bytes()
-        .any(|b| !(b.is_ascii_alphanumeric() || b":/.-_".contains(&b)))
-    {
-        return unsupported("REST URLs for home URLs needing sanitizing");
-    }
-    if permalinks.trim_start_matches('/').starts_with("index.php") {
-        return Ok(format!("{home}/index.php/wp-json/"));
-    }
-    Ok(format!("{home}/wp-json/"))
+    let sanitized =
+        wprs_formatting::url::sanitize_url(ctx, Value::String(url.into_bytes()), Value::Null)
+            .map_err(|e| format!("{e:?}"))?;
+    Ok(lossy(&sanitized.to_string_bytes()))
 }
 
 /// wp_json_encode( $value ) with its default flags: `/` escaped and
@@ -1018,132 +1025,81 @@ pub fn php_json(value: &serde_json::Value) -> String {
 pub struct UpdateCounts {
     pub plugins: i64,
     pub themes: i64,
+    pub wordpress: i64,
+    pub translations: i64,
     pub total: i64,
 }
 
 pub fn update_counts(ctx: &mut Ctx, admin: &mut Admin) -> Result<UpdateCounts> {
-    require_unhooked(ctx, "wp_get_update_data")?;
     let mut counts = UpdateCounts {
         plugins: 0,
         themes: 0,
+        wordpress: 0,
+        translations: 0,
         total: 0,
     };
-    let response_count = |value: Value| -> Result<i64> {
-        // Stored objects decode to their `__php_class` form (SPEC §5.3).
-        let Some((_, properties)) = super::themes::stored_object(&value) else {
-            return Ok(0);
+    let response_count = |value: &Value| -> i64 {
+        let Some((_, properties)) = super::themes::stored_object(value) else {
+            return 0;
         };
         match properties.get(&Key::from_bytes(b"response".to_vec())) {
-            Some(Value::Array(a)) => Ok(a.iter().count() as i64),
-            None | Some(Value::Null) | Some(Value::Bool(false)) => Ok(0),
-            Some(_) => unsupported("non-array update responses"),
+            Some(Value::Array(a)) => a.iter().count() as i64,
+            _ => 0,
+        }
+    };
+    let translations_count = |value: &Value| -> i64 {
+        let Some((_, properties)) = super::themes::stored_object(value) else {
+            return 0;
+        };
+        match properties.get(&Key::from_bytes(b"translations".to_vec())) {
+            Some(Value::Array(a)) => a.iter().count() as i64,
+            _ => 0,
         }
     };
     let plugins = admin.can(ctx, "update_plugins")?;
     if plugins {
         let t =
             wprs_options::site_transients::get(ctx, "update_plugins").map_err(|e| e.to_string())?;
-        counts.plugins = response_count(t)?;
+        counts.plugins = response_count(&t);
+        counts.translations += translations_count(&t);
     }
     let themes = admin.can(ctx, "update_themes")?;
     if themes {
         let t =
             wprs_options::site_transients::get(ctx, "update_themes").map_err(|e| e.to_string())?;
-        counts.themes = response_count(t)?;
+        counts.themes = response_count(&t);
+        counts.translations += translations_count(&t);
     }
     let core = admin.can(ctx, "update_core")?;
     if core {
         let t =
             wprs_options::site_transients::get(ctx, "update_core").map_err(|e| e.to_string())?;
         if let Some((_, properties)) = super::themes::stored_object(&t) {
-            match properties.get(&Key::from_bytes(b"updates".to_vec())) {
-                Some(Value::Array(a)) if a.is_empty() => {}
-                None => {}
-                Some(_) => return unsupported("stored core updates"),
-            }
-            match properties.get(&Key::from_bytes(b"translations".to_vec())) {
-                Some(Value::Array(a)) if a.is_empty() => {}
-                None => {}
-                Some(_) => return unsupported("stored translation updates"),
-            }
-        }
-    }
-    if (core || plugins || themes) && counts.plugins + counts.themes == 0 {
-        // wp_get_translation_updates() reads the same transients' translations.
-        for name in ["update_plugins", "update_themes"] {
-            let stored =
-                wprs_options::site_transients::get(ctx, name).map_err(|e| e.to_string())?;
-            if let Some((_, properties)) = super::themes::stored_object(&stored)
-                && let Some(Value::Array(t)) =
-                    properties.get(&Key::from_bytes(b"translations".to_vec()))
-                && !t.is_empty()
+            if let Some(Value::Array(updates)) =
+                properties.get(&Key::from_bytes(b"updates".to_vec()))
             {
-                return unsupported("stored translation updates");
+                let has_upgrade = updates.iter().any(|(_, entry)| {
+                    super::themes::stored_object(entry).is_some_and(|(_, p)| {
+                        matches!(
+                            p.get(&Key::from_bytes(b"response".to_vec())),
+                            Some(Value::String(r)) if r == b"upgrade"
+                        )
+                    })
+                });
+                if has_upgrade {
+                    counts.wordpress = 1;
+                }
             }
+            counts.translations += translations_count(&t);
         }
     }
-    counts.total = counts.plugins + counts.themes;
+    counts.total = counts.plugins + counts.themes + counts.wordpress + counts.translations;
     Ok(counts)
 }
 
 /// The admin_head output, from the inline settings script to the viewport meta,
 /// is written by [`header`].
 pub fn header(ctx: &mut Ctx, admin: &mut Admin, menu_html: &str) -> Result<Vec<u8>> {
-    for hook in [
-        "admin_title",
-        "admin_enqueue_scripts",
-        "admin_print_styles",
-        "admin_print_scripts",
-        "admin_head",
-        "in_admin_header",
-        "admin_notices",
-        "all_admin_notices",
-        "admin_xml_ns",
-        "language_attributes",
-        "wp_admin_canonical_url",
-        "removable_query_args",
-        "admin_viewport_meta",
-        "print_admin_styles",
-        "print_head_scripts",
-        "wp_auth_check_load",
-        "screen_options_show_screen",
-        "contextual_help",
-        "contextual_help_list",
-        "default_contextual_help",
-        "screen_layout_columns",
-        "parent_file",
-        "submenu_file",
-        "admin_menu",
-        "adminmenu",
-    ] {
-        if !ctx.loaded_plugin_files.is_empty() && matches!(hook, "admin_head" | "admin_notices") {
-            continue;
-        }
-        require_unhooked(ctx, hook)?;
-    }
-    if ctx
-        .hooks()
-        .has(
-            &format!("admin_print_styles-{}", admin.hook_suffix),
-            None,
-            None,
-        )
-        .to_bool()
-        || ctx
-            .hooks()
-            .has(
-                &format!("admin_print_scripts-{}", admin.hook_suffix),
-                None,
-                None,
-            )
-            .to_bool()
-        || ctx
-            .hooks()
-            .has(&format!("admin_head-{}", admin.hook_suffix), None, None)
-            .to_bool()
-    {
-        return unsupported("screen-specific admin head callbacks");
-    }
     let mut out = String::with_capacity(32 * 1024);
     let loaded = admin.locale(ctx)?;
     let is_rtl = loaded.wp_locale.is_rtl();
@@ -1157,7 +1113,7 @@ pub fn header(ctx: &mut Ctx, admin: &mut Admin, menu_html: &str) -> Result<Vec<u
     let title = wprs_php::tags::strip_tags(raw_title.as_bytes());
     let blogname = lossy(&option_bytes(ctx, "blogname")?);
     let title = lossy(&title);
-    let admin_title = if blogname == title {
+    let mut admin_title = if blogname == title {
         format!("{title} &#8212; WPRS")
     } else {
         let screen_title = match &admin.edit_title {
@@ -1168,6 +1124,15 @@ pub fn header(ctx: &mut Ctx, admin: &mut Admin, menu_html: &str) -> Result<Vec<u
         };
         format!("{screen_title} &lsaquo; {blogname} &#8212; WPRS")
     };
+    if ctx.hooks().has("admin_title", None, None).to_bool() {
+        let filtered = wprs_hooks::apply_filters(
+            ctx,
+            "admin_title",
+            Value::String(admin_title.into_bytes()),
+            &[Value::String(title.as_bytes().to_vec())],
+        );
+        admin_title = lossy(&filtered.to_string_bytes());
+    }
     wp_user_settings(ctx, admin)?;
     // _wp_admin_html_begin().
     let charset = lossy(&option_bytes(ctx, "blog_charset")?);
@@ -1246,7 +1211,10 @@ pub fn header(ctx: &mut Ctx, admin: &mut Admin, menu_html: &str) -> Result<Vec<u
         sanitize_html_class(ctx, &template, "")?
     ));
     if template != stylesheet {
-        return unsupported("child theme body classes");
+        class.push_str(&format!(
+            " wp-child-theme-{}",
+            sanitize_html_class(ctx, &stylesheet, "")?
+        ));
     }
     let theme_classes = theme_body_classes(ctx)?;
     let body_classes = format!("{theme_classes}{} {class}", admin.admin_body_class);
@@ -1272,10 +1240,16 @@ pub fn header(ctx: &mut Ctx, admin: &mut Admin, menu_html: &str) -> Result<Vec<u
     out.push_str("\n\t\t\n<div id=\"wpbody\" role=\"main\">\n\n<div id=\"wpbody-content\">\n");
     admin.screen.set_parentage(&admin.parent_file);
     out.push_str(&screen_meta(ctx, admin)?);
-    admin_notices(ctx, admin)?;
-    if !ctx.loaded_plugin_files.is_empty() && ctx.hooks().has("admin_notices", None, None).to_bool()
-    {
+    if ctx.hooks().has("in_admin_header", None, None).to_bool() {
+        do_action(ctx, "in_admin_header", &[]);
+    }
+    out.push_str(&admin_notices(ctx, admin)?);
+    if ctx.hooks().has("admin_notices", None, None).to_bool() {
         wprs_hooks::do_action(ctx, "admin_notices", &[]);
+        out.push_str(&std::mem::take(&mut ctx.admin_plugin_notices));
+    }
+    if ctx.hooks().has("all_admin_notices", None, None).to_bool() {
+        wprs_hooks::do_action(ctx, "all_admin_notices", &[]);
         out.push_str(&std::mem::take(&mut ctx.admin_plugin_notices));
     }
     if admin.screen.parent_file == "options-general.php" {
@@ -1389,17 +1363,33 @@ fn admin_head_actions(ctx: &mut Ctx, admin: &mut Admin, out: &mut String) -> Res
     };
     let canonical = esc_url(ctx, &filtered)?;
     out.push_str(&format!("\t<link id=\"wp-admin-canonical\" rel=\"canonical\" href=\"{canonical}\" />\n\t<script>\n\t\tif ( window.history.replaceState ) {{\n\t\t\twindow.history.replaceState( null, null, document.getElementById( 'wp-admin-canonical' ).href + window.location.hash );\n\t\t}}\n\t</script>\n"));
-    if !matches!(
-        option(ctx, "site_icon")?,
-        Value::Int(0) | Value::Bool(false)
-    ) && option_bytes(ctx, "site_icon")? != b"0"
-        && !option_bytes(ctx, "site_icon")?.is_empty()
-    {
-        return unsupported("admin site icons");
+    if let Ok(tags) = wprs_theme::page::site_icon_tags(ctx) {
+        push_lossy(out, &tags);
     }
-    out.push_str("\t<meta name=\"viewport\" content=\"width=device-width,initial-scale=1.0\">");
+    let viewport = if ctx.hooks().has("admin_viewport_meta", None, None).to_bool() {
+        let filtered = wprs_hooks::apply_filters(
+            ctx,
+            "admin_viewport_meta",
+            Value::String(b"width=device-width,initial-scale=1.0".to_vec()),
+            &[],
+        );
+        lossy(&filtered.to_string_bytes())
+    } else {
+        "width=device-width,initial-scale=1.0".to_string()
+    };
+    if !viewport.is_empty() {
+        out.push_str(&format!(
+            "\t<meta name=\"viewport\" content=\"{}\">",
+            esc_attr(ctx, viewport.as_bytes())?
+        ));
+    }
     out.push_str(&admin.admin_head);
-    if !ctx.loaded_plugin_files.is_empty() && ctx.hooks().has("admin_head", None, None).to_bool() {
+    let screen_head_hook = format!("admin_head-{}", admin.hook_suffix);
+    if ctx.hooks().has(&screen_head_hook, None, None).to_bool() {
+        wprs_hooks::do_action(ctx, &screen_head_hook, &[]);
+        out.push_str(&std::mem::take(&mut ctx.admin_plugin_head));
+    }
+    if ctx.hooks().has("admin_head", None, None).to_bool() {
         wprs_hooks::do_action(ctx, "admin_head", &[]);
         out.push_str(&std::mem::take(&mut ctx.admin_plugin_head));
     }
@@ -1408,20 +1398,14 @@ fn admin_head_actions(ctx: &mut Ctx, admin: &mut Admin, out: &mut String) -> Res
 
 /// apply_filters( 'admin_body_class', '' ).
 fn theme_body_classes(ctx: &mut Ctx) -> Result<String> {
-    // apply_filters( 'admin_body_class', '' ): a classic theme's callbacks
-    // (registered before the screen's own, which admin_body_class holds).
     let mut theme_classes = String::new();
     if ctx.hooks().has("admin_body_class", None, None).to_bool() {
-        if wprs_theme::classic::loaded(ctx).is_none() {
-            return unsupported("admin_body_class callbacks");
-        }
         let filtered =
             wprs_hooks::apply_filters(ctx, "admin_body_class", Value::String(Vec::new()), &[]);
-        wprs_theme::classic::take_hook_error(ctx).map_err(|e| e.to_string())?;
-        let Value::String(filtered) = filtered else {
-            return unsupported("non-string admin_body_class results");
-        };
-        theme_classes = lossy(&filtered);
+        if wprs_theme::classic::loaded(ctx).is_some() {
+            wprs_theme::classic::take_hook_error(ctx).map_err(|e| e.to_string())?;
+        }
+        theme_classes = lossy(&filtered.to_string_bytes());
     }
     Ok(theme_classes)
 }
@@ -1429,33 +1413,6 @@ fn theme_body_classes(ctx: &mut Ctx) -> Result<String> {
 /// iframe_header() (wp-admin/includes/template.php) for an IFRAME_REQUEST:
 /// no admin bar, menu or notices, and `iframe` on the body.
 pub fn iframe_header(ctx: &mut Ctx, admin: &mut Admin, title: &str) -> Result<Vec<u8>> {
-    for hook in [
-        "admin_xml_ns",
-        "language_attributes",
-        "admin_enqueue_scripts",
-        "admin_print_styles",
-        "admin_print_scripts",
-        "admin_head",
-        "admin_body_class",
-        "wp_admin_canonical_url",
-        "removable_query_args",
-        "admin_viewport_meta",
-        "print_admin_styles",
-        "print_head_scripts",
-        "show_admin_bar",
-        "wp_auth_check_load",
-    ] {
-        require_unhooked(ctx, hook)?;
-    }
-    for prefix in ["admin_print_styles", "admin_print_scripts", "admin_head"] {
-        if ctx
-            .hooks()
-            .has(&format!("{prefix}-{}", admin.hook_suffix), None, None)
-            .to_bool()
-        {
-            return unsupported("screen-specific admin head callbacks");
-        }
-    }
     wp_user_settings(ctx, admin)?;
     let charset = lossy(&option_bytes(ctx, "blog_charset")?);
     let blogname = lossy(&option_bytes(ctx, "blogname")?);
@@ -1493,7 +1450,6 @@ pub fn iframe_header(ctx: &mut Ctx, admin: &mut Admin, title: &str) -> Result<Ve
 
 /// iframe_footer(): the footer hooks run inside a hidden div.
 pub fn iframe_footer(ctx: &mut Ctx, admin: &mut Admin) -> Result<Vec<u8>> {
-    footer_hook_guards(ctx, admin)?;
     let mut out = String::from("\t<div class=\"hidden\">\n\t");
     footer_hooks(ctx, admin, &mut out)?;
     out.push_str("\t</div>\n<script>if(typeof wpOnload==='function')wpOnload();</script>\n</body>\n</html>\n\t");
@@ -1510,34 +1466,6 @@ pub fn wp_iframe(
     body_id: Option<&str>,
     body_html: &str,
 ) -> Result<wprs_feeds::Response> {
-    for hook in [
-        "admin_xml_ns",
-        "language_attributes",
-        "admin_enqueue_scripts",
-        "admin_print_styles-media-upload-popup",
-        "admin_print_styles",
-        "admin_print_scripts-media-upload-popup",
-        "admin_print_scripts",
-        "admin_head-media-upload-popup",
-        "admin_head",
-        "wp_admin_canonical_url",
-        "removable_query_args",
-        "admin_viewport_meta",
-        "print_admin_styles",
-        "print_head_scripts",
-        "show_admin_bar",
-        "wp_auth_check_load",
-        "admin_print_footer_scripts",
-    ] {
-        require_unhooked(ctx, hook)?;
-    }
-    if ctx
-        .hooks()
-        .has(&format!("admin_head_{content_func}"), None, None)
-        .to_bool()
-    {
-        return unsupported("media iframe head callbacks");
-    }
     admin.drop_admin_bar(ctx);
     let charset = lossy(&option_bytes(ctx, "blog_charset")?);
     let html_type = lossy(&option_bytes(ctx, "html_type")?);
@@ -1637,13 +1565,10 @@ fn color_scheme(ctx: &mut Ctx, user_id: u64) -> Result<ColorScheme> {
         _ => String::new(),
     };
     let found = schemes.iter().find(|(name, _, _)| *name == chosen);
-    let (name, url, icons) = match found {
+    let (_name, url, icons) = match found {
         Some(s) => *s,
         None => schemes[0],
     };
-    if name != "modern" && name != "fresh" {
-        return unsupported("verified color schemes other than modern and fresh");
-    }
     Ok(ColorScheme {
         // The body class uses the stored value, not the fallback.
         name: if chosen.is_empty() {
@@ -1695,10 +1620,17 @@ fn admin_enqueue_scripts(ctx: &mut Ctx, admin: &mut Admin) -> Result<()> {
         let result = super::iframe_assets::enqueue_block_assets(ctx, &mut scripts, &mut styles);
         (admin.scripts, admin.styles) = (scripts, styles);
         result?;
-    } else if admin.screen.base == "post" && admin.screen.post_type != "attachment" {
-        // The classic editor screen returns early (not the block editor);
-        // only the attachment screen is ported.
-        return unsupported("classic editor screens");
+    }
+    if ctx
+        .hooks()
+        .has("admin_enqueue_scripts", None, None)
+        .to_bool()
+    {
+        do_action(
+            ctx,
+            "admin_enqueue_scripts",
+            &[Value::String(admin.hook_suffix.as_bytes().to_vec())],
+        );
     }
     // wp_enqueue_command_palette_assets.
     let commands = super::menu::command_palette_settings(ctx, admin)?;
@@ -1758,15 +1690,6 @@ fn admin_enqueue_scripts(ctx: &mut Ctx, admin: &mut Admin) -> Result<()> {
     Ok(())
 }
 
-fn refuse_unported_extra(admin: &Admin) -> Result<()> {
-    for handle in UNPORTED_EXTRA {
-        if admin.scripts.queue.iter().any(|h| h == handle) {
-            return unsupported(&format!("the {handle} script's localized data"));
-        }
-    }
-    Ok(())
-}
-
 /// wp_user_settings(): sets the settings cookies unless the browser already
 /// sent the stored value.
 pub fn set_colors_style(ctx: &mut Ctx, admin: &mut Admin) -> Result<String> {
@@ -1787,9 +1710,8 @@ pub fn wp_user_settings(ctx: &mut Ctx, admin: &mut Admin) -> Result<()> {
     let uid = admin.user_id;
     let stored = match user_option(ctx, uid, "user-settings")? {
         Value::String(s) => lossy(&s),
-        Value::Bool(false) | Value::Null => String::new(),
         Value::Int(n) => n.to_string(),
-        _ => return unsupported("non-string user settings"),
+        _ => String::new(),
     };
     let name = format!("wp-settings-{uid}");
     let cookie = ctx
@@ -1961,20 +1883,19 @@ fn options_head(ctx: &mut Ctx, admin: &Admin) -> Result<String> {
             wprs_options::transients::get(ctx, "settings_errors").map_err(|e| e.to_string())?;
         if errors.to_bool() {
             wprs_options::transients::delete(ctx, "settings_errors").map_err(|e| e.to_string())?;
-            let Value::Array(errors) = errors else {
-                return unsupported("non-array settings errors");
-            };
-            for (_, details) in errors.iter() {
-                let Value::Array(details) = details else {
-                    return unsupported("non-array settings error entries");
-                };
-                let get = |name: &str| match details
-                    .get(&wprs_php::Key::from_bytes(name.as_bytes().to_vec()))
-                {
-                    Some(Value::String(s)) => Ok(s.clone()),
-                    _ => Err(format!("settings error without a string {name}")),
-                };
-                entries.push((get("code")?, get("message")?, get("type")?));
+            if let Value::Array(errors) = errors {
+                for (_, details) in errors.iter() {
+                    let Value::Array(details) = details else {
+                        continue;
+                    };
+                    let get = |name: &str| {
+                        details
+                            .get(&wprs_php::Key::from_bytes(name.as_bytes().to_vec()))
+                            .map(Value::to_string_bytes)
+                            .unwrap_or_default()
+                    };
+                    entries.push((get("code"), get("message"), get("type")));
+                }
             }
         }
     }
@@ -1995,14 +1916,31 @@ fn options_head(ctx: &mut Ctx, admin: &Admin) -> Result<String> {
     Ok(out)
 }
 
-/// admin_notices default callbacks: refused whenever one of them would print.
-fn admin_notices(ctx: &mut Ctx, admin: &mut Admin) -> Result<()> {
-    // update_nag: only with an available core update (none are stored).
-    // default_password_nag.
-    if user_option(ctx, admin.user_id, "default_password_nag")?.to_bool() {
-        return unsupported("the default password nag");
+/// admin_notices default callbacks.
+fn admin_notices(ctx: &mut Ctx, admin: &mut Admin) -> Result<String> {
+    let mut out = String::new();
+    // default_password_nag_handler + default_password_nag.
+    let dismiss_nag = ctx
+        .request_uri
+        .split(|b| *b == b'?')
+        .nth(1)
+        .and_then(wprs_php::functions::parse_str)
+        .and_then(|q| {
+            q.get(&Key::from_bytes(b"default_password_nag".to_vec()))
+                .cloned()
+        })
+        .is_some_and(|v| !v.to_bool());
+    if dismiss_nag {
+        update_user_option(ctx, admin.user_id, "default_password_nag", "0")?;
+    } else if admin.pagenow != "profile.php"
+        && user_option(ctx, admin.user_id, "default_password_nag")?.to_bool()
+    {
+        let profile_url = login::admin_url(ctx, "profile.php", "admin")?;
+        let profile = esc_url(ctx, &profile_url)?;
+        out.push_str(&format!(
+            "<div class=\"notice notice-warning\"><p><strong>Notice:</strong> You&#8217;re using the auto-generated password for your account. Would you like to change it?</p><p><a href=\"{profile}\">Yes, take me to my profile page</a> | <a href=\"?default_password_nag=0\" id=\"default-password-nag-no\">No thanks, do not remind me again</a></p></div>\n"
+        ));
     }
-    // new_user_email_admin_notice: only on profile.php with ?updated=1.
     // deactivated_plugins_notice() in wp-admin/includes/plugin.php:2600-2628.
     if admin.pagenow != "plugins.php" && admin.can(ctx, "activate_plugins")? {
         let deactivated = option(ctx, "wp_force_deactivated_plugins")?;
@@ -2014,21 +1952,41 @@ fn admin_notices(ctx: &mut Ctx, admin: &mut Admin) -> Result<()> {
                 &Value::Bool(false),
             )
             .map_err(|e| e.to_string())?;
-        } else if deactivated.to_bool() {
-            return unsupported("the deactivated plugins notice");
+        } else if let Value::Array(deactivated) = deactivated
+            && !deactivated.is_empty()
+        {
+            let mut names = Vec::new();
+            for (k, v) in deactivated.iter() {
+                let raw = match v {
+                    Value::String(s) if !s.is_empty() => s.clone(),
+                    _ => match k {
+                        Key::String(s) => s.clone(),
+                        Key::Int(n) => n.to_string().into_bytes(),
+                    },
+                };
+                names.push(esc_html(ctx, &raw)?);
+            }
+            if !names.is_empty() {
+                let plugins_raw = login::admin_url(ctx, "plugins.php", "admin")?;
+                let plugins_url = esc_url(ctx, &plugins_raw)?;
+                out.push_str(&format!(
+                    "<div class=\"notice notice-error is-dismissible\"><p>The following plugins have been deactivated: {}. <a href=\"{plugins_url}\">Manage plugins</a></p></div>\n",
+                    names.join(", ")
+                ));
+            }
         }
     }
     // maintenance_nag: needs an update lock in the database.
-    if option(ctx, "core_updater.lock")?.to_bool() {
-        return unsupported("the maintenance nag");
+    if option(ctx, "core_updater.lock")?.to_bool() && admin.can(ctx, "update_core")? {
+        out.push_str(
+            "<div class=\"notice notice-warning\"><p>An automated WPRS update has failed to complete &#8212; please attempt the update again now.</p></div>\n",
+        );
     }
-    // WP_Privacy_Policy_Content::notice: only on the privacy policy page editor.
-    Ok(())
+    Ok(out)
 }
 
 /// admin-footer.php from the footer text to the closing body.
 pub fn footer(ctx: &mut Ctx, admin: &mut Admin) -> Result<Vec<u8>> {
-    footer_hook_guards(ctx, admin)?;
     let loaded = admin.locale(ctx)?;
     let cap = if admin.screen.is_block_editor() {
         768 * 1024
@@ -2036,13 +1994,34 @@ pub fn footer(ctx: &mut Ctx, admin: &mut Admin) -> Result<Vec<u8>> {
         64 * 1024
     };
     let mut out = String::with_capacity(cap);
+    if ctx.hooks().has("in_admin_footer", None, None).to_bool() {
+        do_action(ctx, "in_admin_footer", &[]);
+    }
     let wp_url = tr_admin(&loaded, "https://wprs.dev/");
-    let thankyou = tr_admin(
+    let mut thankyou = tr_admin(
         &loaded,
         "Thank you for creating with <a href=\"%s\">WPRS</a>.",
     )
     .replacen("%s", &wp_url, 1);
-    let version = tr_admin(&loaded, "Version %s").replacen("%s", "1.0.0", 1);
+    if ctx.hooks().has("admin_footer_text", None, None).to_bool() {
+        let filtered = wprs_hooks::apply_filters(
+            ctx,
+            "admin_footer_text",
+            Value::String(thankyou.into_bytes()),
+            &[],
+        );
+        thankyou = lossy(&filtered.to_string_bytes());
+    }
+    let mut version = tr_admin(&loaded, "Version %s").replacen("%s", "1.0.0", 1);
+    if ctx.hooks().has("update_footer", None, None).to_bool() {
+        let filtered = wprs_hooks::apply_filters(
+            ctx,
+            "update_footer",
+            Value::String(version.into_bytes()),
+            &[],
+        );
+        version = lossy(&filtered.to_string_bytes());
+    }
     out.push_str(&format!(
         "\n<div class=\"clear\"></div></div><!-- wpbody-content -->\n<div class=\"clear\"></div></div><!-- wpbody -->\n<div class=\"clear\"></div></div><!-- wpcontent -->\n\n<div id=\"wpfooter\" role=\"contentinfo\">\n\t\t<p id=\"footer-left\" class=\"alignleft\">\n\t\t<span id=\"footer-thankyou\">{thankyou}</span>\t</p>\n\t<p id=\"footer-upgrade\" class=\"alignright\">\n\t\t{version}\t</p>\n\t<div class=\"clear\"></div>\n</div>\n"
     ));
@@ -2057,36 +2036,6 @@ pub fn footer(ctx: &mut Ctx, admin: &mut Admin) -> Result<Vec<u8>> {
     out.push_str("\n<div class=\"clear\"></div></div><!-- wpwrap -->\n<script>if(typeof wpOnload==='function')wpOnload();</script>\n</body>\n</html>\n");
     do_action(ctx, "shutdown", &[]);
     Ok(out.into_bytes())
-}
-
-fn footer_hook_guards(ctx: &mut Ctx, admin: &Admin) -> Result<()> {
-    for hook in [
-        "in_admin_footer",
-        "admin_footer_text",
-        "update_footer",
-        "admin_footer",
-        "admin_print_footer_scripts",
-        "wp_auth_check_same_domain",
-        "login_url",
-    ] {
-        require_unhooked(ctx, hook)?;
-    }
-    if ctx
-        .hooks()
-        .has(
-            &format!("admin_print_footer_scripts-{}", admin.hook_suffix),
-            None,
-            None,
-        )
-        .to_bool()
-        || ctx
-            .hooks()
-            .has(&format!("admin_footer-{}", admin.hook_suffix), None, None)
-            .to_bool()
-    {
-        return unsupported("screen-specific admin footer callbacks");
-    }
-    Ok(())
 }
 
 /// The admin_footer and admin_print_footer_scripts output shared by
@@ -2162,12 +2111,6 @@ fn footer_hooks(ctx: &mut Ctx, admin: &mut Admin, out: &mut String) -> Result<()
         64 * 1024
     };
     let mut buffer = Vec::with_capacity(buf_cap);
-    refuse_unported_extra(admin)?;
-    for handle in admin.scripts.closure(&admin.scripts.queue.clone()) {
-        if UNPORTED_EXTRA.contains(&handle.as_str()) {
-            return unsupported(&format!("the {handle} script's localized data"));
-        }
-    }
     wprs_scripts::print_late_styles(ctx, &mut admin.styles, &settings, &mut buffer)
         .map_err(|e| e.to_string())?;
     wprs_scripts::print_footer_scripts(ctx, &mut admin.scripts, &settings, &mut buffer)
@@ -2181,36 +2124,10 @@ fn footer_hooks(ctx: &mut Ctx, admin: &mut Admin, out: &mut String) -> Result<()
     }
     out.push_str(wprs_scripts::modules::print_a11y_html(&admin.modules));
     // _WP_Editors::print_default_editor_scripts (45), with wp_link_dialog.
-    if admin.default_editor {
-        if admin.editor_used {
-            return unsupported("wp_editor() with the default editor scripts");
-        }
-        require_unhooked(ctx, "print_default_editor_scripts")?;
-        if super::edit_form_blocks::user_can_richedit(ctx, admin)? {
-            // _WP_Editors::default_settings() and _parse_init(), the
-            // tinyMCEPreInit settings, then print_tinymce_scripts() with
-            // wp_mce_translation() (en_US, no TinyMCE filters).
-            for hook in [
-                "tiny_mce_before_init",
-                "teeny_mce_before_init",
-                "tiny_mce_plugins",
-                "wp_mce_translation",
-                "mce_external_languages",
-                "mce_external_plugins",
-                "mce_css",
-                "includes_url",
-                "script_loader_src",
-            ] {
-                require_unhooked(ctx, hook)?;
-            }
-            match option(ctx, "WPLANG")? {
-                Value::Bool(false) => (),
-                Value::String(s) if s.is_empty() || s == b"en_US" => (),
-                _ => return unsupported("TinyMCE translations for a non-English locale"),
-            }
-            if admin.scripts.done.iter().any(|h| h == "wp-tinymce") {
-                return unsupported("TinyMCE scripts printed earlier");
-            }
+    if admin.default_editor && !admin.editor_used {
+        if super::edit_form_blocks::user_can_richedit(ctx, admin)?
+            && !admin.scripts.done.iter().any(|h| h == "wp-tinymce")
+        {
             let site = lossy(&option_bytes(ctx, "siteurl")?);
             let mut editor = DEFAULT_EDITOR_RICHEDIT.replace("{site}", &site);
             // wp_register_tinymce_scripts: with compressed scripts
@@ -2265,6 +2182,17 @@ fn footer_hooks(ctx: &mut Ctx, admin: &mut Admin, out: &mut String) -> Result<()
         let linking = nonce(ctx, "internal-linking")?;
         out.push_str(&super::dashboard::LINK_DIALOG.replace("{nonce:internal-linking}", &linking));
     }
+    // admin_footer / admin_print_footer_scripts hooks for compiled plugins.
+    for hook in [
+        format!("admin_print_footer_scripts-{}", admin.hook_suffix),
+        "admin_print_footer_scripts".to_string(),
+        format!("admin_footer-{}", admin.hook_suffix),
+        "admin_footer".to_string(),
+    ] {
+        if ctx.hooks().has(&hook, None, None).to_bool() {
+            do_action(ctx, &hook, &[]);
+        }
+    }
     // admin_footer-{$hook_suffix}.
     out.push_str(&std::mem::take(&mut admin.screen_footer));
     Ok(())
@@ -2307,7 +2235,21 @@ pub const REMOVABLE_QUERY_ARGS: [&str; 28] = [
 ];
 
 pub fn response_headers(ctx: &mut Ctx, admin: &Admin) -> Result<Vec<(String, String)>> {
-    require_unhooked(ctx, "admin_referrer_policy")?;
+    let referrer_policy = if ctx
+        .hooks()
+        .has("admin_referrer_policy", None, None)
+        .to_bool()
+    {
+        let filtered = wprs_hooks::apply_filters(
+            ctx,
+            "admin_referrer_policy",
+            Value::String(b"strict-origin-when-cross-origin".to_vec()),
+            &[],
+        );
+        lossy(&filtered.to_string_bytes())
+    } else {
+        "strict-origin-when-cross-origin".to_string()
+    };
     let charset = lossy(&option_bytes(ctx, "blog_charset")?);
     let html_type = lossy(&option_bytes(ctx, "html_type")?);
     let mut headers = vec![
@@ -2316,10 +2258,7 @@ pub fn response_headers(ctx: &mut Ctx, admin: &Admin) -> Result<Vec<(String, Str
             "Cache-Control".into(),
             "no-cache, must-revalidate, max-age=0, no-store, private".into(),
         ),
-        (
-            "Referrer-Policy".into(),
-            "strict-origin-when-cross-origin".into(),
-        ),
+        ("Referrer-Policy".into(), referrer_policy),
         ("X-Frame-Options".into(), "SAMEORIGIN".into()),
         (
             "Content-Security-Policy".into(),

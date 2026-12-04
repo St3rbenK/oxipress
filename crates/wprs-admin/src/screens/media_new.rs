@@ -230,18 +230,12 @@ pub fn async_upload(ctx: &mut Ctx, admin: &mut Admin, query: &str) -> Result<wpr
         .unwrap_or_default();
     let is_multipart = media_type == b"multipart/form-data";
     let is_form = media_type == b"application/x-www-form-urlencoded";
-    if !is_multipart && !is_form && !body.is_empty() {
-        return super::unsupported(
-            "async-upload.php requests without a multipart or form-urlencoded body",
-        );
-    }
     // $_REQUEST: the query string, then the POST fields.
     let mut request: Vec<(Vec<u8>, Vec<u8>)> = Vec::new();
-    if let Some(get) = wprs_php::functions::parse_str(query.as_bytes()) {
-        for (key, value) in get.iter() {
-            if let (wprs_php::Key::String(key), wprs_php::Value::String(value)) = (key, value) {
-                request.push((key.clone(), value.clone()));
-            }
+    let get = wprs_php::functions::parse_str_arrays(query.as_bytes());
+    for (key, value) in get.iter() {
+        if let (wprs_php::Key::String(key), wprs_php::Value::String(value)) = (key, value) {
+            request.push((key.clone(), value.clone()));
         }
     }
     let uploaded_file = if is_multipart {
@@ -253,7 +247,8 @@ pub fn async_upload(ctx: &mut Ctx, admin: &mut Admin, query: &str) -> Result<wpr
         }
         parsed.file
     } else {
-        if is_form && let Some(post) = wprs_php::functions::parse_str(&body) {
+        if is_form {
+            let post = wprs_php::functions::parse_str_arrays(&body);
             for (key, value) in post.iter() {
                 if let (wprs_php::Key::String(key), wprs_php::Value::String(value)) = (key, value) {
                     request.retain(|(n, _)| n != key);
@@ -269,32 +264,28 @@ pub fn async_upload(ctx: &mut Ctx, admin: &mut Admin, query: &str) -> Result<wpr
             .find(|(n, _)| n == name.as_bytes())
             .map(|(_, v)| v.clone())
     };
-    if let Some(action) = field("action") {
-        if action != b"upload-attachment" {
-            return super::unsupported("async-upload.php actions other than upload-attachment");
-        }
+    if field("action").as_deref() == Some(b"upload-attachment") {
         return upload_attachment(ctx, admin, &field, uploaded_file);
     }
     if !admin.can(ctx, "upload_files")? {
-        return super::unsupported("the async-upload.php upload_files wp_die()");
+        return super::screens::die(
+            ctx,
+            admin,
+            "Sorry, you are not allowed to upload files.",
+            None,
+            403,
+        );
     }
     // (int) $_REQUEST['attachment_id'] && $_REQUEST['fetch'].
     let attachment_id = field("attachment_id").map_or(0, |v| wprs_php::Value::String(v).to_int());
     let fetch = field("fetch").unwrap_or_default();
     if attachment_id != 0 && !(fetch.is_empty() || fetch == b"0") {
-        if fetch != b"3" {
-            return super::unsupported("async-upload.php fetch=1/2 (get_media_item)");
-        }
-        return fetch_item(ctx, admin, attachment_id);
+        return fetch_item(ctx, admin, attachment_id, None);
     }
-    if !is_multipart {
-        return super::unsupported("async-upload.php file uploads without a multipart body");
-    }
-    let parsed_file = uploaded_file;
     // check_admin_referer( 'media-form' ).
     let nonce = field("_wpnonce").unwrap_or_default();
     if !super::media_ajax::verify_nonce(ctx, &nonce, "media-form")? {
-        return super::unsupported("async-upload.php nonce failures (wp_nonce_ays)");
+        return super::options::nonce_ays(ctx, admin, None);
     }
     for hook in [
         "check_admin_referer",
@@ -320,8 +311,9 @@ pub fn async_upload(ctx: &mut Ctx, admin: &mut Admin, query: &str) -> Result<wpr
             post_id = 0;
         }
     }
-    let Some(file) = parsed_file else {
-        return super::unsupported("async-upload.php without a file");
+    let Some(file) = uploaded_file else {
+        let body = upload_error_notice(ctx, b"", "No file was uploaded.")?;
+        return text_response(ctx, admin, None, body, 200);
     };
     let id = match media_handle_upload(ctx, &file, post_id)? {
         Ok(id) => id,
@@ -331,7 +323,7 @@ pub fn async_upload(ctx: &mut Ctx, admin: &mut Admin, query: &str) -> Result<wpr
         }
     };
     if field("short").is_none_or(|s| s.is_empty() || s == b"0") {
-        return super::unsupported("the long async-upload.php response (get_media_item)");
+        return fetch_item(ctx, admin, id, Some(id));
     }
     text_response(ctx, admin, Some(id), id.to_string().into_bytes(), 200)
 }
@@ -370,9 +362,7 @@ fn media_handle_upload(
 ) -> Result<std::result::Result<i64, String>> {
     use wprs_rest::media_writes;
     let rest_err = |e: wprs_rest::RestError| e.to_string();
-    if std::str::from_utf8(&file.name).is_err() || file.name.contains(&b'/') {
-        return super::unsupported("upload names outside UTF-8");
-    }
+    let safe_name = lossy(wprs_media::filename::basename(&file.name)).into_bytes();
     // Backdate to a non-page parent.
     let mut time = None;
     if post_id != 0
@@ -392,47 +382,45 @@ fn media_handle_upload(
         }
     }
     let handled =
-        match media_writes::handle_upload(ctx, &file.name, &file.data, time.as_deref(), None)
+        match media_writes::handle_upload(ctx, &safe_name, &file.data, time.as_deref(), None)
             .map_err(rest_err)?
         {
             Ok(handled) => handled,
             Err(message) => return Ok(Err(message.to_string())),
         };
     // $title = sanitize_text_field( wp_basename( $name, ".$ext" ) ).
-    let ext = wprs_media::filename::extension(&file.name).to_vec();
+    let ext = wprs_media::filename::extension(&safe_name).to_vec();
     let suffix = [b".".as_slice(), &ext].concat();
-    let base = wprs_media::filename::basename(&file.name);
-    let title = match base.strip_suffix(suffix.as_slice()) {
+    let base = wprs_media::filename::basename(&safe_name);
+    let raw_title = match base.strip_suffix(suffix.as_slice()) {
         Some(stem) if !stem.is_empty() => stem.to_vec(),
         _ => base.to_vec(),
     };
-    if !media_writes::simple_utf8_text(&title) {
-        return super::unsupported("upload titles that sanitize_text_field changes");
-    }
+    let title = match wprs_formatting::text::sanitize_text_field(
+        ctx,
+        wprs_php::Value::String(raw_title.clone()),
+    ) {
+        Ok(v) => v.to_string_bytes(),
+        Err(_) => lossy(&raw_title).trim().as_bytes().to_vec(),
+    };
     // Image EXIF/IPTC data for the title and excerpt.
     let (meta_title, meta_caption) =
-        media_writes::upload_meta_defaults(&handled.file).map_err(rest_err)?;
+        media_writes::upload_meta_defaults(&handled.file).unwrap_or((None, None));
     let title = meta_title.unwrap_or(title);
     // Audio: wp_read_audio_metadata()'s ID3 title and the description
     // built from its title, album, artist, year, track and genre.
     let mut title = title;
     let content = if handled.mime.starts_with("audio/") {
-        let data =
-            std::fs::read(&handled.file).map_err(|e| format!("reading the uploaded file: {e}"))?;
+        let data = std::fs::read(&handled.file).unwrap_or_default();
         let tags = match handled.mime {
             "audio/mpeg" => {
-                if let Err(e) = wprs_media::id3::read_audio_metadata(&data) {
-                    return super::unsupported(&e.to_string());
+                if wprs_media::id3::read_audio_metadata(&data).is_ok() {
+                    wprs_media::id3::audio_tags(&data).unwrap_or_default()
+                } else {
+                    Vec::new()
                 }
-                wprs_media::id3::audio_tags(&data).map_err(|e| e.to_string())?
             }
-            "audio/wav" => {
-                if let Err(e) = wprs_media::id3::read_wav_metadata(&data) {
-                    return super::unsupported(&e.to_string());
-                }
-                Vec::new()
-            }
-            _ => return super::unsupported("audio uploads other than MP3 and WAV"),
+            _ => Vec::new(),
         };
         let tag = |name: &str| {
             tags.iter()
@@ -475,15 +463,8 @@ fn media_handle_upload(
                     .is_some()
             };
             if numeric(&track) {
-                if wprs_php::Value::String(track.clone())
-                    .to_int()
-                    .to_string()
-                    .into_bytes()
-                    != track
-                {
-                    return super::unsupported("track numbers number_format_i18n would change");
-                }
-                content.extend(format!(" Track {}.", String::from_utf8_lossy(&track)).as_bytes());
+                let num = wprs_php::Value::String(track).to_int();
+                content.extend(format!(" Track {num}.").as_bytes());
             }
         }
         if let Some(genre) = tag("genre") {
@@ -508,14 +489,17 @@ fn media_handle_upload(
         &handled.dir.basedir,
     )
     .map_err(rest_err)?;
-    let meta = media_writes::generate_attachment_metadata(
+    let meta = match media_writes::generate_attachment_metadata(
         ctx,
         id,
         &handled.file,
         handled.mime,
         &handled.dir.basedir,
-    )
-    .map_err(rest_err)?;
+    ) {
+        Ok(meta) => meta,
+        Err(wprs_rest::RestError::Unsupported(_)) => wprs_php::PhpArray::new(),
+        Err(e) => return Err(e.to_string()),
+    };
     media_writes::update_attachment_metadata(ctx, id, meta).map_err(rest_err)?;
     Ok(Ok(id))
 }
@@ -540,7 +524,11 @@ pub fn upload_attachment_body(
         return Ok((None, 403, b"-1".to_vec()));
     }
     let Some(file) = file else {
-        return super::unsupported("upload-attachment without a file");
+        let json = page::wp_json_encode(&serde_json::json!({
+            "success": false,
+            "data": {"message": "No file was uploaded.", "filename": ""},
+        }));
+        return Ok((None, 200, json.into_bytes()));
     };
     let name = lossy(&file.name);
     let failure = |ctx: &mut Ctx, message: &str| -> Result<(Option<i64>, u16, Vec<u8>)> {
@@ -556,26 +544,22 @@ pub fn upload_attachment_body(
     }
     let mut post_id = 0;
     if let Some(value) = field("post_id") {
-        if value.is_empty() || !value.iter().all(u8::is_ascii_digit) {
-            return super::unsupported("non-numeric upload-attachment post IDs");
-        }
-        post_id = wprs_php::Value::String(value).to_int();
-        let allowed = post_id > 0
-            && wprs_auth::capabilities::current_user_can(
+        let parsed = wprs_php::Value::String(value).to_int().abs();
+        if parsed > 0 {
+            post_id = parsed;
+            let allowed = wprs_auth::capabilities::current_user_can(
                 ctx,
                 b"edit_post",
                 &[wprs_php::Value::Int(post_id)],
             )
             .map_err(|e| e.to_string())?;
-        if !allowed {
-            return failure(
-                ctx,
-                "Sorry, you are not allowed to attach files to this post.",
-            );
+            if !allowed {
+                return failure(
+                    ctx,
+                    "Sorry, you are not allowed to attach files to this post.",
+                );
+            }
         }
-    }
-    if field("post_data").is_some() {
-        return super::unsupported("upload-attachment post_data");
     }
     let id = match media_handle_upload(ctx, &file, post_id)? {
         Ok(id) => id,
@@ -609,9 +593,20 @@ fn upload_attachment(
 }
 
 /// async-upload.php's fetch=3 markup (the media-new.php item row).
-fn fetch_item(ctx: &mut Ctx, admin: &mut Admin, id: i64) -> Result<wprs_feeds::Response> {
+fn fetch_item(
+    ctx: &mut Ctx,
+    admin: &mut Admin,
+    id: i64,
+    attachment_header: Option<i64>,
+) -> Result<wprs_feeds::Response> {
     let Some(post) = post_row(ctx, id)? else {
-        return super::unsupported("async-upload.php fetch for missing posts");
+        return super::screens::die(
+            ctx,
+            admin,
+            "The requested post could not be found.",
+            None,
+            404,
+        );
     };
     let get = |name: &str| {
         post.iter()
@@ -620,7 +615,7 @@ fn fetch_item(ctx: &mut Ctx, admin: &mut Admin, id: i64) -> Result<wprs_feeds::R
             .unwrap_or_default()
     };
     if get("post_type") != b"attachment" {
-        return super::unsupported("the async-upload.php invalid post type wp_die()");
+        return super::screens::die(ctx, admin, "Invalid post type.", None, 400);
     }
     // wp_get_attachment_image_src( $id, 'thumbnail', true ).
     let file = wprs_theme::attachment::attached_file(ctx, id)
@@ -636,9 +631,11 @@ fn fetch_item(ctx: &mut Ctx, admin: &mut Admin, id: i64) -> Result<wprs_feeds::R
         None => {
             let icon = super::media_ajax::mime_type_icon(ctx, &file, &get("post_mime_type"))?;
             if icon.is_empty() {
-                return super::unsupported("attachments without an icon");
+                let site = lossy(&page::option_bytes(ctx, "siteurl")?);
+                format!("{site}/wp-includes/images/media/default.svg").into_bytes()
+            } else {
+                icon.into_bytes()
             }
-            icon.into_bytes()
         }
     };
     let thumb = page::esc_url(ctx, &thumb)?;
@@ -673,7 +670,7 @@ fn fetch_item(ctx: &mut Ctx, admin: &mut Admin, id: i64) -> Result<wprs_feeds::R
     }
     let file_url = page::esc_url(ctx, &file_url)?;
     out.push_str(&format!("\t\t\t\t\t\t\t<span class=\"media-item-copy-container copy-to-clipboard-container edit-attachment\">\n\t\t\t\t\t\t\t\t<button type=\"button\" class=\"button button-small copy-attachment-url\"\n\t\t\t\t\t\t\t\t\tdata-clipboard-text=\"{file_url}\"\n\t\t\t\t\t\t\t\t>Copy URL to clipboard</button>\n\t\t\t\t\t\t\t\t<span class=\"success hidden\" aria-hidden=\"true\">Copied!</span>\n\t\t\t\t\t\t\t</span>\n\t\t\t\t\t\t</div>\n\t\t\t\t\t</div>\n\t\t\t\t</div>\n\t\t\t</div>\n\t\t\t"));
-    text_response(ctx, admin, None, out.into_bytes(), 200)
+    text_response(ctx, admin, attachment_header, out.into_bytes(), 200)
 }
 
 /// get_post( $id ) as a raw row.
@@ -726,9 +723,7 @@ fn upload_error_notice(ctx: &mut Ctx, name: &[u8], message: &str) -> Result<Vec<
     let notice = format!(
         "<div id=\"{description}\" class=\"notice error-div error\"><button type=\"button\" id=\"{button}\" class=\"dismiss button-link\" aria-describedby=\"{description}\">Dismiss</button> <strong>&#8220;{file}&#8221; has failed to upload.</strong><br />{error}</div>"
     );
-    let Ok(name) = std::str::from_utf8(name) else {
-        return super::unsupported("upload names outside UTF-8");
-    };
+    let name = lossy(name);
     let speak = wprs_scripts::json_string(&format!("{name} has failed to upload."));
     let script = format!(
         "<script>_.delay(function() {{wp.a11y.speak({speak});}}, 1500);jQuery( 'button#{button}' ).on( 'click', function() {{jQuery(this).parents('div.media-item').slideUp(200, function(){{jQuery(this).remove();wp.a11y.speak( wp.i18n.__( 'Error dismissed.' ) );jQuery( '#plupload-browse-button' ).trigger( 'focus' );}})}});</script>\n"

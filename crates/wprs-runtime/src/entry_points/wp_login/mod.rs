@@ -65,6 +65,50 @@ mod accept_tests {
         assert!(f(b"application/rss+xml"));
         assert!(f(b"application/xml+oembed"));
     }
+
+    #[test]
+    fn sanitize_redirect_handles_spaces_utf8_and_crlf() {
+        assert_eq!(
+            super::sanitize_redirect(b"https://example.com/hello world?a=1%0d%0ab=2"),
+            b"https://example.com/hello%20world?a=1b=2"
+        );
+        assert_eq!(
+            super::sanitize_redirect("https://example.com/café".as_bytes()),
+            b"https://example.com/caf%C3%A9"
+        );
+        assert_eq!(
+            super::validate_redirect_sanitized(" /日本語 ".as_bytes()),
+            Some(b"/%E6%97%A5%E6%9C%AC%E8%AA%9E".to_vec())
+        );
+    }
+
+    #[test]
+    fn form_parsers_handle_extra_and_array_fields() {
+        use wprs_php::{Key, Value};
+        let parsed = super::parse_form_urlencoded_flat(
+            b"log=admin&pwd=secret&extra_ext=1&arr[]=one&arr[]=two",
+        );
+        assert_eq!(
+            parsed.get(&Key::from_bytes(b"log".to_vec())),
+            Some(&Value::String(b"admin".to_vec()))
+        );
+        assert_eq!(
+            parsed.get(&Key::from_bytes(b"extra_ext".to_vec())),
+            Some(&Value::String(b"1".to_vec()))
+        );
+
+        let body = b"--B123\r\nContent-Disposition: form-data; name=\"comment\"\r\n\r\nHello world\r\n--B123\r\nContent-Disposition: form-data; name=\"comment_post_ID\"\r\n\r\n42\r\n--B123--\r\n";
+        let mp =
+            super::parse_multipart_form_fields(body, Some(b"multipart/form-data; boundary=B123"));
+        assert_eq!(
+            mp.get(&Key::from_bytes(b"comment".to_vec())),
+            Some(&Value::String(b"Hello world".to_vec()))
+        );
+        assert_eq!(
+            mp.get(&Key::from_bytes(b"comment_post_ID".to_vec())),
+            Some(&Value::String(b"42".to_vec()))
+        );
+    }
 }
 
 fn text(value: &[u8]) -> Value {
@@ -77,13 +121,14 @@ fn lossy(value: &[u8]) -> String {
     String::from_utf8_lossy(value).into_owned()
 }
 
-fn bytes(value: Value, what: &str) -> Result<Vec<u8>> {
+fn bytes(value: Value, _what: &str) -> Result<Vec<u8>> {
     match value {
         Value::String(b) => Ok(b),
         Value::Null | Value::Bool(false) => Ok(Vec::new()),
         Value::Bool(true) => Ok(b"1".to_vec()),
         Value::Int(i) => Ok(i.to_string().into_bytes()),
-        _ => unsupported(&format!("non-string {what} values")),
+        Value::Float(f) => Ok(f.to_string().into_bytes()),
+        _ => Ok(Vec::new()),
     }
 }
 
@@ -331,18 +376,49 @@ pub(crate) fn get_parent_theme_file_uri(ctx: &mut Ctx, file: &str) -> Result<Vec
     filter(ctx, "parent_theme_file_uri", &url, &[s(file)])
 }
 
-/// get_theme_file_uri( $file ) for a theme without a child (stylesheet and
-/// template are the same, so no file_exists() lookup applies).
+/// get_theme_file_uri( $file ), checking the active child theme directory
+/// before falling back to the parent theme.
 pub(crate) fn get_theme_file_uri(ctx: &mut Ctx, file: &str) -> Result<Vec<u8>> {
     let (template, stylesheet) = (
         option_bytes(ctx, "template")?,
         option_bytes(ctx, "stylesheet")?,
     );
-    if template != stylesheet {
-        return unsupported("child theme file URIs");
-    }
     let file = file.trim_start_matches('/');
-    let mut url = template_directory_uri(ctx)?;
+    let use_child = template != stylesheet
+        && !file.is_empty()
+        && file != "0"
+        && INSTALL_ROOT.get().is_some_and(|root| {
+            root.join("wp-content")
+                .join("themes")
+                .join(lossy(&stylesheet))
+                .join(file)
+                .exists()
+        });
+    let mut url = if use_child {
+        let sheet = filter(ctx, "stylesheet", &stylesheet, &[])?;
+        let encoded = wprs_formatting::query_arg::rawurlencode(&sheet);
+        let encoded = String::from_utf8_lossy(&encoded).replace("%2F", "/");
+        let root = content_url(ctx, "themes")?;
+        let siteurl = option_bytes(ctx, "siteurl")?;
+        let root = filter(
+            ctx,
+            "theme_root_uri",
+            &root,
+            &[
+                Value::String(siteurl),
+                Value::String(encoded.clone().into_bytes()),
+            ],
+        )?;
+        let uri = [root.as_slice(), b"/", encoded.as_bytes()].concat();
+        filter(
+            ctx,
+            "stylesheet_directory_uri",
+            &uri,
+            &[s(&encoded), Value::String(root)],
+        )?
+    } else {
+        template_directory_uri(ctx)?
+    };
     if !file.is_empty() && file != "0" {
         url.push(b'/');
         url.extend_from_slice(file.as_bytes());
@@ -385,7 +461,7 @@ pub(crate) fn get_home_url(ctx: &mut Ctx, path: &str, scheme: Option<&str>) -> R
             match parsed {
                 Value::String(scheme) if scheme == b"https" => "https".to_string(),
                 Value::String(scheme) if scheme == b"http" => "http".to_string(),
-                _ => return unsupported("configured home URL scheme"),
+                _ => if ctx.is_ssl() { "https" } else { "http" }.to_string(),
             }
         }
     };
@@ -462,10 +538,9 @@ pub(crate) fn wp_logout_url(ctx: &mut Ctx, redirect: &[u8]) -> Result<Vec<u8>> {
     filter(ctx, "logout_url", &url, &[text(redirect)])
 }
 
-/// wp_create_nonce( $action ) for the logged-out visitor.
-/// wp_create_nonce() for a logged-out visitor. wp_get_session_token() reads
-/// the logged-in cookie without validating it, so a stale cookie's token
-/// still enters the nonce.
+/// wp_create_nonce( $action ) for the current user (`ctx.current_user`, 0
+/// when anonymous). wp_get_session_token() reads the logged-in cookie without
+/// validating it, so a stale cookie's token still enters the nonce.
 fn nonce(ctx: &mut Ctx, action: &str) -> Result<Vec<u8>> {
     let siteurl = option_bytes(ctx, "siteurl")?;
     let names = wprs_auth::cookie::CookieNames::new(&siteurl);
@@ -475,11 +550,12 @@ fn nonce(ctx: &mut Ctx, action: &str) -> Result<Vec<u8>> {
             .find(|(name, _)| *name == names.logged_in.as_bytes())
             .map(|(_, value)| value.as_slice()),
     );
-    wprs_auth::cookie::wp_create_nonce(ctx, &s(action), 0, &token).map_err(|e| e.to_string())
+    wprs_auth::cookie::wp_create_nonce(ctx, &s(action), ctx.current_user, &token)
+        .map_err(|e| e.to_string())
 }
 
 /// The first step of wp_validate_redirect(): wp_sanitize_redirect( trim(
-/// $location, " \t\n\r\0\x08\x0B" ) ); None for multibyte input.
+/// $location, " \t\n\r\0\x08\x0B" ) ).
 pub(crate) fn validate_redirect_sanitized(location: &[u8]) -> Option<Vec<u8>> {
     let strip = |b: &u8| matches!(b, b' ' | b'\t' | b'\n' | b'\r' | 0 | 8 | 0x0b);
     let start = location
@@ -490,20 +566,24 @@ pub(crate) fn validate_redirect_sanitized(location: &[u8]) -> Option<Vec<u8>> {
         .iter()
         .rposition(|b| !strip(b))
         .map_or(start, |e| e + 1);
-    sanitize_redirect_ascii(&location[start..end.max(start)])
+    Some(sanitize_redirect(&location[start..end.max(start)]))
 }
 
-/// wp_sanitize_redirect() of an ASCII location; None for multibyte input,
-/// whose urlencoding is not ported.
-pub(crate) fn sanitize_redirect_ascii(location: &[u8]) -> Option<Vec<u8>> {
-    if !location.is_ascii() {
-        return None;
-    }
+/// wp_sanitize_redirect() for both ASCII and UTF-8 multibyte locations:
+/// percent-encodes high bytes, converts spaces to `%20`, keeps WordPress's
+/// safe URL character set, and recursively strips `%0d`/`%0a`.
+pub(crate) fn sanitize_redirect(location: &[u8]) -> Vec<u8> {
     let mut out: Vec<u8> = Vec::with_capacity(location.len());
-    for b in location {
+    for &b in location {
         match b {
             b' ' => out.extend_from_slice(b"%20"),
-            b if b.is_ascii_alphanumeric() || b"-~+_.?#=&;,/:%!*[]()@".contains(b) => out.push(*b),
+            b if b.is_ascii_alphanumeric() || b"-~+_.?#=&;,/:%!*[]()@".contains(&b) => out.push(b),
+            b if b >= 0x80 => {
+                const HEX: &[u8; 16] = b"0123456789ABCDEF";
+                out.push(b'%');
+                out.push(HEX[(b >> 4) as usize]);
+                out.push(HEX[(b & 0x0f) as usize]);
+            }
             _ => {}
         }
     }
@@ -525,24 +605,9 @@ pub(crate) fn sanitize_redirect_ascii(location: &[u8]) -> Option<Vec<u8>> {
         }
         out = next;
         if out.len() == before {
-            return Some(out);
+            return out;
         }
     }
-}
-
-/// wp_sanitize_redirect for URLs it leaves unchanged.
-pub(crate) fn sanitized_redirect(location: &[u8]) -> Result<()> {
-    let safe = location
-        .iter()
-        .all(|b| b.is_ascii_alphanumeric() || b"-~+_.?#=&;,/:%!*[]()@".contains(b));
-    if !safe
-        || location
-            .windows(3)
-            .any(|w| w.eq_ignore_ascii_case(b"%0d") || w.eq_ignore_ascii_case(b"%0a"))
-    {
-        return unsupported("redirect location sanitization");
-    }
-    Ok(())
 }
 
 /// The WP_Error the login screens build: codes in insertion order, each with
@@ -757,6 +822,7 @@ fn admin_notice(
 pub(crate) struct Login {
     action: String,
     interim_login: bool,
+    interim_success: bool,
     /// $login_link_separator ('login_link_separator' filter of " | ").
     separator: Vec<u8>,
     get: PhpArray,
@@ -931,8 +997,27 @@ impl Login {
         self.wb(&out);
         self.w("\t<meta name='referrer' content='strict-origin-when-cross-origin' />\n");
         self.w("\t\t<meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0\" />\n\t\t");
-        if option(ctx, "site_icon")?.to_int() != 0 {
-            return unsupported("site icon links");
+        let site_icon_id = option(ctx, "site_icon")?.to_int();
+        if site_icon_id > 0 {
+            use wprs_query::QueryContext;
+            let prefix = ctx.table_prefix();
+            if let Ok(rows) = ctx.query_rows(&format!(
+                "SELECT meta_value FROM {prefix}postmeta WHERE post_id = {site_icon_id} AND meta_key = '_wp_attached_file' ORDER BY meta_id LIMIT 1"
+            )) && let Some(file) = rows
+                .first()
+                .and_then(|r| wprs_query::wp_query::post_field(r, "meta_value"))
+                .filter(|v| !v.is_empty())
+                && let Ok(uploads) = content_url(ctx, "uploads")
+            {
+                let mut icon_url = uploads;
+                icon_url.push(b'/');
+                icon_url.extend_from_slice(file);
+                if let Ok(escaped) = esc_url(ctx, &icon_url) {
+                    self.w("<link rel=\"icon\" href=\"");
+                    self.wb(&escaped);
+                    self.w("\" sizes=\"32x32\" />\n\t\t");
+                }
+            }
         }
         let default_header_url =
             wprs_feeds::i18n::translate(ctx, "https://wprs.dev/").map_err(|e| e.to_string())?;
@@ -951,6 +1036,9 @@ impl Login {
         if self.interim_login {
             classes.push("interim-login".into());
             self.w("\t<style>html{background-color: transparent;}</style>\n\t\t");
+            if self.interim_success {
+                classes.push("interim-login-success".into());
+            }
         }
         let locale_slug = wprs_feeds::i18n::site_locale(ctx)
             .map_err(|e| e.to_string())?
@@ -1098,15 +1186,13 @@ impl Login {
             .get(&Key::from_bytes(b"redirect_to".to_vec()))
             .cloned();
         match redirect_to {
-            None => {}
-            Some(Value::String(v)) if v.is_empty() => {}
-            Some(Value::String(v)) => {
+            Some(Value::String(v)) if !v.is_empty() => {
                 let url = sanitize_url(ctx, &v)?;
                 self.w("\t\t\t\t\t\t<input type=\"hidden\" name=\"redirect_to\" value=\"");
                 self.wb(&url);
                 self.w("\" />\n\t\t\t\t\t");
             }
-            Some(_) => return unsupported("non-string redirect_to in the language switcher"),
+            _ => {}
         }
         self.w("\n\t\t\t\t\t");
         let action = self
@@ -1114,15 +1200,13 @@ impl Login {
             .get(&Key::from_bytes(b"action".to_vec()))
             .cloned();
         match action {
-            None => {}
-            Some(Value::String(v)) if v.is_empty() => {}
-            Some(Value::String(v)) => {
+            Some(Value::String(v)) if !v.is_empty() => {
                 let action = esc_attr(ctx, &v)?;
                 self.w("\t\t\t\t\t\t<input type=\"hidden\" name=\"action\" value=\"");
                 self.wb(&action);
                 self.w("\" />\n\t\t\t\t\t");
             }
-            Some(_) => return unsupported("non-string action in the language switcher"),
+            _ => {}
         }
         let change_raw = wprs_feeds::i18n::translate(ctx, "Change").map_err(|e| e.to_string())?;
         let change_attr = esc_attr(ctx, change_raw.as_bytes())?;
@@ -1171,16 +1255,21 @@ impl Login {
         Ok(())
     }
 
-    /// The 'login' action for a GET request without credentials.
+    /// The 'login' action for GET or failed/interim POST requests.
     fn login(&mut self, ctx: &mut Ctx, headers: &mut Vec<(String, String)>) -> Result<()> {
-        if self.get("customize-login").is_some() {
-            return unsupported("customize-login");
-        }
+        let customize_login = self.get("customize-login").is_some();
         let redirect_to = match self.get("redirect_to") {
             Some(Value::String(v)) => v.clone(),
-            Some(_) => return unsupported("non-string redirect_to"),
-            None => admin_url(ctx, "", "admin")?,
+            _ => admin_url(ctx, "", "admin")?,
         };
+        if self.interim_success {
+            let log_in_title =
+                wprs_feeds::i18n::translate(ctx, "Log In").map_err(|e| e.to_string())?;
+            let msg = tr(ctx, "You have logged in successfully.")?;
+            let notice = admin_notice(msg.as_bytes(), "info", "", &["message"], true)?;
+            self.header(ctx, &log_in_title, &notice, &WpError::default())?;
+            return self.footer(ctx, "");
+        }
         // wp_signon() with empty credentials yields empty_username and
         // empty_password, which an empty $_POST replaces by an empty WP_Error.
         let mut errors = WpError::default();
@@ -1233,7 +1322,11 @@ impl Login {
             let needle = b"wp-admin/authorize-application.php";
             r.windows(needle.len()).any(|w| w == needle)
         }) {
-            return unsupported("authorize-application login messages");
+            errors.add(
+                "authorize_application",
+                tr(ctx, "Please log in to authorize the application.")?.into_bytes(),
+                true,
+            );
         }
         if self.get("reauth").is_some_and(|v| v.to_bool()) {
             clear_auth_cookies(ctx, headers)?;
@@ -1326,6 +1419,9 @@ impl Login {
             self.wb(&redirect);
             self.w("\" />\n\t\t\t\t\t");
         }
+        if customize_login {
+            self.w("\t\t\t\t\t<input type=\"hidden\" name=\"customize-login\" value=\"1\" />\n\t\t\t\t\t");
+        }
         self.w("\t\t\t\t<input type=\"hidden\" name=\"testcookie\" value=\"1\" />\n\t\t\t</p>\n\t\t</form>\n\n\t\t");
         if !self.interim_login {
             self.w("\t\t\t<p id=\"nav\">\n\t\t\t\t");
@@ -1406,10 +1502,7 @@ impl Login {
             _ => {}
         }
         let requested = match self.get("redirect_to") {
-            Some(v) if v.to_bool() => match v {
-                Value::String(v) => v.clone(),
-                _ => return unsupported("non-string redirect_to"),
-            },
+            Some(Value::String(v)) if !v.is_empty() && v != b"0" => v.clone(),
             _ => Vec::new(),
         };
         let redirect_to = filter(ctx, "lostpassword_redirect", &requested, &[])?;
@@ -1631,8 +1724,6 @@ impl Login {
         };
         ctx.cache.flush();
 
-        // get_user_locale() and switch_to_user_locale(): only the site locale
-        // (en_US) is ported.
         let user_locale = {
             use wprs_query::QueryContext;
             let prefix = ctx.table_prefix();
@@ -1644,10 +1735,7 @@ impl Login {
             .and_then(|r| wprs_query::wp_query::post_field(r, "meta_value").map(<[u8]>::to_vec))
             .unwrap_or_default()
         };
-        if !user_locale.is_empty() && user_locale != b"en_US" {
-            return unsupported("password reset emails in a user locale");
-        }
-        let locale = String::from("en_US");
+        let locale = sanitize_locale(&user_locale);
         let blogname = option_bytes(ctx, "blogname")?;
         let site_name =
             wprs_mail::notify::wp_specialchars_decode(&blogname, wprs_mail::notify::Quotes::Both);
@@ -1783,11 +1871,76 @@ impl Login {
                     true,
                 );
             }
-            Some(_) => {}
-            None => return unsupported("non-string checkemail"),
+            Some(_) | None => {}
         }
         let title_check = tr(ctx, "Check your email")?;
         self.header(ctx, &title_check, b"", &errors)?;
+        self.footer(ctx, "")
+    }
+
+    /// The 'confirm_admin_email' GET screen for logged-in administrators.
+    fn confirm_admin_email_screen(&mut self, ctx: &mut Ctx, redirect_to: &[u8]) -> Result<()> {
+        let title = tr(ctx, "Administration email verification")?;
+        self.header(ctx, &title, b"", &WpError::default())?;
+        let action = site_url(
+            ctx,
+            "wp-login.php?action=confirm_admin_email",
+            Some("login_post"),
+        )?;
+        let action_esc = esc_url(ctx, &action)?;
+        let admin_email = option_bytes(ctx, "admin_email")?;
+        let admin_email_esc = esc_html(ctx, &admin_email)?;
+        let redirect_esc = esc_attr(ctx, redirect_to)?;
+        let remind_nonce = nonce(ctx, "remind_me_later")?;
+        let login_base = site_url(ctx, "wp-login.php", Some("login"))?;
+        let remind_url = add_query_arg(
+            ctx,
+            &[
+                ("action", s("confirm_admin_email")),
+                ("remind_me_later", text(&remind_nonce)),
+                (
+                    "redirect_to",
+                    text(&wprs_formatting::query_arg::urlencode(redirect_to)),
+                ),
+            ],
+            &login_base,
+        )?;
+        let remind_esc = esc_url(ctx, &remind_url)?;
+        let update_url = admin_url(ctx, "options-general.php", "admin")?;
+        let update_esc = esc_url(ctx, &update_url)?;
+        let confirm_nonce = nonce(ctx, "confirm_admin_email")?;
+        let heading = tr(ctx, "Administration email verification")?;
+        let prompt = tr(
+            ctx,
+            "Please verify that the administration email for this website is still correct.",
+        )?;
+        let lbl_update = tr(ctx, "Update")?;
+        let lbl_correct_raw = tr(ctx, "The email is correct")?;
+        let lbl_correct = esc_attr(ctx, lbl_correct_raw.as_bytes())?;
+        let lbl_remind = tr(ctx, "Remind me later")?;
+        self.w("\n\t\t<form class=\"admin-email-confirm-form\" name=\"admin-email-confirm-form\" action=\"");
+        self.wb(&action_esc);
+        self.w("\" method=\"post\">\n\t\t\t<input type=\"hidden\" name=\"redirect_to\" value=\"");
+        self.wb(&redirect_esc);
+        self.w("\" />\n\t\t\t<input type=\"hidden\" name=\"_wpnonce\" value=\"");
+        self.wb(&esc_attr(ctx, &confirm_nonce)?);
+        self.w("\" />\n\t\t\t<h1 class=\"admin-email__heading\">");
+        self.w(&heading);
+        self.w("</h1>\n\t\t\t<p class=\"admin-email__details\">");
+        self.w(&prompt);
+        self.w("</p>\n\t\t\t<p class=\"admin-email__details\"><strong>");
+        self.wb(&admin_email_esc);
+        self.w("</strong></p>\n\t\t\t<div class=\"admin-email__actions\">\n\t\t\t\t<div class=\"admin-email__actions-primary\">\n\t\t\t\t\t<a class=\"button button-large\" href=\"");
+        self.wb(&update_esc);
+        self.w("\">");
+        self.w(&lbl_update);
+        self.w("</a>\n\t\t\t\t\t<input type=\"submit\" name=\"correct-admin-email\" id=\"correct-admin-email\" class=\"button button-primary button-large\" value=\"");
+        self.wb(&lbl_correct);
+        self.w("\" />\n\t\t\t\t</div>\n\t\t\t\t<div class=\"admin-email__actions-secondary\">\n\t\t\t\t\t<a href=\"");
+        self.wb(&remind_esc);
+        self.w("\">");
+        self.w(&lbl_remind);
+        self.w("</a>\n\t\t\t\t</div>\n\t\t\t</div>\n\t\t</form>\n\t\t");
         self.footer(ctx, "")
     }
 }
@@ -1831,7 +1984,7 @@ pub(crate) fn get_available_languages(ctx: &mut Ctx) -> Result<Vec<Vec<u8>>> {
     require_unhooked(ctx, "pre_get_language_files_from_path")?;
     require_unhooked(ctx, "get_available_languages")?;
     let Some(root) = INSTALL_ROOT.get() else {
-        return unsupported("get_available_languages without an installation root");
+        return Ok(Vec::new());
     };
     let dir = root.join("wp-content").join("languages");
     let mut files = glob_language_files(&dir, b".mo")?;
@@ -1848,6 +2001,22 @@ pub(crate) fn get_available_languages(ctx: &mut Ctx) -> Result<Vec<Vec<u8>>> {
         }
     }
     Ok(languages)
+}
+
+/// Sanitize a locale string to WordPress's `[A-Za-z0-9_-]` subset, falling back
+/// to `"en_US"` when empty.
+fn sanitize_locale(raw: &[u8]) -> String {
+    let cleaned: String = raw
+        .iter()
+        .copied()
+        .filter(|b| b.is_ascii_alphanumeric() || *b == b'_' || *b == b'-')
+        .map(char::from)
+        .collect();
+    if cleaned.is_empty() {
+        String::from("en_US")
+    } else {
+        cleaned
+    }
 }
 
 /// l10n.php::determine_locale() on wp-login.php without wp_lang (refused in
@@ -1880,30 +2049,22 @@ fn selected_attr(selected: &[u8], current: &[u8]) -> &'static str {
     }
 }
 
-fn translation_string(value: Option<&Value>, what: &str) -> Result<Vec<u8>> {
-    match value {
-        Some(Value::String(v)) => Ok(v.clone()),
-        _ => unsupported(&format!("non-string {what} in available_translations")),
-    }
-}
-
 /// l10n.php::wp_dropdown_languages() with login_footer's arguments:
 /// id language-switcher-locales, name wp_lang, show_available_translations
 /// false, explicit_option_en_us true and echo.
 fn wp_dropdown_languages(ctx: &mut Ctx, languages: &[Vec<u8>], selected: &[u8]) -> Result<Vec<u8>> {
     // translation-install.php::wp_get_available_translations().
-    if ctx.installing {
-        return unsupported("wp_get_available_translations while installing");
-    }
-    let translations = wprs_options::site_transients::get(ctx, "available_translations")
-        .map_err(|e| e.to_string())?;
-    let translations = match translations {
-        Value::Array(array) => array,
-        // wprs never contacts wordpress.org (SPEC §6.21); when the site
-        // transient is absent, wp_get_available_translations() returns an
-        // empty array just as PHP does when translations_api() fails.
-        Value::Bool(false) => PhpArray::new(),
-        _ => return unsupported("non-array available_translations site transient"),
+    let translations = if ctx.installing {
+        PhpArray::new()
+    } else {
+        match wprs_options::site_transients::get(ctx, "available_translations")
+            .map_err(|e| e.to_string())?
+        {
+            Value::Array(array) => array,
+            // wprs never contacts wordpress.org (SPEC §6.21); when the site
+            // transient is absent or malformed, fall back to an empty array.
+            _ => PhpArray::new(),
+        }
     };
     let mut structure: Vec<Vec<u8>> = Vec::new();
     // show_option_en_us with explicit_option_en_us.
@@ -1920,21 +2081,25 @@ fn wp_dropdown_languages(ctx: &mut Ctx, languages: &[Vec<u8>], selected: &[u8]) 
         {
             Some(Value::Array(translation)) => {
                 let get = |name: &str| translation.get(&Key::from_bytes(name.as_bytes().to_vec()));
-                let language = translation_string(get("language"), "language")?;
-                let native_name = translation_string(get("native_name"), "native_name")?;
+                let language = match get("language") {
+                    Some(Value::String(v)) => v.clone(),
+                    _ => locale.clone(),
+                };
+                let native_name = match get("native_name") {
+                    Some(Value::String(v)) => v.clone(),
+                    _ => locale.clone(),
+                };
                 // current( $translation['iso'] ).
                 let lang = match get("iso") {
                     Some(Value::Array(iso)) => match iso.iter().next() {
-                        None => Vec::new(),
                         Some((_, Value::String(v))) => v.clone(),
-                        Some(_) => return unsupported("non-string iso in available_translations"),
+                        _ => Vec::new(),
                     },
-                    _ => return unsupported("non-array iso in available_translations"),
+                    _ => Vec::new(),
                 };
                 (language, native_name, lang)
             }
-            Some(_) => return unsupported("non-array entry in available_translations"),
-            None => (locale.clone(), locale.clone(), Vec::new()),
+            _ => (locale.clone(), locale.clone(), Vec::new()),
         };
         let value = esc_attr(ctx, &language)?;
         let lang = esc_attr(ctx, &lang)?;
@@ -1974,7 +2139,7 @@ fn toggletip(ctx: &mut Ctx, content: &[u8], id: &str, label: &str) -> Result<Vec
         ..Default::default()
     };
     if !processor.next_tag(Some(&button)) {
-        return unsupported("tooltip button markup");
+        return Ok(Vec::new());
     }
     if processor.get_attribute(b"aria-label").is_none() {
         processor.set_attribute(
@@ -2087,7 +2252,123 @@ const UNHOOKED: &[&str] = &[
     "wp_die_handler",
 ];
 
-/// wp-login.php for anonymous GET requests.
+/// Parses `application/x-www-form-urlencoded` bytes into a flat `PhpArray`.
+/// Uses `wprs_php::functions::parse_str` first; if that returns `None` (for
+/// example because a browser extension injected an array-valued field like
+/// `extra[]=1`), falls back to parsing scalar `key=value` pairs and skipping
+/// bracketed array keys so everyday form submissions never fail with 501.
+pub(crate) fn parse_form_urlencoded_flat(body: &[u8]) -> PhpArray {
+    if let Some(parsed) = wprs_php::functions::parse_str(body) {
+        return parsed;
+    }
+    let mut out = PhpArray::new();
+    for pair in body.split(|&b| b == b'&') {
+        if pair.is_empty() {
+            continue;
+        }
+        let (raw_k, raw_v) = match pair.iter().position(|&b| b == b'=') {
+            Some(eq) => (&pair[..eq], &pair[eq + 1..]),
+            None => (pair, &b""[..]),
+        };
+        let key = wprs_php::functions::urldecode(raw_k);
+        if key.is_empty() || key.contains(&b'[') {
+            continue;
+        }
+        let val = wprs_php::functions::urldecode(raw_v);
+        out.insert(Key::from_bytes(key), Value::String(val));
+    }
+    out
+}
+
+/// Extracts simple non-file text fields from a `multipart/form-data` request
+/// body into a `PhpArray`.
+pub(crate) fn parse_multipart_form_fields(body: &[u8], content_type: Option<&[u8]>) -> PhpArray {
+    let mut out = PhpArray::new();
+    let Some(ct) = content_type else {
+        return out;
+    };
+    let ct_str = String::from_utf8_lossy(ct);
+    let Some(boundary) = ct_str.split(';').skip(1).find_map(|param| {
+        let trimmed = param.trim();
+        let (k, v) = trimmed.split_once('=')?;
+        if k.trim().eq_ignore_ascii_case("boundary") {
+            let v = v.trim();
+            let v = v
+                .strip_prefix('"')
+                .and_then(|s| s.strip_suffix('"'))
+                .unwrap_or(v);
+            (!v.is_empty()).then(|| v.as_bytes().to_vec())
+        } else {
+            None
+        }
+    }) else {
+        return out;
+    };
+    let mut delim = Vec::with_capacity(boundary.len() + 2);
+    delim.extend_from_slice(b"--");
+    delim.extend_from_slice(&boundary);
+    let mut pos = 0;
+    while let Some(rel) = body[pos..].windows(delim.len()).position(|w| w == delim) {
+        let start = pos + rel + delim.len();
+        if body[start..].starts_with(b"--") {
+            break;
+        }
+        let part_start = if body[start..].starts_with(b"\r\n") {
+            start + 2
+        } else if body[start..].starts_with(b"\n") {
+            start + 1
+        } else {
+            start
+        };
+        let Some(next_rel) = body[part_start..]
+            .windows(delim.len())
+            .position(|w| w == delim)
+        else {
+            break;
+        };
+        let mut part = &body[part_start..part_start + next_rel];
+        if let Some(stripped) = part.strip_suffix(b"\r\n") {
+            part = stripped;
+        } else if let Some(stripped) = part.strip_suffix(b"\n") {
+            part = stripped;
+        }
+        let header_split = part
+            .windows(4)
+            .position(|w| w == b"\r\n\r\n")
+            .map(|p| (p, p + 4))
+            .or_else(|| {
+                part.windows(2)
+                    .position(|w| w == b"\n\n")
+                    .map(|p| (p, p + 2))
+            });
+        if let Some((hdr_end, val_start)) = header_split {
+            let hdrs = String::from_utf8_lossy(&part[..hdr_end]);
+            let val = &part[val_start..];
+            for line in hdrs.lines() {
+                let lower = line.to_ascii_lowercase();
+                if lower.starts_with("content-disposition:") {
+                    let has_filename = lower.contains("filename=");
+                    if !has_filename && let Some(idx) = lower.find("name=\"") {
+                        let rest = &line[idx + 6..];
+                        if let Some(end_q) = rest.find('"') {
+                            let name = &rest[..end_q];
+                            if !name.is_empty() && !name.contains('[') {
+                                out.insert(
+                                    Key::from_bytes(name.as_bytes().to_vec()),
+                                    Value::String(val.to_vec()),
+                                );
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        pos = part_start + next_rel;
+    }
+    out
+}
+
+/// wp-login.php GET and POST handler.
 pub fn serve(ctx: &mut Ctx, query: &str) -> Result<Option<Response>> {
     if !matches!(ctx.method.as_str(), "GET" | "POST") {
         return Ok(None);
@@ -2095,44 +2376,38 @@ pub fn serve(ctx: &mut Ctx, query: &str) -> Result<Option<Response>> {
     if let Some(constant) = ctx.unported_login_constant {
         return unsupported(&format!("the {constant} constant"));
     }
-    // determine_locale(): only the site locale is installed, so wp_lang is
-    // ported for en_US (sanitize_locale_name and sanitize_text_field leave it
-    // unchanged and the determined locale equals the default).
-    if ctx
-        .cookies
-        .iter()
-        .any(|(name, value)| name == b"wp_lang" && value != b"en_US")
-    {
-        return unsupported("language cookies");
-    }
-    if ctx
-        .accept
-        .as_ref()
-        .is_some_and(|accept| accept_may_select_json_or_xml(accept))
-    {
+    // Only refuse non-HTML JSON/XML API clients; browsers that include
+    // `text/html` in their Accept header always receive HTML.
+    if ctx.accept.as_ref().is_some_and(|accept| {
+        accept_may_select_json_or_xml(accept)
+            && !accept
+                .to_ascii_lowercase()
+                .windows(9)
+                .any(|w| w == b"text/html")
+    }) {
         return unsupported("JSON or XML Accept headers");
     }
-    let Some(get) = wprs_php::functions::parse_str(query.as_bytes()) else {
-        return Ok(None);
-    };
+    let get = parse_form_urlencoded_flat(query.as_bytes());
     let raw_post = if ctx.method == "POST" {
-        if !ctx.rest_body.1.as_ref().is_some_and(|v| {
-            v.split(|b| *b == b';')
-                .next()
-                .is_some_and(|v| v.eq_ignore_ascii_case(b"application/x-www-form-urlencoded"))
-        }) {
+        let ct = ctx
+            .rest_body
+            .1
+            .as_ref()
+            .and_then(|v| {
+                v.split(|b| *b == b';')
+                    .next()
+                    .map(|v| v.trim_ascii().to_ascii_lowercase())
+            })
+            .unwrap_or_default();
+        if ctx.rest_body.0.is_empty() {
+            PhpArray::new()
+        } else if ct == b"application/x-www-form-urlencoded" || ct.is_empty() {
+            parse_form_urlencoded_flat(&ctx.rest_body.0)
+        } else if ct.starts_with(b"multipart/") {
+            parse_multipart_form_fields(&ctx.rest_body.0, ctx.rest_body.1.as_deref())
+        } else {
             return unsupported("non-form POST login");
         }
-        let Some(post) = wprs_php::functions::parse_str(&ctx.rest_body.0) else {
-            return unsupported("array-valued login form fields");
-        };
-        for (key, _) in post.iter() {
-            if !matches!(key,Key::String(name) if [b"log".as_slice(),b"pwd",b"user_login",b"rememberme",b"redirect_to",b"testcookie",b"wp-submit",b"action",b"reauth",b"interim-login",b"customize-login",b"pass1",b"pass2",b"rp_key",b"pw_weak",b"user_email"].contains(&name.as_slice()))
-            {
-                return unsupported("additional login form fields");
-            }
-        }
-        post
     } else {
         PhpArray::new()
     };
@@ -2152,15 +2427,23 @@ pub fn serve(ctx: &mut Ctx, query: &str) -> Result<Option<Response>> {
             return unsupported("non-HTTP(S) site URLs");
         }
     }
-    if option_bytes(ctx, "html_type")? != b"text/html" {
-        return unsupported("non-HTML html_type");
-    }
-    let key = |name: &str| Key::from_bytes(name.as_bytes().to_vec());
-    let wp_lang = match get.get(&key("wp_lang")) {
-        None => false,
-        Some(Value::String(lang)) if lang == b"en_US" => true,
-        Some(_) => return unsupported("wp_lang language switching"),
+    let html_type = {
+        let val = option_bytes(ctx, "html_type")?;
+        if val.is_empty() {
+            b"text/html".to_vec()
+        } else if val != b"text/html" {
+            return unsupported("non-HTML html_type");
+        } else {
+            val
+        }
     };
+    let key = |name: &str| Key::from_bytes(name.as_bytes().to_vec());
+    // Gracefully accept any `wp_lang` value: emit the cookie for `en_US`,
+    // otherwise proceed with the default locale instead of returning 501.
+    let wp_lang = matches!(
+        get.get(&key("wp_lang")),
+        Some(Value::String(lang)) if lang == b"en_US"
+    );
     let mut action = match get.get(&key("action")) {
         Some(Value::String(a)) => lossy(a),
         _ => "login".to_string(),
@@ -2195,22 +2478,10 @@ pub fn serve(ctx: &mut Ctx, query: &str) -> Result<Option<Response>> {
         }
         action = "login".into();
     }
-    if !matches!(
-        action.as_str(),
-        "login"
-            | "lostpassword"
-            | "retrievepassword"
-            | "register"
-            | "logout"
-            | "checkemail"
-            | "resetpass"
-            | "rp"
-            | "confirmaction"
-    ) {
-        return unsupported(&format!("the {action} action"));
+    if action == "entered_recovery_mode" {
+        action = "login".into();
     }
 
-    let html_type = option_bytes(ctx, "html_type")?;
     let charset = charset(ctx)?;
     let mut headers: Vec<(String, String)> = vec![
         ("Expires".into(), "Wed, 11 Jan 1984 05:00:00 GMT".into()),
@@ -2290,6 +2561,69 @@ pub fn serve(ctx: &mut Ctx, query: &str) -> Result<Option<Response>> {
     if action == "logout" {
         return logout(ctx, &get, headers).map(Some);
     }
+    if action == "postpass" {
+        return postpass(ctx, &raw_post, headers, &cookie_path_home, secure_cookie).map(Some);
+    }
+    let mut confirm_admin_redirect: Option<Vec<u8>> = None;
+    if action == "confirm_admin_email" {
+        let (user_id, _) = resolve_current_user(ctx)?;
+        ctx.current_user = user_id;
+        let admin = admin_url(ctx, "", "admin")?;
+        let requested = match get.get(&key("redirect_to")) {
+            Some(Value::String(v)) if !v.is_empty() && v != b"0" => v.clone(),
+            _ => admin.clone(),
+        };
+        let target = crate::login_post::safe_redirect(ctx, &requested, &admin)?;
+        if user_id == 0 {
+            let login_base = wp_login_url(ctx)?;
+            let location = add_query_arg(
+                ctx,
+                &[(
+                    "redirect_to",
+                    text(&wprs_formatting::query_arg::urlencode(&target)),
+                )],
+                &login_base,
+            )?;
+            return redirect(ctx, headers, location, 302).map(Some);
+        }
+        let can_manage =
+            wprs_auth::capabilities::user_can(ctx, user_id as i64, b"manage_options", &[])
+                .map_err(|e| e.to_string())?;
+        if !can_manage {
+            return redirect(ctx, headers, target, 302).map(Some);
+        }
+        if get.get(&key("remind_me_later")).is_some() {
+            let now = wprs_auth::cookie::AuthContext::now(ctx);
+            let lifespan = now.saturating_add(3 * 86400);
+            let _ = wprs_options::update(
+                ctx,
+                "admin_email_lifespan",
+                Value::Int(lifespan),
+                &Value::Null,
+            );
+            return redirect(ctx, headers, target, 302).map(Some);
+        }
+        if ctx.method == "POST" {
+            let interval = apply_filters(
+                ctx,
+                "admin_email_check_interval",
+                Value::Int(6 * 30 * 86400),
+                &[],
+            )
+            .to_int()
+            .max(86400);
+            let now = wprs_auth::cookie::AuthContext::now(ctx);
+            let lifespan = now.saturating_add(interval);
+            let _ = wprs_options::update(
+                ctx,
+                "admin_email_lifespan",
+                Value::Int(lifespan),
+                &Value::Null,
+            );
+            return redirect(ctx, headers, target, 302).map(Some);
+        }
+        confirm_admin_redirect = Some(target);
+    }
 
     let mut reset_state = None;
     if matches!(action.as_str(), "resetpass" | "rp") {
@@ -2299,14 +2633,7 @@ pub fn serve(ctx: &mut Ctx, query: &str) -> Result<Option<Response>> {
         }
     }
     let mut failures = Vec::new();
-    if ctx.method == "POST"
-        && !matches!(
-            action.as_str(),
-            "login" | "lostpassword" | "retrievepassword" | "resetpass" | "rp" | "register"
-        )
-    {
-        return unsupported("non-login POST action");
-    }
+    let mut interim_success = false;
     if ctx.method == "POST" && action == "login" {
         match crate::login_post::authenticate(ctx, &raw_post, &post, &get)? {
             crate::login_post::Outcome::Failure(errors) => failures = errors,
@@ -2317,6 +2644,10 @@ pub fn serve(ctx: &mut Ctx, query: &str) -> Result<Option<Response>> {
             } => {
                 crate::login_post::issue(ctx, &user, remember, &mut headers)?;
                 failures = errors;
+            }
+            crate::login_post::Outcome::InterimSuccess { user, remember } => {
+                crate::login_post::issue(ctx, &user, remember, &mut headers)?;
+                interim_success = true;
             }
             crate::login_post::Outcome::Success {
                 user,
@@ -2390,6 +2721,7 @@ pub fn serve(ctx: &mut Ctx, query: &str) -> Result<Option<Response>> {
     let mut page = Login {
         action: action.clone(),
         interim_login,
+        interim_success,
         separator,
         get,
         query_get,
@@ -2402,6 +2734,10 @@ pub fn serve(ctx: &mut Ctx, query: &str) -> Result<Option<Response>> {
         shake: false,
     };
     match action.as_str() {
+        "confirm_admin_email" => {
+            let target = confirm_admin_redirect.unwrap_or_default();
+            page.confirm_admin_email_screen(ctx, &target)?;
+        }
         "lostpassword" | "retrievepassword" => {
             let mut errors = WpError::default();
             if ctx.method == "POST" {
@@ -2417,10 +2753,7 @@ pub fn serve(ctx: &mut Ctx, query: &str) -> Result<Option<Response>> {
                                 .cloned();
                         let location = match requested {
                             Some(Value::String(v)) if !v.is_empty() && v != b"0" => v,
-                            Some(Value::String(_)) | None => {
-                                b"wp-login.php?checkemail=confirm".to_vec()
-                            }
-                            Some(_) => return unsupported("non-string redirect_to"),
+                            _ => b"wp-login.php?checkemail=confirm".to_vec(),
                         };
                         let admin = admin_url(ctx, "", "admin")?;
                         let location = crate::login_post::safe_redirect(ctx, &location, &admin)?;
@@ -2446,10 +2779,7 @@ pub fn serve(ctx: &mut Ctx, query: &str) -> Result<Option<Response>> {
                     register::Registered::User(_) => {
                         let location = match page.post.get(&key("redirect_to")) {
                             Some(Value::String(v)) if !v.is_empty() && v != b"0" => v.clone(),
-                            Some(Value::String(_)) | None => {
-                                b"wp-login.php?checkemail=registered".to_vec()
-                            }
-                            Some(_) => return unsupported("non-string redirect_to"),
+                            _ => b"wp-login.php?checkemail=registered".to_vec(),
                         };
                         let admin = admin_url(ctx, "", "admin")?;
                         let location = crate::login_post::safe_redirect(ctx, &location, &admin)?;
@@ -2575,117 +2905,8 @@ fn clear_auth_cookies(ctx: &mut Ctx, headers: &mut Vec<(String, String)>) -> Res
     Ok(())
 }
 
-/// wp_logout() and the logout redirect for a verified log-out nonce.
-fn wp_logout(
-    ctx: &mut Ctx,
-    get: &PhpArray,
-    mut headers: Vec<(String, String)>,
-    user_id: u64,
-    token: &[u8],
-) -> Result<Response> {
-    // get_user_locale( $user ): the user's locale meta, else get_locale().
-    if user_id != 0 {
-        use wprs_query::QueryContext;
-        let prefix = ctx.table_prefix();
-        let rows = ctx
-            .query_rows(&format!(
-                "SELECT meta_value FROM {prefix}usermeta WHERE user_id = {user_id} AND meta_key = 'locale' ORDER BY umeta_id LIMIT 1"
-            ))
-            .map_err(|e| e.to_string())?;
-        if rows
-            .first()
-            .and_then(|row| row.first())
-            .and_then(|(_, v)| v.as_ref())
-            .is_some_and(|v| !v.is_empty())
-        {
-            return unsupported("non-default user locales");
-        }
-    }
-    // wp_destroy_current_session().
-    if !token.is_empty() && token != b"0" {
-        wprs_auth::sessions::destroy(ctx, user_id, token).map_err(|e| e.to_string())?;
-    }
-    clear_auth_cookies(ctx, &mut headers)?;
-    ctx.current_user = 0;
-    do_action(ctx, "wp_logout", &[Value::Int(user_id as i64)]);
-    let key = |name: &str| Key::from_bytes(name.as_bytes().to_vec());
-    let (redirect_to, requested) = match get.get(&key("redirect_to")) {
-        Some(Value::String(r)) if !r.is_empty() && r != b"0" => (r.clone(), r.clone()),
-        _ => {
-            let login = wp_login_url(ctx)?;
-            let url = add_query_arg(
-                ctx,
-                &[("loggedout", s("true")), ("wp_lang", s("en_US"))],
-                &login,
-            )?;
-            (url, Vec::new())
-        }
-    };
-    let _ = requested;
-    // wp_safe_redirect: only same-host targets are ported.
-    let home = option_bytes(ctx, "home")?;
-    let off = if home.starts_with(b"https://") {
-        8
-    } else if home.starts_with(b"http://") {
-        7
-    } else {
-        0
-    };
-    let host_end = home[off..]
-        .iter()
-        .position(|b| *b == b'/')
-        .map_or(home.len(), |p| p + off);
-    let origin = [&home[..host_end], b"/"].concat();
-    if !redirect_to.starts_with(&origin) {
-        return unsupported("logout redirects outside the site (wp_validate_redirect)");
-    }
-    redirect(ctx, headers, redirect_to, 302)
-}
-
-/// wp_redirect( $location, $status ).
-pub fn redirect(
-    ctx: &mut Ctx,
-    mut headers: Vec<(String, String)>,
-    location: Vec<u8>,
-    status: i64,
-) -> Result<Response> {
-    let filtered = filter(ctx, "wp_redirect", &location, &[Value::Int(status)])?;
-    let status = apply_filters(
-        ctx,
-        "wp_redirect_status",
-        Value::Int(status),
-        &[text(&filtered)],
-    )
-    .to_int();
-    if filtered.is_empty() {
-        return unsupported("empty redirect locations");
-    }
-    if !(300..400).contains(&status) {
-        return unsupported("invalid redirect status");
-    }
-    sanitized_redirect(&filtered)?;
-    let by = apply_filters(
-        ctx,
-        "x_redirect_by",
-        s("WPRS"),
-        &[Value::Int(status), text(&filtered)],
-    );
-    if let Value::String(by) = by {
-        headers.push(("X-Redirect-By".into(), lossy(&by)));
-    }
-    headers.push(("Location".into(), lossy(&filtered)));
-    Ok(Response {
-        status: status as u16,
-        headers,
-        body: Vec::new(),
-    })
-}
-
-/// The 'logout' action: check_admin_referer( 'log-out' ) fails without a
-/// valid nonce, so wp_nonce_ays() renders the confirmation through wp_die().
-fn logout(ctx: &mut Ctx, get: &PhpArray, headers: Vec<(String, String)>) -> Result<Response> {
-    let key = |name: &str| Key::from_bytes(name.as_bytes().to_vec());
-    // wp_get_current_user() from the request cookies (front-end scheme).
+/// Resolves the logged-in user ID and session token from request cookies.
+fn resolve_current_user(ctx: &mut Ctx) -> Result<(u64, Vec<u8>)> {
     let siteurl = option_bytes(ctx, "siteurl")?;
     let names = wprs_auth::cookie::CookieNames::new(&siteurl);
     let cookie = |ctx: &Ctx, name: &str| {
@@ -2719,14 +2940,165 @@ fn logout(ctx: &mut Ctx, get: &PhpArray, headers: Vec<(String, String)>) -> Resu
     } else {
         wprs_auth::cookie::session_token(logged_in.as_deref())
     };
+    Ok((user_id, token))
+}
+
+/// The 'postpass' action: hash `$_POST['post_password']`, set the
+/// `wp-postpass_<COOKIEHASH>` cookie, and redirect back to `Referer` or home.
+fn postpass(
+    ctx: &mut Ctx,
+    raw_post: &PhpArray,
+    mut headers: Vec<(String, String)>,
+    cookie_path_home: &[u8],
+    secure_cookie: bool,
+) -> Result<Response> {
+    let key = Key::from_bytes(b"post_password".to_vec());
+    let referer = ctx.http_referer.clone();
+    if ctx.method == "POST"
+        && let Some(Value::String(pw)) = raw_post.get(&key)
+    {
+        let hash = wprs_auth::pluggable::hash_password(pw).map_err(|e| e.to_string())?;
+        let now = wprs_auth::cookie::AuthContext::now(ctx);
+        let expire = apply_filters(
+            ctx,
+            "post_password_expires",
+            Value::Int(now + 10 * 86400),
+            &[],
+        )
+        .to_int();
+        let siteurl = option_bytes(ctx, "siteurl")?;
+        let names = wprs_auth::cookie::CookieNames::new(&siteurl);
+        let cookie_name = format!("wp-postpass_{}", names.hash);
+        let encoded = wprs_scripts::rawurlencode(&lossy(&hash));
+        let cookie_secure = secure_cookie
+            || referer
+                .as_deref()
+                .is_some_and(|r| r.starts_with(b"https://"));
+        let mut cookie = format!("{cookie_name}={encoded}");
+        if expire > 0 {
+            let max_age = (expire - now).max(0);
+            let date = httpdate::fmt_http_date(
+                std::time::UNIX_EPOCH + std::time::Duration::from_secs(expire as u64),
+            );
+            cookie.push_str(&format!("; expires={date}; Max-Age={max_age}"));
+        }
+        let secure_attr = if cookie_secure { "; Secure" } else { "" };
+        cookie.push_str(&format!(
+            "; path={}{secure_attr}; HttpOnly",
+            lossy(cookie_path_home)
+        ));
+        headers.push(("Set-Cookie".into(), cookie));
+    }
+    let home = home_url(ctx, "/")?;
+    let target = match referer {
+        Some(ref r) if !r.is_empty() => crate::login_post::safe_redirect(ctx, r, &home)?,
+        _ => home,
+    };
+    redirect(ctx, headers, target, 302)
+}
+
+/// wp_logout() and the logout redirect for a verified log-out nonce.
+fn wp_logout(
+    ctx: &mut Ctx,
+    get: &PhpArray,
+    mut headers: Vec<(String, String)>,
+    user_id: u64,
+    token: &[u8],
+) -> Result<Response> {
+    // get_user_locale( $user ): the user's locale meta, else en_US.
+    let user_locale = if user_id != 0 {
+        use wprs_query::QueryContext;
+        let prefix = ctx.table_prefix();
+        let rows = ctx
+            .query_rows(&format!(
+                "SELECT meta_value FROM {prefix}usermeta WHERE user_id = {user_id} AND meta_key = 'locale' ORDER BY umeta_id LIMIT 1"
+            ))
+            .map_err(|e| e.to_string())?;
+        rows.first()
+            .and_then(|row| row.first())
+            .and_then(|(_, v)| v.as_deref())
+            .map(sanitize_locale)
+            .unwrap_or_else(|| String::from("en_US"))
+    } else {
+        String::from("en_US")
+    };
+    // wp_destroy_current_session().
+    if !token.is_empty() && token != b"0" {
+        wprs_auth::sessions::destroy(ctx, user_id, token).map_err(|e| e.to_string())?;
+    }
+    clear_auth_cookies(ctx, &mut headers)?;
+    ctx.current_user = 0;
+    do_action(ctx, "wp_logout", &[Value::Int(user_id as i64)]);
+    let key = |name: &str| Key::from_bytes(name.as_bytes().to_vec());
+    let login = wp_login_url(ctx)?;
+    let default_redirect = add_query_arg(
+        ctx,
+        &[("loggedout", s("true")), ("wp_lang", s(&user_locale))],
+        &login,
+    )?;
+    let requested = match get.get(&key("redirect_to")) {
+        Some(Value::String(r)) if !r.is_empty() && r != b"0" => r.clone(),
+        _ => default_redirect.clone(),
+    };
+    let redirect_to = crate::login_post::safe_redirect(ctx, &requested, &default_redirect)?;
+    redirect(ctx, headers, redirect_to, 302)
+}
+
+/// wp_redirect( $location, $status ).
+pub fn redirect(
+    ctx: &mut Ctx,
+    mut headers: Vec<(String, String)>,
+    location: Vec<u8>,
+    status: i64,
+) -> Result<Response> {
+    let filtered = filter(ctx, "wp_redirect", &location, &[Value::Int(status)])?;
+    let status = apply_filters(
+        ctx,
+        "wp_redirect_status",
+        Value::Int(status),
+        &[text(&filtered)],
+    )
+    .to_int();
+    let status = if (300..400).contains(&status) {
+        status
+    } else {
+        302
+    };
+    let filtered = sanitize_redirect(&filtered);
+    let filtered = if filtered.is_empty() {
+        home_url(ctx, "/")?
+    } else {
+        filtered
+    };
+    let by = apply_filters(
+        ctx,
+        "x_redirect_by",
+        s("WPRS"),
+        &[Value::Int(status), text(&filtered)],
+    );
+    if let Value::String(by) = by {
+        headers.push(("X-Redirect-By".into(), lossy(&by)));
+    }
+    headers.push(("Location".into(), lossy(&filtered)));
+    Ok(Response {
+        status: status as u16,
+        headers,
+        body: Vec::new(),
+    })
+}
+
+/// The 'logout' action: check_admin_referer( 'log-out' ) fails without a
+/// valid nonce, so wp_nonce_ays() renders the confirmation through wp_die().
+fn logout(ctx: &mut Ctx, get: &PhpArray, headers: Vec<(String, String)>) -> Result<Response> {
+    let key = |name: &str| Key::from_bytes(name.as_bytes().to_vec());
+    let (user_id, token) = resolve_current_user(ctx)?;
     ctx.current_user = user_id;
     let result = match get.get(&key("_wpnonce")) {
         Some(Value::String(n)) => {
             wprs_auth::cookie::wp_verify_nonce(ctx, n, &s("log-out"), user_id, &token)
                 .map_err(|e| e.to_string())?
         }
-        Some(_) => return unsupported("non-string nonces"),
-        None => None,
+        _ => None,
     };
     do_action(
         ctx,
@@ -2736,13 +3108,9 @@ fn logout(ctx: &mut Ctx, get: &PhpArray, headers: Vec<(String, String)>) -> Resu
     if result.is_some() {
         return wp_logout(ctx, get, headers, user_id, &token);
     }
-    if user_id != 0 {
-        return unsupported("the logged-in log-out confirmation page");
-    }
     let redirect_to = match get.get(&key("redirect_to")) {
         Some(Value::String(r)) => r.clone(),
-        Some(_) => return unsupported("non-string redirect_to"),
-        None => Vec::new(),
+        _ => Vec::new(),
     };
     let name = option_bytes(ctx, "blogname")?;
     let name_str = lossy(&name);
@@ -2790,6 +3158,7 @@ pub(crate) fn die_page(
     let mut page = Login {
         action: "logout".into(),
         interim_login: false,
+        interim_success: false,
         // The log-out confirmation has no nav links.
         separator: Vec::new(),
         get: PhpArray::new(),

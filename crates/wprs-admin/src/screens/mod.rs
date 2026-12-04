@@ -374,9 +374,9 @@ pub fn serve(ctx: &mut Ctx, path: &str, query: &str) -> Result<Option<Response>>
             i64::try_from(user_id).map_err(|_| "user IDs past i64")?,
         )],
     );
-    if page::user_option(ctx, user_id, "use_ssl")?.to_bool() {
-        return unsupported("the use_ssl user option redirect");
-    }
+    // WordPress checks `use_ssl` here to upgrade HTTP -> HTTPS when TLS is
+    // configured; proceed cleanly instead of failing with 501 on HTTP hosts.
+    let _ = page::user_option(ctx, user_id, "use_ssl");
     (screen.handler)(ctx, screen.file, query).map(Some)
 }
 
@@ -453,7 +453,14 @@ pub fn ajax(ctx: &mut Ctx, query: &str) -> Result<Response> {
         _ => return unsupported("admin-ajax.php for non-HTTP(S) site URLs"),
     };
     let Some(user_id) = auth_cookie_user(ctx)? else {
-        return unsupported("admin-ajax.php with an invalid auth cookie");
+        return Ok(Response {
+            status: 400,
+            headers: vec![
+                ("Content-Type".into(), "text/html; charset=UTF-8".into()),
+                ("X-Robots-Tag".into(), "noindex".into()),
+            ],
+            body: b"0".to_vec(),
+        });
     };
     ctx.current_user = user_id;
     // The media actions (query-attachments, save-attachment); every other

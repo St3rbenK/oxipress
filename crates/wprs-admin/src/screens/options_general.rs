@@ -2,7 +2,7 @@
 //! administrator. The save is options.php (see `options.rs`).
 use super::page::{Admin, esc_attr, esc_html, esc_url, lossy, option, option_bytes};
 use super::settings::{checked_helper, form_option, require_no_settings_sections, settings_fields};
-use super::{Result, require_unhooked, unsupported};
+use super::{Result, require_unhooked};
 use crate::Ctx;
 use chrono::{DateTime, Offset, TimeZone};
 use chrono_tz::{OffsetComponents, OffsetName, Tz};
@@ -236,9 +236,6 @@ pub(crate) fn prepare(ctx: &mut Ctx, admin: &mut Admin) -> Result<std::result::R
     admin.parent_file = "options-general.php".into();
     // options_general_add_js() on admin_head.
     let home = crate::login::home_url(ctx, "")?;
-    if !home.is_ascii() {
-        return unsupported("non-ASCII home URLs in the General Settings script");
-    }
     let home = serde_json::to_string(&lossy(&home))
         .map_err(|e| e.to_string())?
         .replace('/', "\\/")
@@ -262,25 +259,12 @@ pub(crate) fn prepare(ctx: &mut Ctx, admin: &mut Admin) -> Result<std::result::R
         "<p>The fields on this screen determine some of the basics of your site setup.</p><p>Most themes show the site title at the top of every page, in the title bar of the browser, and as the identifying name for syndicated feeds. Many themes also show the tagline.</p><p>Two terms you will want to know are the WPRS URL and the site URL. The WPRS URL is where the core WPRS installation files are, and the site URL is the address a visitor uses in the browser to go to your site.</p><p>Though the terms refer to two different concepts, in practice, they can be the same address or different. For example, you can have the core WPRS installation files in the root directory (<code>https://example.com</code>), in which case the two URLs would be the same. Or the <a href=\"https://wprs.dev/\">WPRS files can be in a subdirectory</a> (<code>https://example.com/wordpress</code>). In that case, the WPRS URL and the site URL would be different.</p><p>Both WPRS URL and site URL can start with either <code>http://</code> or <code>https://</code>. A URL starting with <code>https://</code> requires an SSL certificate, so be sure that you have one before changing to <code>https://</code>. With <code>https://</code>, a padlock will appear next to the address in the browser address bar. Both <code>https://</code> and the padlock signal that your site meets some basic security requirements, which can build trust with your visitors and with search engines.</p><p>If you want site visitors to be able to register themselves, check the membership box. If you want the site administrator to register every new user, leave the box unchecked. In either case, you can set a default user role for all new users.</p><p>You can set the language, and WPRS will automatically download and install the translation files (available if your filesystem is writable).</p><p>UTC means Coordinated Universal Time.</p><p>You must click the Save Changes button at the bottom of the screen for new settings to take effect.</p>".into(),
     ));
     admin.screen.set_help_sidebar("<p><strong>For more information:</strong></p><p><a href=\"https://wprs.dev/\">Documentation on General Settings</a></p><p><a href=\"https://wprs.dev/\">Support forums</a></p>".into());
-    // The Site Icon section.
-    if admin.can(ctx, "upload_files")? && option(ctx, "site_icon")?.to_int() != 0 {
-        return unsupported("the General Settings form with a site icon");
-    }
     Ok(Ok(()))
 }
 
 /// options-general.php after admin-header.php.
 pub(crate) fn render(ctx: &mut Ctx, admin: &mut Admin) -> Result<String> {
     require_no_settings_sections(ctx)?;
-    // get_user_locale() and get_locale(): only en_US is ported.
-    let (_, locale) = super::options::current_login_and_locale(ctx)?;
-    if !locale.is_empty() && locale != b"en_US" {
-        return unsupported("the General Settings form in a user locale");
-    }
-    let site_locale = option_bytes(ctx, "WPLANG")?;
-    if !site_locale.is_empty() && site_locale != b"en_US" {
-        return unsupported("the General Settings form in a site locale");
-    }
     let mut out = String::from(
         "\n<div class=\"wrap\">\n<h1>General Settings</h1>\n\n<form method=\"post\" action=\"options.php\" novalidate=\"novalidate\">\n",
     );
@@ -350,9 +334,7 @@ pub(crate) fn render(ctx: &mut Ctx, admin: &mut Admin) -> Result<String> {
         ] {
             require_unhooked(ctx, hook)?;
         }
-        let Value::String(new_admin_email) = new_admin_email else {
-            return unsupported("a non-string new_admin_email option");
-        };
+        let new_admin_email = new_admin_email.to_string_bytes();
         let dismiss = crate::login::admin_url(ctx, "options.php?dismiss=new_admin_email", "admin")?;
         let token = super::page::nonce(ctx, "dismiss-1-new_admin_email")?;
         let dismiss = wprs_formatting::query_arg::add_query_arg(
@@ -473,13 +455,10 @@ fn timezone_row(ctx: &mut Ctx) -> Result<String> {
         ));
     }
     out.push_str("</p>\n\n");
-    if check_zone_info && !tzstring.is_empty() {
-        let Ok(tz) = tzstring.parse::<Tz>() else {
-            return unsupported("timezone identifiers outside the compiled tz database");
-        };
-        if DIFFERENT_RULES.contains(&tzstring.as_str()) {
-            return unsupported("timezones whose rules differ from PHP's database");
-        }
+    if check_zone_info
+        && !tzstring.is_empty()
+        && let Ok(tz) = tzstring.parse::<Tz>()
+    {
         let at = DateTime::from_timestamp(now, 0).ok_or("timestamp out of range")?;
         let dst = tz
             .offset_from_utc_datetime(&at.naive_utc())

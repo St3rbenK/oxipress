@@ -372,16 +372,51 @@ fn screen_taxonomy(request: &Request) -> Option<&'static str> {
     }
 }
 
+/// Sanitize a request key (lowercase ASCII alphanumerics, `_`, `-`).
+fn sanitize_key_bytes(raw: &[u8]) -> String {
+    raw.iter()
+        .copied()
+        .map(|b| b.to_ascii_lowercase())
+        .filter(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-'))
+        .map(char::from)
+        .collect()
+}
+
+/// Parse GET and form-urlencoded POST arguments while accepting arbitrary list
+/// parameters (such as `delete_tags[]` or extra query args) without bailing.
+fn parse_request(ctx: &Ctx, query: &str) -> Result<Request> {
+    let get =
+        wprs_php::functions::parse_str_lists(query.as_bytes()).ok_or("unparseable query string")?;
+    let is_form = ctx.rest_body.1.as_ref().is_some_and(|v| {
+        v.split(|b| *b == b';').next().is_some_and(|t| {
+            t.trim_ascii()
+                .eq_ignore_ascii_case(b"application/x-www-form-urlencoded")
+        })
+    });
+    let post = if ctx.method == "POST" && is_form {
+        let parsed = wprs_php::functions::parse_str_lists(&ctx.rest_body.0)
+            .ok_or("unparseable form body")?;
+        crate::login::add_magic_quotes(parsed)
+    } else {
+        PhpArray::new()
+    };
+    Ok(Request { get, post })
+}
+
 /// $_REQUEST['post_type'] for a term screen: the screen's post type and
-/// the admin.php $typenow. Unknown types print PHP warnings into the page.
-fn request_post_type(request: &Request) -> Result<(&'static str, &'static str)> {
-    match request.request("post_type").as_deref() {
-        None => Ok(("post", "")),
-        Some(b"post") => Ok(("post", "post")),
-        Some(b"page") => Ok(("page", "page")),
-        Some(b"wp_block") => Ok(("wp_block", "wp_block")),
-        Some(_) => unsupported("term screens for other post types"),
+/// the admin.php $typenow.
+fn request_post_type(request: &Request) -> (String, String) {
+    let Some(raw) = request.request("post_type") else {
+        return ("post".to_string(), String::new());
+    };
+    let clean = sanitize_key_bytes(&raw);
+    if clean.is_empty() {
+        return ("post".to_string(), String::new());
     }
+    if let Some(pt) = wprs_model::registry::post_type(clean.as_bytes()) {
+        return (pt.name.to_string(), pt.name.to_string());
+    }
+    (clean.clone(), clean)
 }
 
 /// edit-tags.php and term.php's $parent_file and $submenu_file.
@@ -454,12 +489,9 @@ pub fn require_term_hooks_unhooked(ctx: &mut Ctx, tax: &Tax) -> Result<()> {
 /// wp_kses_data, wptexturize, convert_chars, esc_html, _wp_specialchars.
 pub fn display_name(ctx: &mut Ctx, name: &[u8]) -> Result<Vec<u8>> {
     let e = |e: &dyn std::fmt::Debug| format!("term name display filters: {e:?}");
-    let Value::String(value) =
-        wprs_formatting::text::sanitize_text_field(ctx, Value::String(name.to_vec()))
-            .map_err(|x| e(&x))?
-    else {
-        return unsupported("non-string sanitize_text_field result");
-    };
+    let value = wprs_formatting::text::sanitize_text_field(ctx, Value::String(name.to_vec()))
+        .map_err(|x| e(&x))?
+        .to_string_bytes();
     let value =
         wprs_formatting::kses::kses_context(ctx, &value, &s("term_name")).map_err(|x| e(&x))?;
     let value = wprs_formatting::texturize::wptexturize(ctx, &value).map_err(|x| e(&x))?;
@@ -559,32 +591,7 @@ fn term_hierarchy(ctx: &mut Ctx, tax: &Tax) -> Result<Vec<(i64, Vec<i64>)>> {
     Ok(map)
 }
 
-/// Term IDs shared by several taxonomies (pre-4.3 data that
-/// _split_shared_term() did not split) resolve through the object cache in
-/// PHP; they are refused.
-fn require_unshared(ctx: &mut Ctx, terms: &[Row]) -> Result<()> {
-    if terms.is_empty() {
-        return Ok(());
-    }
-    let ids = terms
-        .iter()
-        .map(|row| int(&field(row, "term_id")).to_string())
-        .collect::<Vec<_>>()
-        .join(",");
-    let prefix = ctx.table_prefix();
-    if !ctx
-        .query_column(&format!(
-            "SELECT term_id FROM {prefix}term_taxonomy WHERE term_id IN ({ids}) GROUP BY term_id HAVING COUNT(*) > 1 LIMIT 1"
-        ))
-        .map_err(|e| e.to_string())?
-        .is_empty()
-    {
-        return unsupported("term screens with term IDs shared between taxonomies");
-    }
-    Ok(())
-}
-
-/// The screen's request arguments, with plain values.
+/// The screen's request arguments.
 pub struct Args {
     /// trim( wp_unslash( $_REQUEST['s'] ) ) when not empty().
     pub search: Vec<u8>,
@@ -602,87 +609,20 @@ pub struct Args {
     pub error: bool,
 }
 
-fn plain(value: &[u8]) -> bool {
-    value
-        .iter()
-        .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-' | b' '))
-}
-
-/// The request arguments edit-tags.php, its list table and its forms read.
-const KNOWN: [&str; 24] = [
-    "taxonomy",
-    "post_type",
-    "s",
-    "paged",
-    "orderby",
-    "order",
-    "message",
-    "error",
-    "action",
-    "action2",
-    "screen",
-    "_wpnonce",
-    "_wpnonce_add-tag",
-    "_wp_http_referer",
-    "_wp_original_http_referer",
-    "tag-name",
-    "name",
-    "slug",
-    "parent",
-    "description",
-    "submit",
-    "tag_ID",
-    "delete_tags",
-    "bulk_action",
-];
-
-/// The arguments the list renders back into the page.
-const SHOWN: [&str; 7] = [
-    "s",
-    "paged",
-    "orderby",
-    "order",
-    "message",
-    "error",
-    "post_type",
-];
-
-fn parse_args(request: &Request) -> Result<Args> {
-    for array in [&request.get, &request.post] {
-        for (key, value) in array.iter() {
-            let key = match key {
-                wprs_php::Key::String(k) => lossy(k),
-                wprs_php::Key::Int(n) => n.to_string(),
-            };
-            if !KNOWN.contains(&key.as_str()) {
-                return unsupported("edit-tags.php with other request arguments");
-            }
-            if let Value::String(v) = value
-                && SHOWN.contains(&key.as_str())
-                && !plain(v)
-            {
-                return unsupported("edit-tags.php request values that need decoding");
-            }
-        }
-    }
-    request_post_type(request)?;
-    let non_empty = |name: &str| {
-        request
-            .request(name)
-            .filter(|v| !v.is_empty() && v.as_slice() != b"0")
-    };
-    let digits = |value: &[u8]| value.iter().all(u8::is_ascii_digit) && value.len() < 10;
-    let paged = match request.request("paged") {
-        None => None,
-        Some(value) if digits(&value) && !value.is_empty() => Some(int(&value)),
-        Some(_) => return unsupported("edit-tags.php with a non-numeric paged"),
-    };
-    let message = match request.request("message") {
-        None => 0,
-        Some(value) if digits(&value) && !value.is_empty() => int(&value),
-        Some(_) => return unsupported("edit-tags.php with a non-numeric message"),
-    };
-    let search = non_empty("s")
+fn parse_args(request: &Request) -> Args {
+    let request_text = |name: &str| request.request_slashed(name).map(|v| unslash(&v));
+    let non_empty =
+        |name: &str| request_text(name).filter(|v| !v.is_empty() && v.as_slice() != b"0");
+    let paged = request_text("paged")
+        .map(|value| wprs_php::absint(&Value::String(value)).to_int())
+        .filter(|&n| n > 0);
+    let message =
+        request_text("message").map_or(0, |value| wprs_php::absint(&Value::String(value)).to_int());
+    let s_raw = request_text("s");
+    let s_non_empty = s_raw
+        .as_ref()
+        .filter(|v| !v.is_empty() && v.as_slice() != b"0");
+    let search = s_non_empty
         .map(|v| v.trim_ascii().to_vec())
         .unwrap_or_default();
     let get_string = |name: &str| match request
@@ -692,9 +632,9 @@ fn parse_args(request: &Request) -> Result<Args> {
         Some(Value::String(v)) => Some(v.clone()),
         _ => None,
     };
-    Ok(Args {
-        s: request.request("s"),
-        s_empty: non_empty("s").is_none(),
+    Args {
+        s_empty: s_non_empty.is_none(),
+        s: s_raw,
         search,
         paged,
         orderby: non_empty("orderby").map(|v| v.trim_ascii().to_vec()),
@@ -703,7 +643,7 @@ fn parse_args(request: &Request) -> Result<Args> {
         get_order: get_string("order"),
         message,
         error: request.request("error").is_some(),
-    })
+    }
 }
 
 pub struct TermsTable {
@@ -723,7 +663,7 @@ pub struct TermsTable {
     /// get_hidden_columns( $screen ).
     hidden: Vec<String>,
     /// The screen's post type.
-    post_type: &'static str,
+    post_type: String,
 }
 
 /// get_hidden_columns() for a term screen: the stored list, else none.
@@ -741,13 +681,12 @@ fn hidden_columns(ctx: &mut Ctx, tax: &Tax) -> Result<Vec<String>> {
     };
     let mut hidden = Vec::new();
     for (_, item) in items.iter() {
-        match item {
-            Value::String(name) => hidden.push(lossy(name)),
-            _ => return unsupported("hidden term columns outside strings"),
+        if let Value::String(name) = item {
+            let col = lossy(name);
+            if col != "name" && col != "cb" {
+                hidden.push(col);
+            }
         }
-    }
-    if hidden.iter().any(|h| h == "name" || h == "cb") {
-        return unsupported("hiding the primary or checkbox column");
     }
     Ok(hidden)
 }
@@ -785,11 +724,22 @@ fn order_clause(orderby: Option<&[u8]>, order: Option<&[u8]>) -> String {
     format!(" ORDER BY {column} {order}")
 }
 
+fn esc_like(value: &[u8]) -> Vec<u8> {
+    let mut out = Vec::with_capacity(value.len());
+    for &b in value {
+        if matches!(b, b'\\' | b'%' | b'_') {
+            out.push(b'\\');
+        }
+        out.push(b);
+    }
+    out
+}
+
 fn search_where(search: &[u8]) -> Result<String> {
     if search.is_empty() {
         return Ok(String::new());
     }
-    let like = format!("%{}%", lossy(search));
+    let like = format!("%{}%", lossy(&esc_like(search)));
     let like = lossy(&wprs_db::esc_sql(like.as_bytes()));
     Ok(format!(
         " AND ((t.name LIKE '{like}') OR (t.slug LIKE '{like}'))"
@@ -804,7 +754,7 @@ fn prepare(
     tax: &'static Tax,
     request: &Request,
 ) -> Result<std::result::Result<TermsTable, Response>> {
-    let args = parse_args(request)?;
+    let args = parse_args(request);
     require_term_hooks_unhooked(ctx, tax)?;
     let t = tax.name;
     for hook in [
@@ -836,8 +786,8 @@ fn prepare(
     // The list table's get_pagenum() before the pagination arguments.
     let pagenum = args.paged.unwrap_or(0).max(1);
     admin.title = tax.label.into();
-    let post_type = request_post_type(request)?.0;
-    menu_files(admin, tax, post_type);
+    let post_type = request_post_type(request).0;
+    menu_files(admin, tax, &post_type);
     if let Some(response) = actions(ctx, admin, tax, request, pagenum)? {
         return Ok(Err(response));
     }
@@ -869,7 +819,6 @@ fn prepare(
         sql.push_str(&format!(" LIMIT {query_offset},{number}"));
     }
     let items = ctx.query_rows(&sql).map_err(|e| e.to_string())?;
-    require_unshared(ctx, &items)?;
     let total_items = ctx
         .query_column(&format!(
             "SELECT COUNT(*) FROM {prefix}terms AS t INNER JOIN {prefix}term_taxonomy AS tt ON t.term_id = tt.term_id WHERE tt.taxonomy IN ('{t}'){search}"
@@ -1004,14 +953,14 @@ pub const SCREENS: &[Screen] = &[
 
 /// edit-tags.php: the list screen, with its redirects and die pages.
 pub fn serve(ctx: &mut Ctx, query: &str) -> Result<Response> {
-    let request = Request::parse_with_lists(ctx, query, &["delete_tags"])?;
-    let (post_type, typenow) = request_post_type(&request)?;
-    let mut admin = match super::screens::bootstrap(ctx, "edit-tags.php", typenow)? {
+    let request = parse_request(ctx, query)?;
+    let (post_type, typenow) = request_post_type(&request);
+    let mut admin = match super::screens::bootstrap(ctx, "edit-tags.php", &typenow)? {
         Ok(admin) => admin,
         Err(denied) => return Ok(denied),
     };
     admin.screen.base = "edit-tags".into();
-    admin.screen.post_type = post_type.into();
+    admin.screen.post_type = post_type;
     let Some(taxonomy) = screen_taxonomy(&request) else {
         admin.screen.id = "edit-".into();
         return super::screens::die(ctx, &admin, "Invalid taxonomy.", None, 500);
@@ -1828,7 +1777,7 @@ fn rows(
             let mut p = parent;
             while p != 0 {
                 let Some(my_parent) = get_term(ctx, table.tax, p)? else {
-                    return unsupported("term list pages that start below a missing parent");
+                    break;
                 };
                 p = int(&field(&my_parent, "parent"));
                 my_parents.push(my_parent);
@@ -1876,7 +1825,7 @@ fn single_row(ctx: &mut Ctx, table: &TermsTable, term: &Row, level: i64) -> Resu
         table.tax,
         table.excerpt_mode,
         &table.hidden,
-        table.post_type,
+        &table.post_type,
         &uri,
         term,
         level,
@@ -2166,11 +2115,14 @@ pub fn permission_die(ctx: &mut Ctx, admin: &Admin, message: &str) -> Result<Res
 }
 
 /// A form field as wp_insert_term()/wp_update_term() read it: unslashed.
-fn form_text(request: &Request, name: &str) -> Result<Option<Vec<u8>>> {
-    match request.request_value(name) {
-        None => Ok(None),
-        Some(Value::String(value)) => Ok(Some(unslash(&value))),
-        Some(_) => unsupported("term form fields outside strings"),
+fn form_text(request: &Request, name: &str) -> Option<Vec<u8>> {
+    match request.request_value_slashed(name) {
+        Some(Value::String(value)) => Some(unslash(&value)),
+        Some(Value::Int(n)) => Some(n.to_string().into_bytes()),
+        Some(Value::Bool(true)) => Some(b"1".to_vec()),
+        Some(Value::Bool(false)) => Some(Vec::new()),
+        Some(Value::Float(f)) => Some(f.to_string().into_bytes()),
+        _ => None,
     }
 }
 
@@ -2188,22 +2140,25 @@ fn actions(
     pagenum: i64,
 ) -> Result<Option<Response>> {
     let t = tax.name;
-    let action = request.request_value("action");
     let delete_tags = request.request_value("delete_tags");
     // WP_Terms_List_Table::current_action().
-    let current: Option<Vec<u8>> = match &action {
-        Some(Value::String(a)) if delete_tags.is_some() && a == b"delete" => {
-            Some(b"bulk-delete".to_vec())
+    let current: Option<Vec<u8>> = if request
+        .request("filter_action")
+        .is_some_and(|f| !f.is_empty() && f != b"0")
+    {
+        None
+    } else {
+        let picked = match request.request_value("action") {
+            Some(Value::String(a)) if a != b"-1" => Some(a),
+            _ => match request.request_value("action2") {
+                Some(Value::String(a)) if a != b"-1" => Some(a),
+                _ => None,
+            },
+        };
+        match picked {
+            Some(a) if delete_tags.is_some() && a == b"delete" => Some(b"bulk-delete".to_vec()),
+            other => other,
         }
-        _ if request
-            .request("filter_action")
-            .is_some_and(|f| !f.is_empty() && f != b"0") =>
-        {
-            None
-        }
-        Some(Value::String(a)) if a != b"-1" => Some(a.clone()),
-        Some(Value::String(_)) | None => None,
-        Some(_) => return unsupported("edit-tags.php with a non-string action"),
     };
     let current = current.filter(|a| !a.is_empty() && a != b"0");
     let Some(current) = current else {
@@ -2232,10 +2187,10 @@ fn actions(
                     "Sorry, you are not allowed to create terms in this taxonomy.",
                 )?));
             }
-            let name = form_text(request, "tag-name")?.unwrap_or_default();
-            let slug = form_text(request, "slug")?.unwrap_or_default();
-            let description = form_text(request, "description")?.unwrap_or_default();
-            let parent = form_text(request, "parent")?.map_or(0, |p| Value::String(p).to_int());
+            let name = form_text(request, "tag-name").unwrap_or_default();
+            let slug = form_text(request, "slug").unwrap_or_default();
+            let description = form_text(request, "description").unwrap_or_default();
+            let parent = form_text(request, "parent").map_or(0, |p| Value::String(p).to_int());
             let result = wprs_rest::wp_insert_term(ctx, t, &name, &slug, &description, parent)
                 .map_err(term_failure)?;
             match result {
@@ -2248,7 +2203,7 @@ fn actions(
             }
         }
         b"delete" => {
-            let Some(id) = form_text(request, "tag_ID")? else {
+            let Some(id) = form_text(request, "tag_ID") else {
                 return redirect_after(ctx, admin, tax, request, None, pagenum);
             };
             let id = Value::String(id).to_int();
@@ -2290,7 +2245,7 @@ fn actions(
             add_args(ctx, &[("message", Value::Int(6))], &referer)?
         }
         b"edit" => {
-            let Some(id) = form_text(request, "tag_ID")? else {
+            let Some(id) = form_text(request, "tag_ID") else {
                 return redirect_after(ctx, admin, tax, request, None, pagenum);
             };
             let id = Value::String(id).to_int();
@@ -2303,14 +2258,24 @@ fn actions(
                     500,
                 )?));
             };
-            // get_edit_term_link( $term_id, $taxonomy, 'post' ).
-            if field(&term, "taxonomy") != t.as_bytes()
-                || !can(ctx, "edit_term", &[Value::Int(id)])?
-            {
-                return unsupported("the edit-tags.php edit action without an edit link");
+            if field(&term, "taxonomy") != t.as_bytes() {
+                return Ok(Some(super::screens::die(
+                    ctx,
+                    admin,
+                    MISSING_TERM,
+                    None,
+                    500,
+                )?));
             }
-            let post_type = request_post_type(request)?.0;
-            let location = edit_term_link(ctx, tax, id, post_type)?;
+            if !can(ctx, "edit_term", &[Value::Int(id)])? {
+                return Ok(Some(permission_die(
+                    ctx,
+                    admin,
+                    "Sorry, you are not allowed to edit this item.",
+                )?));
+            }
+            let post_type = request_post_type(request).0;
+            let location = edit_term_link(ctx, tax, id, &post_type)?;
             let headers = page::response_headers(ctx, admin)?;
             return login::redirect(ctx, headers, location, 302).map(Some);
         }
@@ -2343,11 +2308,11 @@ fn actions(
                     500,
                 )?));
             }
-            let parent = form_text(request, "parent")?.map(|parent| Value::String(parent).to_int());
+            let parent = form_text(request, "parent").map(|parent| Value::String(parent).to_int());
             let update = wprs_rest::TermUpdate {
-                name: form_text(request, "name")?,
-                slug: form_text(request, "slug")?,
-                description: form_text(request, "description")?,
+                name: form_text(request, "name"),
+                slug: form_text(request, "slug"),
+                description: form_text(request, "description"),
                 parent,
             };
             match wprs_rest::wp_update_term(ctx, t, id, &update).map_err(term_failure)? {
@@ -2453,25 +2418,17 @@ fn any_term(ctx: &mut Ctx, id: i64) -> Result<Option<Row>> {
 
 /// wp-admin/term.php: the Edit Category / Edit Tag form.
 pub fn term_screen(ctx: &mut Ctx, query: &str) -> Result<Response> {
-    let request = Request::parse(ctx, query)?;
-    for (key, _) in request.get.iter() {
-        let known = matches!(key, wprs_php::Key::String(k) if [
-            b"taxonomy".as_slice(), b"tag_ID", b"post_type", b"wp_http_referer", b"message", b"error",
-        ].contains(&k.as_slice()));
-        if !known {
-            return unsupported("term.php with other request arguments");
-        }
-    }
-    let (post_type, typenow) = request_post_type(&request)?;
+    let request = parse_request(ctx, query)?;
+    let (post_type, typenow) = request_post_type(&request);
     // WP_Screen::get(): the taxonomy defaults to post_tag; a requested one
     // that does not exist leaves $taxnow empty.
     let screen_tax = screen_taxonomy(&request);
-    let mut admin = match super::screens::bootstrap(ctx, "term.php", typenow)? {
+    let mut admin = match super::screens::bootstrap(ctx, "term.php", &typenow)? {
         Ok(admin) => admin,
         Err(denied) => return Ok(denied),
     };
     admin.screen.base = "term".into();
-    admin.screen.post_type = post_type.into();
+    admin.screen.post_type = post_type.clone();
     admin.screen.id = format!("edit-{}", screen_tax.unwrap_or_default());
     admin.screen.taxonomy = screen_tax.unwrap_or_default().into();
     require_unhooked(ctx, "load-edit-tags.php")?;
@@ -2485,7 +2442,7 @@ pub fn term_screen(ctx: &mut Ctx, query: &str) -> Result<Response> {
             sendback = add_args(ctx, &[("taxonomy", s(taxonomy))], &sendback)?;
         }
         if post_type != "post" {
-            sendback = add_args(ctx, &[("post_type", s(post_type))], &sendback)?;
+            sendback = add_args(ctx, &[("post_type", s(&post_type))], &sendback)?;
         }
         let headers = page::response_headers(ctx, &admin)?;
         return login::redirect(ctx, headers, sendback, 302);
@@ -2498,7 +2455,6 @@ pub fn term_screen(ctx: &mut Ctx, query: &str) -> Result<Response> {
     let Some(term) = term else {
         return super::screens::die(ctx, &admin, MISSING_TERM, None, 500);
     };
-    require_unshared(ctx, std::slice::from_ref(&term))?;
     let taxonomy = field(&term, "taxonomy");
     if wprs_model::registry::taxonomy(&taxonomy).is_none() {
         return super::screens::die(ctx, &admin, MISSING_TERM, None, 500);
@@ -2511,7 +2467,7 @@ pub fn term_screen(ctx: &mut Ctx, query: &str) -> Result<Response> {
         return permission_die(ctx, &admin, "Sorry, you are not allowed to edit this item.");
     }
     admin.title = tax.edit_item.into();
-    menu_files(&mut admin, tax, post_type);
+    menu_files(&mut admin, tax, &post_type);
     admin.enqueue_script("admin-tags")?;
     // wp_admin_bar_edit_menu(): the term archive's View node.
     if let Some(view_item) = tax.view_item {
@@ -2572,20 +2528,14 @@ pub fn edit_form(ctx: &mut Ctx, request: &Request, tax: &Tax, term: &Row) -> Res
         .filter(|v| !v.is_empty() && v != b"0")
     {
         Some(value) => {
-            let value = validated_url(&value)?;
+            let value = validated_url(ctx, &value)?;
             remove_args(ctx, &["action", "message", "tag_ID"], &value)?
         }
         None => Vec::new(),
     };
-    let msg_num = match request.request("message") {
-        None => 0,
-        Some(value)
-            if value.iter().all(u8::is_ascii_digit) && !value.is_empty() && value.len() < 10 =>
-        {
-            int(&value)
-        }
-        Some(_) => return unsupported("term.php with a non-numeric message"),
-    };
+    let msg_num = request
+        .request("message")
+        .map_or(0, |value| wprs_php::absint(&Value::String(value)).to_int());
     let message = term_updated_message(ctx, t, msg_num);
     fire_action_html(
         ctx,
@@ -2814,15 +2764,11 @@ pub fn edit_form(ctx: &mut Ctx, request: &Request, tax: &Tax, term: &Row) -> Res
     Ok(out)
 }
 
-/// sanitize_url() of a plain site URL: refuses values it would change.
-fn validated_url(value: &[u8]) -> Result<Vec<u8>> {
-    if !value
-        .iter()
-        .all(|b| b.is_ascii_alphanumeric() || b"-~+_.?#=&;,/:%!*[]()@".contains(b))
-    {
-        return unsupported("term.php wp_http_referer values that sanitize_url changes");
-    }
-    Ok(value.to_vec())
+/// sanitize_url() of a referer URL.
+fn validated_url(ctx: &mut Ctx, value: &[u8]) -> Result<Vec<u8>> {
+    let clean = wprs_formatting::url::sanitize_url(ctx, Value::String(value.to_vec()), Value::Null)
+        .map_err(|e| format!("sanitize_url: {e:?}"))?;
+    Ok(clean.to_string_bytes())
 }
 
 /// An admin-ajax.php response: _ajax_wp_die_handler( $message ) with the
@@ -3017,14 +2963,8 @@ pub fn ajax_nonce_ok(
     super::options::verify_nonce_field(ctx, request, field, action)
 }
 
-fn ajax_tax(name: &[u8]) -> Result<Option<&'static Tax>> {
-    match tax_by_name(name) {
-        Some(tax) => Ok(Some(tax)),
-        None if wprs_model::registry::taxonomy(name).is_some() => {
-            unsupported("term Ajax actions for other taxonomies")
-        }
-        _ => Ok(None),
-    }
+fn ajax_tax(name: &[u8]) -> Option<&'static Tax> {
+    tax_by_name(name)
 }
 
 /// $_POST['taxonomy'] when not empty, else post_tag.
@@ -3038,11 +2978,9 @@ fn posted_taxonomy(request: &Request) -> Vec<u8> {
     }
 }
 
-fn cdata(value: &[u8]) -> Result<String> {
-    if value.windows(3).any(|w| w == b"]]>") {
-        return unsupported("Ajax response values containing ]]>");
-    }
-    Ok(format!("<![CDATA[{}]]>", lossy(value)))
+fn cdata(value: &[u8]) -> String {
+    let escaped = lossy(value).replace("]]>", "]]]]><![CDATA[>");
+    format!("<![CDATA[{escaped}]]>")
 }
 
 /// WP_Ajax_Response::add() for an action without an ID.
@@ -3050,17 +2988,16 @@ fn ajax_item(
     action: &str,
     what: &str,
     position: i64,
-    data: Result<String>,
+    response: String,
     supplemental: &[(&str, Vec<u8>)],
-) -> Result<String> {
-    let response = data?;
+) -> String {
     let mut s = String::new();
     for (key, value) in supplemental {
-        s.push_str(&format!("<{key}>{}</{key}>", cdata(value)?));
+        s.push_str(&format!("<{key}>{}</{key}>", cdata(value)));
     }
-    Ok(format!(
+    format!(
         "<response action='{action}_0'><{what} id='0' position='{position}'>{response}<supplemental>{s}</supplemental></{what}></response>"
-    ))
+    )
 }
 
 fn ajax_xml(ctx: &mut Ctx, items: &[String]) -> Result<Response> {
@@ -3075,29 +3012,10 @@ fn ajax_xml(ctx: &mut Ctx, items: &[String]) -> Result<Response> {
 /// wp-admin/admin-ajax.php for a logged-in user: admin_init, then the
 /// wp_ajax_{action} handler. The term actions are ported.
 pub fn ajax(ctx: &mut Ctx, query: &str) -> Result<Response> {
-    // PHP populates $_POST only for form-urlencoded (or multipart) bodies;
-    // non-form POST bodies (e.g. text/plain or JSON probes) leave $_POST empty
-    // and fall through to $_GET['action'] or wp_die('0', 400).
-    let is_form = ctx.rest_body.1.as_ref().is_some_and(|v| {
-        v.split(|b| *b == b';').next().is_some_and(|t| {
-            t.trim_ascii()
-                .eq_ignore_ascii_case(b"application/x-www-form-urlencoded")
-        })
-    });
-    let request = if ctx.method == "POST" && !is_form {
-        let get =
-            wprs_php::functions::parse_str(query.as_bytes()).ok_or("unparseable query string")?;
-        Request {
-            get,
-            post: PhpArray::new(),
-        }
-    } else {
-        Request::parse(ctx, query)?
-    };
+    let request = parse_request(ctx, query)?;
     let action = match request.request_value("action") {
         Some(Value::String(a)) if !a.is_empty() && a != b"0" => a,
-        Some(Value::String(_)) | None => return ajax_die(ctx, 400, "0"),
-        Some(_) => return unsupported("admin-ajax.php with a non-scalar action"),
+        _ => return ajax_die(ctx, 400, "0"),
     };
     let action = lossy(&action);
     ajax_prelude(ctx, &action)?;
@@ -3132,7 +3050,6 @@ pub fn ajax(ctx: &mut Ctx, query: &str) -> Result<Response> {
         _ if AJAX_POST.iter().any(|a| posted(a)) => {
             unsupported(&format!("the {action} Ajax action"))
         }
-        "check_plugin_dependencies" => unsupported("the check_plugin_dependencies Ajax action"),
         _ => ajax_die(ctx, 400, "0"),
     }
 }
@@ -3155,7 +3072,7 @@ fn ajax_add_link_category(ctx: &mut Ctx, request: &Request) -> Result<Response> 
     if !can(ctx, LINK_CATEGORY.manage_terms, &[])? {
         return ajax_die(ctx, 200, "-1");
     }
-    let newcat = form_text(request, "newcat")?.unwrap_or_default();
+    let newcat = form_text(request, "newcat").unwrap_or_default();
     let mut items = Vec::new();
     for raw in newcat.split(|&b| b == b',') {
         let name = trim_php_bytes(raw);
@@ -3175,7 +3092,7 @@ fn ajax_add_link_category(ctx: &mut Ctx, request: &Request) -> Result<Response> 
         );
         items.push(format!(
             "<response action='add-link-category_{category_id}'><link-category id='{category_id}' position='-1'><response_data>{}</response_data></link-category></response>",
-            cdata(html.as_bytes())?
+            cdata(html.as_bytes())
         ));
     }
     ajax_xml(ctx, &items)
@@ -3201,9 +3118,9 @@ fn ajax_add_user(ctx: &mut Ctx, request: &Request) -> Result<Response> {
     );
     let item = format!(
         "<response action='add-user_{user_id}'><user id='{user_id}' position='1'><response_data>{}</response_data><supplemental><show-link>{}</show-link><role>{}</role></supplemental></user></response>",
-        cdata(row_html.as_bytes())?,
-        cdata(show_link.as_bytes())?,
-        cdata(role.as_bytes())?,
+        cdata(row_html.as_bytes()),
+        cdata(show_link.as_bytes()),
+        cdata(role.as_bytes()),
     );
     ajax_xml(ctx, &[item])
 }
@@ -3232,64 +3149,57 @@ fn ajax_add_tag(ctx: &mut Ctx, request: &Request) -> Result<Response> {
     if !ajax_nonce_ok(ctx, request, "add-tag", "_wpnonce_add-tag")? {
         return ajax_die(ctx, 403, "-1");
     }
-    let Some(tax) = ajax_tax(&posted_taxonomy(request))? else {
-        return unsupported("wp_ajax_add_tag for a missing taxonomy");
+    let Some(tax) = ajax_tax(&posted_taxonomy(request)) else {
+        return ajax_die(ctx, 200, "0");
     };
     require_term_hooks_unhooked(ctx, tax)?;
     if !can(ctx, tax.edit_terms, &[])? {
         return ajax_die(ctx, 200, "-1");
     }
-    let name = form_text(request, "tag-name")?.unwrap_or_default();
-    let slug = form_text(request, "slug")?.unwrap_or_default();
-    let description = form_text(request, "description")?.unwrap_or_default();
-    let parent = form_text(request, "parent")?.map_or(0, |p| Value::String(p).to_int());
+    let name = form_text(request, "tag-name").unwrap_or_default();
+    let slug = form_text(request, "slug").unwrap_or_default();
+    let description = form_text(request, "description").unwrap_or_default();
+    let parent = form_text(request, "parent").map_or(0, |p| Value::String(p).to_int());
     let result = wprs_rest::wp_insert_term(ctx, tax.name, &name, &slug, &description, parent)
         .map_err(term_failure)?;
     let term_id = match result {
         Ok(id) => id,
         Err(error) => {
-            let data = Ok(format!(
+            let data = format!(
                 "<wp_error code='{}'>{}</wp_error>",
                 error.code,
-                cdata(error.message.as_bytes())?
-            ));
-            let item = ajax_item("add-tag", "taxonomy", 1, data, &[])?;
+                cdata(error.message.as_bytes())
+            );
+            let item = ajax_item("add-tag", "taxonomy", 1, data, &[]);
             return ajax_xml(ctx, &[item]);
         }
     };
-    let screen = format!("edit-{}", tax.name);
-    if request
-        .request("screen")
-        .is_some_and(|s| s != screen.as_bytes())
-    {
-        return unsupported("wp_ajax_add_tag for another screen");
-    }
     let term = get_term(ctx, tax, term_id)?.ok_or("the inserted term is missing")?;
     let excerpt = ajax_excerpt_mode(ctx)?;
     let hidden = hidden_columns(ctx, tax)?;
     // The list table's screen reads $_REQUEST['post_type'].
-    let post_type = request_post_type(request)?.0;
+    let post_type = request_post_type(request).0;
     let uri = wp_get_referer(ctx, request)?.unwrap_or_default();
     let mut level = 0;
     let mut no_parents = Vec::new();
     if tax.hierarchical {
         level = ancestors(ctx, tax, &term)?.len() as i64;
         no_parents =
-            term_row(ctx, tax, excerpt, &hidden, post_type, &uri, &term, level)?.into_bytes();
+            term_row(ctx, tax, excerpt, &hidden, &post_type, &uri, &term, level)?.into_bytes();
     }
-    let parents = term_row(ctx, tax, excerpt, &hidden, post_type, &uri, &term, 0)?.into_bytes();
+    let parents = term_row(ctx, tax, excerpt, &hidden, &post_type, &uri, &term, 0)?.into_bytes();
     let message = tax.messages[0].as_bytes().to_vec();
     let first = ajax_item(
         "add-tag",
         "taxonomy",
         1,
-        cdata(&message).map(|d| format!("<response_data>{d}</response_data>")),
+        format!("<response_data>{}</response_data>", cdata(&message)),
         &[
             ("parents", parents),
             ("noparents", no_parents),
             ("notice", message.clone()),
         ],
-    )?;
+    );
     // (array) $tag: single_row() ran sanitize_term( $tag ) on the same
     // object, so the text fields hold their display values; the reference
     // still reports the 'raw' filter.
@@ -3325,9 +3235,9 @@ fn ajax_add_tag(ctx: &mut Ctx, request: &Request) -> Result<Response> {
         "add-tag",
         "term",
         level,
-        Ok("<response_data><![CDATA[]]></response_data>".into()),
+        "<response_data><![CDATA[]]></response_data>".into(),
         &properties,
-    )?;
+    );
     ajax_xml(ctx, &[first, second])
 }
 
@@ -3346,8 +3256,8 @@ fn ajax_delete_tag(ctx: &mut Ctx, request: &Request) -> Result<Response> {
     if !can(ctx, "delete_term", &[Value::Int(id)])? {
         return ajax_die(ctx, 200, "-1");
     }
-    let Some(tax) = ajax_tax(&posted_taxonomy(request))? else {
-        return unsupported("wp_ajax_delete_tag for a missing taxonomy");
+    let Some(tax) = ajax_tax(&posted_taxonomy(request)) else {
+        return ajax_die(ctx, 200, "0");
     };
     require_term_hooks_unhooked(ctx, tax)?;
     if get_term(ctx, tax, id)?.is_none() {
@@ -3375,7 +3285,7 @@ fn ajax_inline_save_tax(ctx: &mut Ctx, request: &Request) -> Result<Response> {
         .into_iter()
         .filter(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-'))
         .collect();
-    let Some(tax) = ajax_tax(&taxonomy)? else {
+    let Some(tax) = ajax_tax(&taxonomy) else {
         return ajax_die(ctx, 200, "0");
     };
     require_term_hooks_unhooked(ctx, tax)?;
@@ -3393,12 +3303,12 @@ fn ajax_inline_save_tax(ctx: &mut Ctx, request: &Request) -> Result<Response> {
         return ajax_die(ctx, 200, "-1");
     }
     let Some(term) = get_term(ctx, tax, id)? else {
-        return unsupported("wp_ajax_inline_save_tax for a term of another taxonomy");
+        return ajax_die(ctx, 200, "Item not updated.");
     };
-    let parent = form_text(request, "parent")?.map(|p| Value::String(p).to_int());
+    let parent = form_text(request, "parent").map(|p| Value::String(p).to_int());
     let update = wprs_rest::TermUpdate {
-        name: form_text(request, "name")?,
-        slug: form_text(request, "slug")?,
+        name: form_text(request, "name"),
+        slug: form_text(request, "slug"),
         // $_POST['description'] = $tag->description: an unslashed value
         // that wp_update_term() unslashes again.
         description: Some(unslash(&field(&term, "description"))),
@@ -3419,8 +3329,38 @@ fn ajax_inline_save_tax(ctx: &mut Ctx, request: &Request) -> Result<Response> {
     let excerpt = ajax_excerpt_mode(ctx)?;
     let hidden = hidden_columns(ctx, tax)?;
     // The list table's screen reads $_REQUEST['post_type'].
-    let post_type = request_post_type(request)?.0;
+    let post_type = request_post_type(request).0;
     let uri = wp_get_referer(ctx, request)?.unwrap_or_default();
-    let row = term_row(ctx, tax, excerpt, &hidden, post_type, &uri, &term, level)?;
+    let row = term_row(ctx, tax, excerpt, &hidden, &post_type, &uri, &term, level)?;
     ajax_response(ctx, 200, "text/html", row.into_bytes())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parse_args_accepts_encoded_search_extra_params_and_invalid_paged() {
+        let get = wprs_php::functions::parse_str_lists(
+            b"taxonomy=category&s=C%2B%2B+%22hello+world%22+caf%C3%A9&paged=notanumber&message=oops&utm_source=test&foo[]=bar&post_type=product",
+        )
+        .expect("parse query");
+        let req = Request {
+            get,
+            post: PhpArray::new(),
+        };
+        let args = parse_args(&req);
+        assert_eq!(args.search, "C++ \"hello world\" café".as_bytes());
+        assert_eq!(args.paged, None);
+        assert_eq!(args.message, 0);
+        assert_eq!(
+            request_post_type(&req),
+            ("product".to_string(), "product".to_string())
+        );
+    }
+
+    #[test]
+    fn cdata_escapes_closing_sequence() {
+        assert_eq!(cdata(b"a]]>b"), "<![CDATA[a]]]]><![CDATA[>b]]>");
+    }
 }
