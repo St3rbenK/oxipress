@@ -2105,11 +2105,6 @@ pub fn serve(ctx: &mut Ctx, query: &str) -> Result<Option<Response>> {
     {
         return unsupported("language cookies");
     }
-    // Only the logout action is ported for requests with auth cookies.
-    let auth_cookies = ctx
-        .cookies
-        .iter()
-        .any(|(name, _)| name.starts_with(b"wordpress_") && name != b"wordpress_test_cookie");
     if ctx
         .accept
         .as_ref()
@@ -2214,54 +2209,6 @@ pub fn serve(ctx: &mut Ctx, query: &str) -> Result<Option<Response>> {
     ) {
         return unsupported(&format!("the {action} action"));
     }
-    // wp_signon() with a username and a password authenticates them alone:
-    // wp_authenticate_cookie() only applies when both are empty, so a login
-    // POST with credentials does not depend on existing auth cookies.
-    let credentials = |name: &str| {
-        raw_post
-            .get(&key(name))
-            .is_some_and(|value| matches!(value, Value::String(v) if !v.is_empty()))
-    };
-    let credential_login =
-        ctx.method == "POST" && action == "login" && credentials("log") && credentials("pwd");
-    if auth_cookies && action != "logout" && !credential_login {
-        return unsupported("wp-login.php screens with authentication cookies");
-    }
-    let mut cookie_user = 0;
-    if auth_cookies && credential_login {
-        // A failed login renders as the cookie's user: only stale cookies
-        // (no current user) are ported for that. A successful one does not
-        // depend on them.
-        let siteurl = option_bytes(ctx, "siteurl")?;
-        let names = wprs_auth::cookie::CookieNames::new(&siteurl);
-        let cookie = |name: &str| {
-            ctx.cookies
-                .iter()
-                .find(|(n, _)| n == name.as_bytes())
-                .map(|(_, v)| v.clone())
-        };
-        let is_https = ctx.is_ssl() || siteurl.starts_with(b"https://");
-        let (auth, auth_scheme) = if is_https {
-            if let Some(sec) = cookie(&names.secure_auth) {
-                (Some(sec), "secure_auth")
-            } else {
-                (cookie(&names.auth), "auth")
-            }
-        } else {
-            (cookie(&names.auth), "auth")
-        };
-        let logged = cookie(&names.logged_in);
-        let (user, _) = wprs_auth::cookie::determine_current_user_grace_scheme(
-            ctx,
-            auth.as_deref(),
-            auth_scheme,
-            logged.as_deref(),
-            false,
-            false,
-        )
-        .map_err(|e| e.to_string())?;
-        cookie_user = user;
-    }
 
     let html_type = option_bytes(ctx, "html_type")?;
     let charset = charset(ctx)?;
@@ -2362,9 +2309,6 @@ pub fn serve(ctx: &mut Ctx, query: &str) -> Result<Option<Response>> {
     }
     if ctx.method == "POST" && action == "login" {
         match crate::login_post::authenticate(ctx, &raw_post, &post, &get)? {
-            crate::login_post::Outcome::Failure(_) if cookie_user != 0 => {
-                return unsupported("failed login POSTs from a logged-in session");
-            }
             crate::login_post::Outcome::Failure(errors) => failures = errors,
             crate::login_post::Outcome::CookieError {
                 user,
