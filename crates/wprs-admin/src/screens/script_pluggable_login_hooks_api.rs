@@ -199,7 +199,7 @@ pub fn wp_pluggable_remaining_hooks(ctx: &mut Ctx) -> PhpArray {
     let x_redir = apply_filters(
         ctx,
         "x_redirect_by",
-        text("WordPress"),
+        text("WPRS"),
         &[Value::Int(302), text("http://example.com/")],
     );
 
@@ -249,8 +249,8 @@ pub fn wp_login_remaining_hooks(ctx: &mut Ctx) -> PhpArray {
     do_action(ctx, "login_form", &[]);
     do_action(ctx, "login_head", &[]);
     do_action(ctx, "login_header", &[]);
-    let header_text = apply_filters(ctx, "login_headertext", text("Powered by WordPress"), &[]);
-    let header_title = apply_filters(ctx, "login_headertitle", text("Powered by WordPress"), &[]);
+    let header_text = apply_filters(ctx, "login_headertext", text("Powered by WPRS"), &[]);
+    let header_title = apply_filters(ctx, "login_headertitle", text("Powered by WPRS"), &[]);
     let header_url = apply_filters(ctx, "login_headerurl", text("https://wordpress.org/"), &[]);
     do_action(ctx, "login_init", &[]);
     let lang_dd_args = apply_filters(ctx, "login_language_dropdown_args", empty_arr.clone(), &[]);

@@ -488,7 +488,7 @@ impl WpPluginInstallListTable {
         let filtered = apply_filters(ctx, &hook, Value::Array(views_arr), &[]);
 
         let mut out = String::from(
-            "<p>Plugins extend and expand the functionality of WordPress. You may install plugins from the <a href=\"https://wordpress.org/plugins/\">WordPress Plugin Directory</a> right on this page, or upload a plugin in .zip format by clicking the button above.</p>",
+            "<p>Plugins extend and expand the functionality of WPRS. You may upload a plugin in .zip format by clicking the button above.</p>",
         );
         out.push_str("\n<div class=\"wp-filter\">\n\t<ul class=\"filter-links\">\n");
         if let Value::Array(a) = filtered {
@@ -699,11 +699,11 @@ impl WpPluginInstallListTable {
                 format!("{}+", number_format_i64(active_installs))
             };
             let compat_html = if !tested_wp {
-                "<span class=\"compatibility-untested\">Untested with your version of WordPress</span>"
+                "<span class=\"compatibility-untested\">Untested with your version of WPRS</span>"
             } else if !compatible_wp {
-                "<span class=\"compatibility-incompatible\"><strong>Incompatible</strong> with your version of WordPress</span>"
+                "<span class=\"compatibility-incompatible\"><strong>Incompatible</strong> with your version of WPRS</span>"
             } else {
-                "<span class=\"compatibility-compatible\"><strong>Compatible</strong> with your version of WordPress</span>"
+                "<span class=\"compatibility-compatible\"><strong>Compatible</strong> with your version of WPRS</span>"
             };
 
             let links_html = if action_links.is_empty() {

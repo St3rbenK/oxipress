@@ -331,7 +331,7 @@ pub fn install_multisite_network(
         ),
         ("first_page", val_str("This is an example page.")),
         ("first_comment", val_str("Hi, this is a comment.")),
-        ("first_comment_author", val_str("A WordPress Commenter")),
+        ("first_comment_author", val_str("A WPRS Commenter")),
         ("first_comment_email", val_str("wapuu@wordpress.example")),
         ("first_comment_url", val_str("https://wordpress.org/")),
         ("siteurl", val_str(&siteurl_slash)),
@@ -552,7 +552,7 @@ pub fn create_site(ctx: &mut Ctx, args: &CreateSiteArgs) -> Result<i64, String> 
              (comment_post_ID, comment_author, comment_author_email, comment_author_url, \
               comment_author_IP, comment_date, comment_date_gmt, comment_content, comment_karma, \
               comment_approved, comment_agent, comment_type, comment_parent, user_id) \
-             VALUES (1, 'A WordPress Commenter', 'wapuu@wordpress.example', 'https://wordpress.org/', \
+             VALUES (1, 'A WPRS Commenter', 'commenter@wprs.example', 'https://wprs.dev/', \
               '', NOW(), UTC_TIMESTAMP(), 'Hi, this is a comment.', 0, '1', '', 'comment', 0, 0)"
         ))
         .map_err(|e| e.to_string())?;

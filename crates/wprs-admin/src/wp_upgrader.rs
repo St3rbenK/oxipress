@@ -327,22 +327,16 @@ impl WpUpgrader {
             ("bad_request", "Invalid data provided."),
             ("fs_unavailable", "Could not access filesystem."),
             ("fs_error", "Filesystem error."),
-            (
-                "fs_no_root_dir",
-                "Unable to locate WordPress root directory.",
-            ),
+            ("fs_no_root_dir", "Unable to locate WPRS root directory."),
             (
                 "fs_no_content_dir",
-                "Unable to locate WordPress content directory (wp-content).",
+                "Unable to locate WPRS content directory (wp-content).",
             ),
             (
                 "fs_no_plugins_dir",
-                "Unable to locate WordPress plugin directory.",
+                "Unable to locate WPRS plugin directory.",
             ),
-            (
-                "fs_no_themes_dir",
-                "Unable to locate WordPress theme directory.",
-            ),
+            ("fs_no_themes_dir", "Unable to locate WPRS theme directory."),
             ("fs_no_folder", "Unable to locate needed folder (%s)."),
             ("no_package", "Package not available."),
             ("download_failed", "Download failed."),
@@ -1135,7 +1129,7 @@ impl CoreUpgrader {
     /// `Core_Upgrader::upgrade_strings()`.
     pub fn upgrade_strings(&mut self) -> &PhpArray {
         let pairs: &[(&str, &str)] = &[
-            ("up_to_date", "WordPress is at the latest version."),
+            ("up_to_date", "WPRS is at the latest version."),
             ("locked", "Another update is currently in progress."),
             ("no_package", "Update package not available."),
             (
@@ -1154,7 +1148,7 @@ impl CoreUpgrader {
             ),
             (
                 "rollback_was_required",
-                "Due to an error during updating, WordPress has been restored to your previous version.",
+                "Due to an error during updating, WPRS has been restored to your previous version.",
             ),
         ];
         for (k, v) in pairs {
@@ -1698,7 +1692,7 @@ impl PluginUpgrader {
             .unwrap_or_default();
         if !is_wp_version_compatible(&requires_wp) {
             let err = format!(
-                "Your WordPress version is {WP_VERSION}, however the uploaded plugin requires {requires_wp}."
+                "Your WPRS version is {WP_VERSION}, however the uploaded plugin requires {requires_wp}."
             );
             return wp_error_val("incompatible_wp_required_version", &incompat, Some(&err));
         }
@@ -1950,7 +1944,7 @@ impl PluginUpgrader {
                 wp_error_val(
                     "incompatible_wp_required_version",
                     &format!(
-                        "Your WordPress version is {WP_VERSION}, however the new plugin version requires {req_wp}."
+                        "Your WPRS version is {WP_VERSION}, however the new plugin version requires {req_wp}."
                     ),
                     None,
                 )
@@ -2241,7 +2235,7 @@ impl ThemeUpgrader {
             .unwrap_or_default();
         if !is_wp_version_compatible(&requires_wp) {
             let err = format!(
-                "Your WordPress version is {WP_VERSION}, however the uploaded theme requires {requires_wp}."
+                "Your WPRS version is {WP_VERSION}, however the uploaded theme requires {requires_wp}."
             );
             return wp_error_val("incompatible_wp_required_version", &incompat, Some(&err));
         }
@@ -2444,7 +2438,7 @@ impl LanguagePackUpgrader {
             .map(|v| String::from_utf8_lossy(&v.to_string_bytes()).into_owned())
             .unwrap_or_default();
         match kind.as_str() {
-            "core" => "WordPress".to_owned(),
+            "core" => "WPRS".to_owned(),
             "theme" => match ctx.upgrade_theme_info(&slug) {
                 Some((name, _, _, true)) => name,
                 _ => String::new(),

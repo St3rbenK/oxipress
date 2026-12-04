@@ -529,16 +529,16 @@ impl WpRecoveryModeEmailService {
     pub fn get_cause(ext_type: &str, slug: &str) -> String {
         match ext_type {
             "plugin" => {
-                format!("In this case, WordPress caught an error with one of your plugins, {slug}.")
+                format!("In this case, WPRS caught an error with one of your plugins, {slug}.")
             }
-            "theme" => format!("In this case, WordPress caught an error with your theme, {slug}."),
+            "theme" => format!("In this case, WPRS caught an error with your theme, {slug}."),
             _ => String::new(),
         }
     }
 
     pub fn get_debug(wp_version: &str, php_version: &str) -> BTreeMap<String, String> {
         let mut m = BTreeMap::new();
-        m.insert("wp".to_string(), format!("WordPress version {wp_version}"));
+        m.insert("wp".to_string(), format!("WPRS version {wp_version}"));
         m.insert("php".to_string(), format!("PHP version {php_version}"));
         m
     }

@@ -121,7 +121,7 @@ impl WpPrivacyPolicyContent {
 
     /// `WP_Privacy_Policy_Content::add_suggested_content()`.
     pub fn add_suggested_content(&mut self, default_content: &str) {
-        self.add("WordPress", default_content);
+        self.add("WPRS", default_content);
     }
 
     pub fn items(&self) -> &[(String, String)] {
@@ -918,7 +918,7 @@ pub fn translations_api<C: UpgradeDbContext>(ctx: &mut C, kind: &str, args: &Val
     if matches!(res, Value::Bool(false)) {
         res = make_wp_error(
             "translations_api_failed",
-            "An unexpected error occurred. Something may be wrong with WordPress.org or this server&#8217;s configuration. If you continue to have problems, please try the <a href=\"https://wordpress.org/support/forums/\">support forums</a>.",
+            "An unexpected error occurred. Something may be wrong with the remote directory or this server&#8217;s configuration.",
         );
     }
     apply_filters(

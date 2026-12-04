@@ -1048,7 +1048,7 @@ pub(crate) fn request_filesystem_credentials(
             "\" method=\"post\">\n\
 <div id=\"request-filesystem-credentials-form\" class=\"request-filesystem-credentials-form\">\n\
 \t<{heading_tag} id='request-filesystem-credentials-title'>Connection Information</{heading_tag}><p id=\"request-filesystem-credentials-desc\">\n\
-\tTo perform the requested action, WordPress needs to access your web server. {mid_text}If you do not remember your credentials, you should contact your web host.</p>\n\
+\tTo perform the requested action, WPRS needs to access your web server. {mid_text}If you do not remember your credentials, you should contact your web host.</p>\n\
 <label for=\"hostname\">\n\
 \t<span class=\"field-title\">Hostname</span>\n\
 \t<input name=\"hostname\" type=\"text\" id=\"hostname\" aria-describedby=\"request-filesystem-credentials-desc\" class=\"code\" placeholder=\"example: www.wordpress.org\" value=\"\" />\n\

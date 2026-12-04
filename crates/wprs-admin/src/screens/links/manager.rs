@@ -96,7 +96,7 @@ pub(super) fn handle(ctx: &mut Ctx, pagenow: &'static str, query: &str) -> Resul
     ));
     for tab in [
         ("overview".into(), "Overview".into(), concat!(
-            "<p>You can add links here to be displayed on your site, usually using <a href=\"widgets.php\">Widgets</a>. By default, links to several sites in the WordPress community are included as examples.</p>",
+            "<p>You can add links here to be displayed on your site, usually using <a href=\"widgets.php\">Widgets</a>. By default, links to several sites in the WPRS community are included as examples.</p>",
             "<p>Links may be separated into Link Categories; these are different than the categories used on your posts.</p>",
             "<p>You can customize the display of this screen using the Screen Options tab and/or the dropdown filters above the links table.</p>",
         ).into()),

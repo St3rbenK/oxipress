@@ -234,7 +234,7 @@ fn screen(
         concat!(
             "<p>You can add or edit links on this screen by entering information in each of the boxes. Only the link&#8217;s web address and name (the text you want to display on your site as the link) are required fields.</p>",
             "<p>The boxes for link name, web address, and description have fixed positions, while the others may be repositioned using drag and drop. You can also hide boxes you do not use in the Screen Options tab, or minimize boxes by clicking on the title bar of the box.</p>",
-            "<p>XFN stands for <a href=\"https://gmpg.org/xfn/\">XHTML Friends Network</a>, which is optional. WordPress allows the generation of XFN attributes to show how you are related to the authors/owners of the site to which you are linking.</p>",
+            "<p>XFN stands for <a href=\"https://gmpg.org/xfn/\">XHTML Friends Network</a>, which is optional. WPRS allows the generation of XFN attributes to show how you are related to the authors/owners of the site to which you are linking.</p>",
         ).into(),
     ));
     admin.screen.set_help_sidebar(concat!(

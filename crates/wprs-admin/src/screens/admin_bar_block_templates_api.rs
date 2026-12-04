@@ -147,12 +147,12 @@ pub fn wp_admin_bar_wp_menu(ab_ctx: &AdminBarContext, bar: &mut AdminBar) {
     if about_url.is_empty() {
         meta.insert("tabindex".to_string(), "0".to_string());
     } else {
-        meta.insert("menu_title".to_string(), "About WordPress".to_string());
+        meta.insert("menu_title".to_string(), "About WPRS".to_string());
     }
 
     bar.add_node(AdminBarNode {
         id: "wp-logo".to_string(),
-        title: "<span class=\"ab-icon\" aria-hidden=\"true\"></span><span class=\"screen-reader-text\">About WordPress</span>".to_string(),
+        title: "<span class=\"ab-icon\" aria-hidden=\"true\"></span><span class=\"screen-reader-text\">About WPRS</span>".to_string(),
         href: about_url.clone(),
         meta,
         ..Default::default()
@@ -162,7 +162,7 @@ pub fn wp_admin_bar_wp_menu(ab_ctx: &AdminBarContext, bar: &mut AdminBar) {
         bar.add_node(AdminBarNode {
             parent: "wp-logo".to_string(),
             id: "about".to_string(),
-            title: "About WordPress".to_string(),
+            title: "About WPRS".to_string(),
             href: about_url,
             ..Default::default()
         });
@@ -178,13 +178,13 @@ pub fn wp_admin_bar_wp_menu(ab_ctx: &AdminBarContext, bar: &mut AdminBar) {
     }
 
     for (id, title, href) in [
-        ("wporg", "WordPress.org", "https://wordpress.org/"),
+        ("wporg", "WPRS", "https://wprs.dev/"),
         (
             "documentation",
             "Documentation",
             "https://wordpress.org/documentation/",
         ),
-        ("learn", "Learn WordPress", "https://learn.wordpress.org/"),
+        ("learn", "Documentation", "https://wprs.dev/"),
         (
             "support-forums",
             "Support",

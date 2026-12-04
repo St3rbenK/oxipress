@@ -659,11 +659,11 @@ impl WpAutomaticUpdater {
         };
 
         let subject = match email_type {
-            "success" => format!(
-                "[{decoded_blogname}] Your site has updated to WordPress {version_for_subject}"
-            ),
+            "success" => {
+                format!("[{decoded_blogname}] Your site has updated to WPRS {version_for_subject}")
+            }
             "fail" | "manual" => format!(
-                "[{decoded_blogname}] WordPress {version_for_subject} is available. Please update!"
+                "[{decoded_blogname}] WPRS {version_for_subject} is available. Please update!"
             ),
             "critical" => {
                 format!("[{decoded_blogname}] URGENT: Your site may be down due to a failed update")
@@ -679,24 +679,24 @@ impl WpAutomaticUpdater {
         match email_type {
             "success" => {
                 body.push_str(&format!(
-                    "Howdy! Your site at {home} has been updated automatically to WordPress {cu_current}.\n\n"
+                    "Howdy! Your site at {home} has been updated automatically to WPRS {cu_current}.\n\n"
                 ));
                 if !newer_version_available {
                     body.push_str("No further action is needed on your part. ");
                 }
                 let about_version = cu_current.split('-').next().unwrap_or(&cu_current);
                 body.push_str(&format!(
-                    "For more on version {about_version}, see the About WordPress screen:\n{about_url}"
+                    "For more on version {about_version}, see the About WPRS screen:\n{about_url}"
                 ));
                 if newer_version_available {
                     body.push_str(&format!(
-                        "\n\nWordPress {next_current} is also now available. Updating is easy and only takes a few moments:\n{update_core_url}"
+                        "\n\nWPRS {next_current} is also now available. Updating is easy and only takes a few moments:\n{update_core_url}"
                     ));
                 }
             }
             "fail" | "manual" => {
                 body.push_str(&format!(
-                    "Please update your site at {home} to WordPress {next_current}.\n\n"
+                    "Please update your site at {home} to WPRS {next_current}.\n\n"
                 ));
                 if email_type == "fail" && !newer_version_available {
                     body.push_str(
@@ -710,11 +710,11 @@ impl WpAutomaticUpdater {
             "critical" => {
                 if newer_version_available {
                     body.push_str(&format!(
-                        "Your site at {home} experienced a critical failure while trying to update WordPress to version {cu_current}."
+                        "Your site at {home} experienced a critical failure while trying to update WPRS to version {cu_current}."
                     ));
                 } else {
                     body.push_str(&format!(
-                        "Your site at {home} experienced a critical failure while trying to update to the latest version of WordPress, {cu_current}."
+                        "Your site at {home} experienced a critical failure while trying to update to the latest version of WPRS, {cu_current}."
                     ));
                 }
                 body.push_str("\n\nThis means your site may be offline or broken. Don't panic; this can be fixed.");
@@ -729,17 +729,19 @@ impl WpAutomaticUpdater {
         let critical_support = email_type == "critical" && !support_email.is_empty();
         if critical_support {
             body.push_str(&format!(
-                "\n\nThe WordPress team is willing to help you. Forward this email to {support_email} and the team will work with you to make sure your site is working."
+                "\n\nThe WPRS team is willing to help you. Forward this email to {support_email} and the team will work with you to make sure your site is working."
             ));
         } else {
-            body.push_str("\n\nIf you experience any issues or need support, the volunteers in the WordPress.org support forums may be able to help.\nhttps://wordpress.org/support/forums/");
+            body.push_str("\n\nIf you experience any issues or need support, check the WPRS documentation at https://wprs.dev/");
         }
 
         if email_type != "success" || newer_version_available {
             body.push_str("\n\nKeeping your site updated is important for security. It also makes the internet a safer place for you and your readers.");
         }
         if critical_support {
-            body.push_str(" Reach out to WordPress Core developers to ensure you'll never have this problem again.");
+            body.push_str(
+                " Reach out to WPRS developers to ensure you'll never have this problem again.",
+            );
         }
 
         if email_type == "success" && !newer_version_available {
@@ -753,7 +755,7 @@ impl WpAutomaticUpdater {
             }
         }
 
-        body.push_str("\n\nThe WordPress Team\n");
+        body.push_str("\n\nThe WPRS Team\n");
 
         if email_type == "critical"
             && let Some(err) = error
@@ -1068,9 +1070,9 @@ impl WpAutomaticUpdater {
             body.push("\n".into());
         }
 
-        body.push("If you experience any issues or need support, the volunteers in the WordPress.org support forums may be able to help.".into());
+        body.push("If you experience any issues or need support, check the WPRS documentation at https://wprs.dev/.".into());
         body.push("https://wordpress.org/support/forums/".into());
-        body.push("\nThe WordPress Team".into());
+        body.push("\nThe WPRS Team".into());
 
         let blogname =
             String::from_utf8_lossy(&wprs_options::get(ctx, "blogname", None)?.to_string_bytes())
@@ -1125,17 +1127,17 @@ impl WpAutomaticUpdater {
         let mut failures: i64 = 0;
 
         let net_home = home_url_str(ctx, "/")?;
-        body.push(format!("WordPress site: {net_home}"));
+        body.push(format!("WPRS site: {net_home}"));
 
         if let Some(core_res) = self.update_results_core.first() {
             if core_res.result_ok && core_res.error.is_none() {
                 body.push(format!(
-                    "SUCCESS: WordPress was successfully updated to {}",
+                    "SUCCESS: WPRS was successfully updated to {}",
                     core_res.name
                 ));
             } else {
                 body.push(format!(
-                    "FAILED: WordPress failed to update to {}",
+                    "FAILED: WPRS failed to update to {}",
                     core_res.name
                 ));
                 failures += 1;
@@ -1205,7 +1207,7 @@ impl WpAutomaticUpdater {
 
         let subject = if failures > 0 {
             body.push(
-                "BETA TESTING?\n=============\n\nThis debugging email is sent when you are using a development version of WordPress.\n\nIf you think these failures might be due to a bug in WordPress, could you report it?\n * Open a thread in the support forums: https://wordpress.org/support/forum/alphabeta\n * Or, if you're comfortable writing a bug report: https://core.trac.wordpress.org/\n\nThanks! -- The WordPress Team"
+                "BETA TESTING?\n=============\n\nThis debugging email is sent when you are using a development version of WPRS.\n\nIf you think these failures might be due to a bug in WPRS, please report it at https://wprs.dev/.\n\nThanks! -- The WPRS Team"
                     .to_owned(),
             );
             body.push(String::new());

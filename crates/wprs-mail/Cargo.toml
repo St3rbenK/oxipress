@@ -3,7 +3,7 @@ name = "wprs-mail"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-description = "WordPress wp_mail: PHPMailer message assembly and SMTP/sendmail/log delivery"
+description = "WPRS wp_mail: PHPMailer message assembly and SMTP/sendmail/log delivery"
 
 [dependencies]
 wprs-php = { path = "../wprs-php" }

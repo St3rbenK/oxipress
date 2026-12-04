@@ -669,9 +669,9 @@ pub(crate) fn wp_print_community_events_templates() -> &'static str {
         "\t</script>\n\n\t<script id=\"tmpl-community-events-event-list\" type=\"text/template\">\n\t\t<# _.each( data.events, function( event ) { #>\n\t\t\t<li class=\"event event-{{ event.type }} wp-clearfix\">\n\t\t\t\t<div class=\"event-info\">\n\t\t\t\t\t<div class=\"dashicons event-icon\" aria-hidden=\"true\"></div>\n\t\t\t\t\t<div class=\"event-info-inner\">\n\t\t\t\t\t\t<a class=\"event-title\" href=\"{{ event.url }}\">{{ event.title }}</a>\n\t\t\t\t\t\t<# if ( event.type ) {\n\t\t\t\t\t\t\tconst titleCaseEventType = event.type.replace(\n\t\t\t\t\t\t\t\t/\\w\\S*/g,\n\t\t\t\t\t\t\t\tfunction ( type ) { return type.charAt(0).toUpperCase() + type.substr(1).toLowerCase(); }\n\t\t\t\t\t\t\t);\n\t\t\t\t\t\t#>\n\t\t\t\t\t\t\t{{ 'wordcamp' === event.type ? 'WordCamp' : titleCaseEventType }}\n\t\t\t\t\t\t\t<span class=\"ce-separator\" aria-hidden=\"true\"></span>\n\t\t\t\t\t\t<# } #>\n\t\t\t\t\t\t<span class=\"event-city\">{{ event.location.location }}</span>\n\t\t\t\t\t</div>\n\t\t\t\t</div>\n\n\t\t\t\t<div class=\"event-date-time\">\n\t\t\t\t\t<span class=\"event-date\">{{ event.user_formatted_date }}</span>\n\t\t\t\t\t<# if ( 'meetup' === event.type ) { #>\n\t\t\t\t\t\t<span class=\"event-time\">\n\t\t\t\t\t\t\t{{ event.user_formatted_time }} {{ event.timeZoneAbbreviation }}\n\t\t\t\t\t\t</span>\n\t\t\t\t\t<# } #>\n\t\t\t\t</div>\n\t\t\t</li>\n\t\t<# } ) #>\n\n\t\t<# if ( data.events.length <= 2 ) { #>\n\t\t\t<li class=\"event-none\">\n\t\t\t\t",
         "Want more events? <a href=\"https://make.wordpress.org/community/organize-event-landing-page/\">Help organize the next one</a>!",
         "\t\t\t</li>\n\t\t<# } #>\n\n\t</script>\n\n\t<script id=\"tmpl-community-events-no-upcoming-events\" type=\"text/template\">\n\t\t<li class=\"event-none\">\n\t\t\t<# if ( data.location.description ) { #>\n\t\t\t\t",
-        "There are no events scheduled near {{ data.location.description }} at the moment. Would you like to <a href=\"https://make.wordpress.org/community/handbook/meetup-organizer/welcome/\">organize a WordPress event</a>?",
+        "There are no events scheduled near {{ data.location.description }} at the moment.",
         "\n\t\t\t<# } else { #>\n\t\t\t\t",
-        "There are no events scheduled near you at the moment. Would you like to <a href=\"https://make.wordpress.org/community/handbook/meetup-organizer/welcome/\">organize a WordPress event</a>?",
+        "There are no events scheduled near you at the moment.",
         "\t\t\t<# } #>\n\t\t</li>\n\t</script>\n\t",
     )
 }
@@ -737,7 +737,7 @@ pub(crate) fn wp_dashboard_browser_nag<C: EscapeContext + UrlContext + HookConte
     let img_src_ssl = get_str(b"img_src_ssl");
 
     let msg = if is_ie {
-        "Internet Explorer does not give you the best WordPress experience. Switch to Microsoft Edge, or another more modern browser to get the most from your site.".to_owned()
+        "Internet Explorer does not give you the best WPRS experience. Switch to Microsoft Edge, or another more modern browser to get the most from your site.".to_owned()
     } else if insecure {
         let link = format!(
             "<a href=\"{}\">{}</a>",
@@ -745,7 +745,7 @@ pub(crate) fn wp_dashboard_browser_nag<C: EscapeContext + UrlContext + HookConte
             esc_html_str(ctx, &name)
         );
         format!(
-            "It looks like you're using an insecure version of {link}. Using an outdated browser makes your computer unsafe. For the best WordPress experience, please update your browser."
+            "It looks like you're using an insecure version of {link}. Using an outdated browser makes your computer unsafe. For the best WPRS experience, please update your browser."
         )
     } else {
         let link = format!(
@@ -754,7 +754,7 @@ pub(crate) fn wp_dashboard_browser_nag<C: EscapeContext + UrlContext + HookConte
             esc_html_str(ctx, &name)
         );
         format!(
-            "It looks like you're using an old version of {link}. For the best WordPress experience, please update your browser."
+            "It looks like you're using an old version of {link}. For the best WPRS experience, please update your browser."
         )
     };
 
@@ -902,7 +902,7 @@ pub(crate) fn wp_dashboard_php_nag<C: UrlContext + HookContext>(
     {
         if is_lower {
             format!(
-                "Your site is running on an outdated version of PHP ({php_version}), which does not receive security updates and soon will not be supported by WordPress. Ensure that PHP is updated on your server as soon as possible. Otherwise you will not be able to upgrade WordPress."
+                "Your site is running on an outdated version of PHP ({php_version}), which does not receive security updates and soon will not be supported by WPRS. Ensure that your runtime is updated as soon as possible."
             )
         } else {
             format!(
@@ -911,7 +911,7 @@ pub(crate) fn wp_dashboard_php_nag<C: UrlContext + HookContext>(
         }
     } else if is_lower {
         format!(
-            "Your site is running on an outdated version of PHP ({php_version}), which soon will not be supported by WordPress. Ensure that PHP is updated on your server as soon as possible. Otherwise you will not be able to upgrade WordPress."
+            "Your site is running on an outdated version of PHP ({php_version}), which soon will not be supported by WPRS. Ensure that your runtime is updated as soon as possible."
         )
     } else {
         format!(
@@ -932,6 +932,6 @@ pub(crate) fn wp_dashboard_php_nag<C: UrlContext + HookContext>(
     let update_url = esc_url_str(ctx, "https://wordpress.org/support/update-php/");
 
     format!(
-        "\t<p class=\"bigger-bolder-text\">{message}</p>\n\n\t<p>What is PHP and how does it affect my site?</p>\n\t<p>\n\t\tPHP is one of the programming languages used to build WordPress. Newer versions of PHP receive regular security updates and may increase your site&#8217;s performance.\t\t{rec_part}\t</p>\n\n\t<p class=\"button-container\">\n\t\t<a class=\"button button-primary\" href=\"{update_url}\" target=\"_blank\">Learn more about updating PHP<span class=\"screen-reader-text\"> (opens in a new tab)</span><span aria-hidden=\"true\" class=\"dashicons dashicons-external\"></span></a>\t</p>\n\t"
+        "\t<p class=\"bigger-bolder-text\">{message}</p>\n\n\t<p>What is PHP and how does it affect my site?</p>\n\t<p>\n\t\tWPRS runs natively in Rust with no PHP runtime required. Newer versions of PHP receive regular security updates and may increase your site&#8217;s performance.\t\t{rec_part}\t</p>\n\n\t<p class=\"button-container\">\n\t\t<a class=\"button button-primary\" href=\"{update_url}\" target=\"_blank\">Learn more about updating PHP<span class=\"screen-reader-text\"> (opens in a new tab)</span><span aria-hidden=\"true\" class=\"dashicons dashicons-external\"></span></a>\t</p>\n\t"
     )
 }

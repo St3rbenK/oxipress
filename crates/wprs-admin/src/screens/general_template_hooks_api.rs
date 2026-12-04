@@ -60,7 +60,7 @@ pub fn wp_general_template_hooks(ctx: &mut Ctx, slug: &str, gen_type: &str) -> P
     let generator = apply_filters(
         ctx,
         &format!("get_the_generator_{gen_type}"),
-        text("<meta name=\"generator\" content=\"WordPress\" />"),
+        text("<meta name=\"generator\" content=\"WPRS\" />"),
         &[text(gen_type)],
     );
     let the_gen = apply_filters(ctx, "the_generator", generator, &[text(gen_type)]);

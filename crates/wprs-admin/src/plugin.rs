@@ -520,7 +520,7 @@ pub fn validate_plugin_requirements<C: UpgradeDbContext>(
         return wp_error_val(
             "plugin_wp_php_incompatible",
             &format!(
-                "<p><strong>Error:</strong> Current versions of WordPress ({WP_VERSION}) and PHP ({php_version}) do not meet minimum requirements for {name}. The plugin requires WordPress {req_wp} and PHP {req_php}.{php_update_msg}</p>"
+                "<p><strong>Error:</strong> Current versions of WPRS ({WP_VERSION}) and PHP ({php_version}) do not meet minimum requirements for {name}. The plugin requires WPRS {req_wp} and PHP {req_php}.{php_update_msg}</p>"
             ),
         );
     }
@@ -536,7 +536,7 @@ pub fn validate_plugin_requirements<C: UpgradeDbContext>(
         return wp_error_val(
             "plugin_wp_incompatible",
             &format!(
-                "<p><strong>Error:</strong> Current WordPress version ({WP_VERSION}) does not meet minimum requirements for {name}. The plugin requires WordPress {req_wp}.</p>"
+                "<p><strong>Error:</strong> Current WPRS version ({WP_VERSION}) does not meet minimum requirements for {name}. The plugin requires WPRS {req_wp}.</p>"
             ),
         );
     }
@@ -996,15 +996,15 @@ pub fn deactivated_plugins_notice<C: UpgradeDbContext>(
 
         let explanation = if !ver_compat.is_empty() && !ver_deact.is_empty() {
             format!(
-                "{plugin_name} {ver_deact} was deactivated due to incompatibility with WordPress {WP_VERSION}, please upgrade to {plugin_name} {ver_compat} or later."
+                "{plugin_name} {ver_deact} was deactivated due to incompatibility with WPRS {WP_VERSION}, please upgrade to {plugin_name} {ver_compat} or later."
             )
         } else {
             format!(
-                "{plugin_name} {ver_deact} was deactivated due to incompatibility with WordPress {WP_VERSION}."
+                "{plugin_name} {ver_deact} was deactivated due to incompatibility with WPRS {WP_VERSION}."
             )
         };
         out.push_str(&format!(
-            "<div class=\"notice notice-warning\"><p><strong>{plugin_name} plugin deactivated during WordPress upgrade.</strong><br>{explanation}</p><p><a href=\"{url}\">Go to the Plugins screen</a></p></div>"
+            "<div class=\"notice notice-warning\"><p><strong>{plugin_name} plugin deactivated during WPRS upgrade.</strong><br>{explanation}</p><p><a href=\"{url}\">Go to the Plugins screen</a></p></div>"
         ));
     }
 

@@ -59,7 +59,7 @@ impl Default for MsNetwork {
             id: 1,
             domain: "example.org".to_string(),
             path: "/".to_string(),
-            site_name: "WordPress Network".to_string(),
+            site_name: "WPRS Network".to_string(),
         }
     }
 }

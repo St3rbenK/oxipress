@@ -237,7 +237,7 @@ fn render_network_page(
          <head>\n\
          <meta http-equiv=\"Content-Type\" content=\"text/html; charset=UTF-8\" />\n\
          <meta name=\"viewport\" content=\"width=device-width,initial-scale=1.0\">\n\
-         <title>{title_esc} &lsaquo; {net_name_esc} &#8212; WordPress</title>\n\
+         <title>{title_esc} &lsaquo; {net_name_esc} &#8212; WPRS</title>\n\
          <link rel=\"stylesheet\" href=\"{site_root_trim}/wp-includes/css/dashicons.min.css\" media=\"all\" />\n\
          <link rel=\"stylesheet\" href=\"{site_root_trim}/wp-includes/css/admin-bar.min.css\" media=\"all\" />\n\
          <link rel=\"stylesheet\" href=\"{site_root_trim}/wp-includes/css/buttons.min.css\" media=\"all\" />\n\

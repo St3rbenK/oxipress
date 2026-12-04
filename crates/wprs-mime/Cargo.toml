@@ -3,4 +3,4 @@ name = "wprs-mime"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-description = "WordPress MIME tables and file extension lookup helpers"
+description = "WPRS MIME tables and file extension lookup helpers"

@@ -252,7 +252,7 @@ pub fn wp_admin_header_remaining_hooks(ctx: &mut Ctx, hook_suffix: &str) -> PhpA
     let admin_title = apply_filters(
         ctx,
         "admin_title",
-        text("Dashboard &lsaquo; Test &#8212; WordPress"),
+        text("Dashboard &lsaquo; Test &#8212; WPRS"),
         &[text("Dashboard")],
     );
     do_action(ctx, "admin_enqueue_scripts", &[text(hook_suffix)]);

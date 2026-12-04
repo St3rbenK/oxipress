@@ -395,7 +395,7 @@ pub fn install_popular_tags(tags: &[(&str, u64)]) -> Vec<String> {
 
 /// `install_dashboard()`
 pub fn install_dashboard() -> &'static str {
-    "<p>Plugins extend and expand the functionality of WordPress.</p>"
+    "<p>Plugins extend and expand the functionality of WPRS.</p>"
 }
 
 /// `install_search_form( $deprecated = true )`

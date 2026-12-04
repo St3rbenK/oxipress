@@ -416,7 +416,7 @@ pub fn wp_check_mysql_version<C: UpgradeDbContext>(ctx: &mut C) -> Result<(), Mo
         .collect();
     if version_lt(&version, REQUIRED_MYSQL_VERSION) {
         return Err(ModelError::Unsupported(
-            "database version below WordPress required_mysql_version",
+            "database version below WPRS required_mysql_version",
         ));
     }
     Ok(())

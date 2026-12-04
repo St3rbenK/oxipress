@@ -11,7 +11,7 @@ pub(crate) fn media_upload_text_after() -> Vec<u8> {
 
 /// `media_upload_html_bypass()` (echoed output).
 pub(crate) fn media_upload_html_bypass() -> Vec<u8> {
-    b"\t<p class=\"upload-html-bypass hide-if-no-js\">\n\tYou are using the browser&#8217;s built-in file uploader. The WordPress uploader includes multiple file selection and drag and drop capability. <button type=\"button\" class=\"button-link\">Switch to the multi-file uploader</button>.\t</p>\n\t".to_vec()
+    b"\t<p class=\"upload-html-bypass hide-if-no-js\">\n\tYou are using the browser&#8217;s built-in file uploader. The WPRS uploader includes multiple file selection and drag and drop capability. <button type=\"button\" class=\"button-link\">Switch to the multi-file uploader</button>.\t</p>\n\t".to_vec()
 }
 
 /// `media_upload_flash_bypass()` (echoed output).

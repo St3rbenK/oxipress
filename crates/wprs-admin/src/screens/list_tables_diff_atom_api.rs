@@ -270,7 +270,7 @@ impl WpPluginsListTable {
                 "<div class=\"alignleft actions\"><p>Files in the <code>/wp-content/mu-plugins</code> directory are executed automatically.</p></div>".to_string()
             }
             ("top", "dropins") => {
-                "<div class=\"alignleft actions\"><p>Drop-ins are single files, found in the <code>wp-content</code> directory, that replace or enhance WordPress features in ways that are not possible for traditional plugins.</p></div>".to_string()
+                "<div class=\"alignleft actions\"><p>Drop-ins are single files, found in the <code>wp-content</code> directory, that replace or enhance WPRS features in ways that are not possible for traditional plugins.</p></div>".to_string()
             }
             _ => "<div class=\"alignleft actions\"></div>".to_string(),
         }

@@ -149,7 +149,7 @@ pub fn wp_dashboard_widget_hooks(ctx: &mut Ctx) -> PhpArray {
         text("https://wordpress.org/news/feed/"),
         &[],
     );
-    let primary_title = apply_filters(ctx, "dashboard_primary_title", text("WordPress Blog"), &[]);
+    let primary_title = apply_filters(ctx, "dashboard_primary_title", text("WPRS Blog"), &[]);
     let secondary_link = apply_filters(
         ctx,
         "dashboard_secondary_link",
@@ -165,7 +165,7 @@ pub fn wp_dashboard_widget_hooks(ctx: &mut Ctx) -> PhpArray {
     let secondary_title = apply_filters(
         ctx,
         "dashboard_secondary_title",
-        text("Other WordPress News"),
+        text("Other WPRS News"),
         &[],
     );
     let secondary_items = apply_filters(ctx, "dashboard_secondary_items", Value::Int(3), &[]);

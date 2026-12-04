@@ -113,7 +113,7 @@ impl WpDebugData {
         out.insert(
             key("description"),
             str_val(&format!(
-                "Drop-ins are single files, found in the <code>{rel_content}</code> directory, that replace or enhance WordPress features in ways that are not possible for traditional plugins."
+                "Drop-ins are single files, found in the <code>{rel_content}</code> directory, that replace or enhance WPRS features in ways that are not possible for traditional plugins."
             )),
         );
         out.insert(key("fields"), Value::Array(fields));

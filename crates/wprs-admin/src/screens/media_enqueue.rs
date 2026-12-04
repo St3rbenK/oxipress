@@ -472,7 +472,7 @@ pub fn print_media_templates(ctx: &mut Ctx, deprecated: bool) -> Result<String> 
         if !html.contains(anchor) {
             return Err("media templates without the two-column details".into());
         }
-        html = html.replacen(anchor, "<div class=\"attachment-media-view {{ data.orientation }}\">\n\t\t\t<div id=\"message\" class=\"notice error\"><p>The Edit Media screen is deprecated as of WordPress 6.3. Please use the Media Library instead.</p></div>\t\t\t<h2 class=\"screen-reader-text\">Attachment Preview</h2>", 1);
+        html = html.replacen(anchor, "<div class=\"attachment-media-view {{ data.orientation }}\">\n\t\t\t<div id=\"message\" class=\"notice error\"><p>The Edit Media screen is deprecated in WPRS. Please use the Media Library instead.</p></div>\t\t\t<h2 class=\"screen-reader-text\">Attachment Preview</h2>", 1);
     }
     if !super::cross_origin::enabled(ctx) {
         return Ok(html);

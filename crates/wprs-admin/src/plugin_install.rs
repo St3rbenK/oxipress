@@ -109,7 +109,7 @@ pub fn plugins_api<C: UpgradeDbContext>(
     if matches!(res, Value::Bool(false)) {
         res = wp_error_val(
             "plugins_api_failed",
-            "An unexpected error occurred. Something may be wrong with WordPress.org or this server&#8217;s configuration. If you continue to have problems, please try the <a href=\"https://wordpress.org/support/forums/\">support forums</a>.",
+            "An unexpected error occurred. Something may be wrong with the remote plugin directory or this server&#8217;s configuration.",
         );
     } else if !is_wp_error(&res)
         && let Value::Object {
@@ -186,7 +186,7 @@ pub fn install_plugins_favorites_form(user_fav: &str, nonce: &str) -> String {
     let esc_user = esc_attr_simple(user_fav);
     let esc_nonce = esc_attr_simple(nonce);
     format!(
-        "\t<p>If you have marked plugins as favorites on WordPress.org, you can browse them here.</p>\n\t<form method=\"get\">\n\t\t<input type=\"hidden\" name=\"tab\" value=\"favorites\" />\n\t\t<p class=\"favorites-username\">\n\t\t\t<label for=\"user\">Your WordPress.org username:</label>\n\t\t\t<input type=\"search\" id=\"user\" name=\"user\" value=\"{esc_user}\" />\n\t\t\t<input type=\"submit\" class=\"button\" value=\"Get Favorites\" />\n\t\t\t<input type=\"hidden\" id=\"wporg-username-nonce\" name=\"_wpnonce\" value=\"{esc_nonce}\" />\n\t\t</p>\n\t</form>\n\t"
+        "\t<p>Browse favorite plugins by username below.</p>\n\t<form method=\"get\">\n\t\t<input type=\"hidden\" name=\"tab\" value=\"favorites\" />\n\t\t<p class=\"favorites-username\">\n\t\t\t<label for=\"user\">Your directory username:</label>\n\t\t\t<input type=\"search\" id=\"user\" name=\"user\" value=\"{esc_user}\" />\n\t\t\t<input type=\"submit\" class=\"button\" value=\"Get Favorites\" />\n\t\t\t<input type=\"hidden\" id=\"wporg-username-nonce\" name=\"_wpnonce\" value=\"{esc_nonce}\" />\n\t\t</p>\n\t</form>\n\t"
     )
 }
 

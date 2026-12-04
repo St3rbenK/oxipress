@@ -885,7 +885,7 @@ impl LanguagePackUpgraderSkin {
         let mut out = self.base.decrement_update_count("translation", false);
         if self.display_footer_actions {
             let link = format!(
-                "<a href=\"{self_admin_url_base}update-core.php\" target=\"_parent\">Go to WordPress Updates page</a>"
+                "<a href=\"{self_admin_url_base}update-core.php\" target=\"_parent\">Go to WPRS Updates page</a>"
             );
             out.push_str(&self.base.feedback(ctx, &link, &[]));
         }

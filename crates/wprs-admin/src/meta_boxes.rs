@@ -114,7 +114,7 @@ pub fn post_trackback_meta_box(to_ping: &str, pinged: &str) -> String {
 \t{form_trackback}</p>\n\
 <p id=\"trackback-url-desc\" class=\"howto\">Separate multiple URLs with spaces</p>\n\
 <p>\n\
-\tTrackbacks are a way to notify legacy blog systems that you&#8217;ve linked to them. If you link other WordPress sites, they&#8217;ll be notified automatically using <a href=\"https://wordpress.org/documentation/article/introduction-to-blogging/#comments\">pingbacks</a>, no other action necessary.</p>\n\
+\tTrackbacks are a way to notify legacy blog systems that you&#8217;ve linked to them. If you link other WPRS sites, they&#8217;ll be notified automatically using pingbacks, no other action necessary.</p>\n\
 \t{pings}"
     )
 }

@@ -514,7 +514,7 @@ impl WpThemesListTable {
             }
         } else if can_install_themes {
             return format!(
-                "You only have one theme installed right now. Live a little! You can choose from over 1,000 free themes in the WordPress Theme Directory at any time: just click on the <a href=\"{admin_url_base}theme-install.php\">Install Themes</a> tab above."
+                "You only have one theme installed right now. Live a little! You can choose from over 1,000 free themes in the WPRS Theme Directory at any time: just click on the <a href=\"{admin_url_base}theme-install.php\">Install Themes</a> tab above."
             );
         }
         format!(

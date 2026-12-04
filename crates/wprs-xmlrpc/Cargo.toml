@@ -3,7 +3,7 @@ name = "wprs-xmlrpc"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-description = "WordPress XML-RPC server (xmlrpc.php) for WPRS"
+description = "XML-RPC server (xmlrpc.php) for WPRS"
 
 [lib]
 path = "mod.rs"

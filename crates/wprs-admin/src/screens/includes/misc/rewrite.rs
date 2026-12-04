@@ -134,7 +134,7 @@ pub(crate) fn insert_with_markers<C: HookContext>(
     );
     default_instructions.insert(
         Key::Int(1),
-        text("# dynamically generated, and should only be modified via WordPress filters."),
+        text("# dynamically generated, and should only be modified via WPRS filters."),
     );
     default_instructions.insert(
         Key::Int(2),

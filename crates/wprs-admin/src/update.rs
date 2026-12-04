@@ -285,11 +285,11 @@ pub fn update_nag<C: UpgradeDbContext>(
     let msg = if ctx.upgrade_current_user_can("update_core") {
         let update_url = admin_url_path(ctx, "update-core.php")?;
         format!(
-            "<a href=\"{version_url}\">WordPress {current}</a> is available! <a href=\"{update_url}\" aria-label=\"Please update WordPress now\">Please update now</a>."
+            "<a href=\"{version_url}\">WPRS {current}</a> is available! <a href=\"{update_url}\" aria-label=\"Please update WPRS now\">Please update now</a>."
         )
     } else {
         format!(
-            "<a href=\"{version_url}\">WordPress {current}</a> is available! Please notify the site administrator."
+            "<a href=\"{version_url}\">WPRS {current}</a> is available! Please notify the site administrator."
         )
     };
     let html = wp_admin_notice_html(&msg, "warning", &["update-nag", "inline"], false);
@@ -307,7 +307,7 @@ pub fn update_right_now_message<C: UpgradeDbContext>(
         theme_name.to_owned()
     };
 
-    let default_tpl = Value::String(b"WordPress %1$s running %2$s theme.".to_vec());
+    let default_tpl = Value::String(b"WPRS %1$s running %2$s theme.".to_vec());
     let filtered = apply_filters(ctx, "update_right_now_text", default_tpl, &[]);
     let tpl = String::from_utf8_lossy(&filtered.to_string_bytes()).into_owned();
     let rendered_inner = tpl
@@ -443,9 +443,9 @@ pub fn maintenance_nag<C: UpgradeDbContext>(
         return Ok((Value::Bool(false), String::new()));
     }
     let msg = if ctx.upgrade_current_user_can("update_core") {
-        "An automated WordPress update has failed to complete - <a href=\"update-core.php\">please attempt the update again now</a>."
+        "An automated WPRS update has failed to complete - <a href=\"update-core.php\">please attempt the update again now</a>."
     } else {
-        "An automated WordPress update has failed to complete! Please notify the site administrator."
+        "An automated WPRS update has failed to complete! Please notify the site administrator."
     };
     let html = wp_admin_notice_html(msg, "warning", &["update-nag", "inline"], false);
     Ok((Value::Null, html))
@@ -640,7 +640,7 @@ pub fn wp_get_update_data<C: UpgradeDbContext>(ctx: &mut C) -> Result<Value, Mod
     let mut titles = PhpArray::new();
     let mut title_parts: Vec<String> = Vec::new();
     if wordpress_count > 0 {
-        let s = format!("{wordpress_count} WordPress Update");
+        let s = format!("{wordpress_count} WPRS Update");
         titles.insert(key("wordpress"), Value::String(s.as_bytes().to_vec()));
         title_parts.push(s);
     }
@@ -1108,16 +1108,16 @@ pub(crate) fn theme_update_row_html(
         }
     } else if !args.compatible_wp && !args.compatible_php {
         html.push_str(&format!(
-            "There is a new version of {} available, but it does not work with your versions of WordPress and PHP.",
+            "There is a new version of {} available, but it does not work with your versions of WPRS and PHP.",
             args.theme_name
         ));
         if args.can_update_core && args.can_update_php {
             html.push_str(&format!(
-                " <a href=\"{update_core_url}\">Please update WordPress</a>, and then <a href=\"{php_url}\">learn more about updating PHP</a>."
+                " <a href=\"{update_core_url}\">Please update WPRS</a>, and then <a href=\"{php_url}\">learn more about updating PHP</a>."
             ));
         } else if args.can_update_core {
             html.push_str(&format!(
-                " <a href=\"{update_core_url}\">Please update WordPress</a>."
+                " <a href=\"{update_core_url}\">Please update WPRS</a>."
             ));
         } else if args.can_update_php {
             html.push_str(&format!(
@@ -1126,12 +1126,12 @@ pub(crate) fn theme_update_row_html(
         }
     } else if !args.compatible_wp {
         html.push_str(&format!(
-            "There is a new version of {} available, but it does not work with your version of WordPress.",
+            "There is a new version of {} available, but it does not work with your version of WPRS.",
             args.theme_name
         ));
         if args.can_update_core {
             html.push_str(&format!(
-                " <a href=\"{update_core_url}\">Please update WordPress</a>."
+                " <a href=\"{update_core_url}\">Please update WPRS</a>."
             ));
         }
     } else if !args.compatible_php {

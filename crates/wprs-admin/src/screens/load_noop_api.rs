@@ -71,7 +71,7 @@ pub fn wp_check_php_mysql_versions(
         return Err((
             500,
             format!(
-                "Your server is running PHP version {php_version} but WordPress {wp_version} requires at least {required_php_version}."
+                "Your server is running PHP version {php_version} but WPRS {wp_version} requires at least {required_php_version}."
             ),
         ));
     }
@@ -80,7 +80,7 @@ pub fn wp_check_php_mysql_versions(
     for ext in required_extensions {
         if !loaded_extensions.contains(*ext) {
             missing.push(format!(
-                "WordPress {wp_version} requires the <code>{ext}</code> PHP extension."
+                "WPRS {wp_version} requires the <code>{ext}</code> PHP extension."
             ));
         }
     }
@@ -91,7 +91,7 @@ pub fn wp_check_php_mysql_versions(
     if !has_mysqli && !has_db_dropin {
         return Err((
             500,
-            "Your PHP installation appears to be missing the MySQL extension which is required by WordPress.".to_string(),
+            "Your PHP installation appears to be missing the MySQL extension which is required by WPRS.".to_string(),
         ));
     }
 

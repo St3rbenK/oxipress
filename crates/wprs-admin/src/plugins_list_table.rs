@@ -542,7 +542,7 @@ impl WpPluginsListTable {
                     ),
                 );
                 out.push_str(&format!(
-                    " <a href=\"{url}\">Search for plugins in the WordPress Plugin Directory.</a>"
+                    " <a href=\"{url}\">Search for plugins in the WPRS Plugin Directory.</a>"
                 ));
             }
             out
@@ -764,7 +764,7 @@ impl WpPluginsListTable {
         } else if which == "top" && self.status == "dropins" {
             let rel = self.cfg.wp_content_dir.replace(&self.cfg.abspath, "");
             out.push_str(&format!(
-                "<p>Drop-ins are single files, found in the <code>{rel}</code> directory, that replace or enhance WordPress features in ways that are not possible for traditional plugins.</p>"
+                "<p>Drop-ins are single files, found in the <code>{rel}</code> directory, that replace or enhance WPRS features in ways that are not possible for traditional plugins.</p>"
             ));
         }
         out.push_str("</div>");

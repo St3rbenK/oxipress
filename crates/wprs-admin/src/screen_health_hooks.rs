@@ -561,7 +561,7 @@ pub fn persistent_object_cache_test_hooks<C: UpgradeDbContext>(
         key("label"),
         str_val("A persistent object cache is being used"),
     );
-    let mut description = "<p>A persistent object cache makes your site&#8217;s database more efficient, resulting in faster load times because WordPress can retrieve your site&#8217;s content and settings much more quickly.</p>".to_owned();
+    let mut description = "<p>A persistent object cache makes your site&#8217;s database more efficient, resulting in faster load times because WPRS can retrieve your site&#8217;s content and settings much more quickly.</p>".to_owned();
     let actions = format!(
         "<p><a href=\"{escaped_url}\" target=\"_blank\">Learn more about persistent object caching.<span class=\"screen-reader-text\"> (opens in a new tab)</span><span aria-hidden=\"true\" class=\"dashicons dashicons-external\"></span></a></p>"
     );
@@ -619,7 +619,7 @@ pub fn autoloaded_options_test_hooks<C: UpgradeDbContext>(
     autoloaded_count: usize,
     formatted_size: &str,
 ) -> PhpArray {
-    let base_description = "Autoloaded options are configuration settings for plugins and themes that are automatically loaded with every page load in WordPress. Having too many autoloaded options can slow down your site.";
+    let base_description = "Autoloaded options are configuration settings for plugins and themes that are automatically loaded with every page load in WPRS. Having too many autoloaded options can slow down your site.";
 
     let mut result = PhpArray::new();
     result.insert(key("label"), str_val("Autoloaded options are acceptable"));

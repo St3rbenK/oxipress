@@ -465,7 +465,7 @@ pub(crate) fn themes_api(ctx: &mut Ctx, action: &str, args: Value) -> Result<Val
     let res = if !res.to_bool() {
         wp_error(
             "themes_api_failed",
-            "An unexpected error occurred. Something may be wrong with WordPress.org or this server&#8217;s configuration. If you continue to have problems, please try the <a href=\"https://wordpress.org/support/forums/\">support forums</a>.",
+            "An unexpected error occurred. Something may be wrong with the remote theme directory or this server&#8217;s configuration.",
             Some(sval(
                 "Offline: external WordPress.org requests are disabled.",
             )),
@@ -515,14 +515,14 @@ pub(crate) fn delete_theme(
     let Some(themes_dir) = themes_dir else {
         return Ok(wp_error(
             "fs_no_themes_dir",
-            "Unable to locate WordPress theme directory.",
+            "Unable to locate WPRS theme directory.",
             None,
         ));
     };
     if themes_dir.as_os_str().is_empty() {
         return Ok(wp_error(
             "fs_no_themes_dir",
-            "Unable to locate WordPress theme directory.",
+            "Unable to locate WPRS theme directory.",
             None,
         ));
     }
@@ -855,12 +855,12 @@ pub(crate) fn customize_themes_print_templates(
     let mut both_incompat_action = String::new();
     if can_update_core && can_update_php {
         both_incompat_action.push_str(&format!(
-            " <a href=\"{update_core_url}\">Please update WordPress</a>, and then <a href=\"{update_php_url}\">learn more about updating PHP</a>."
+            " <a href=\"{update_core_url}\">Please update WPRS</a>, and then <a href=\"{update_php_url}\">learn more about updating PHP</a>."
         ));
         both_incompat_action.push_str(&php_annotation);
     } else if can_update_core {
         both_incompat_action.push_str(&format!(
-            " <a href=\"{update_core_url}\">Please update WordPress</a>."
+            " <a href=\"{update_core_url}\">Please update WPRS</a>."
         ));
     } else if can_update_php {
         both_incompat_action.push_str(&format!(
@@ -870,7 +870,7 @@ pub(crate) fn customize_themes_print_templates(
     }
 
     let wp_incompat_action = if can_update_core {
-        format!(" <a href=\"{update_core_url}\">Please update WordPress</a>.")
+        format!(" <a href=\"{update_core_url}\">Please update WPRS</a>.")
     } else {
         String::new()
     };
@@ -935,8 +935,8 @@ pub(crate) fn customize_themes_print_templates(
 \t\t\t\t\t\t\t\t<h3 class=\"notice-title\">Update Incompatible</h3>\n\
 \t\t\t\t\t\t\t\t<p>\n\
 \t\t\t\t\t\t\t\t\t<# if ( ! data.updateResponse.compatibleWP && ! data.updateResponse.compatiblePHP ) {{ #>\n\
-\t\t\t\t\t\t\t\t\t\tThere is a new version of {{{{{{ data.name }}}}}} available, but it does not work with your versions of WordPress and PHP.{both_incompat_action}\t\t\t\t\t\t\t\t\t<# }} else if ( ! data.updateResponse.compatibleWP ) {{ #>\n\
-\t\t\t\t\t\t\t\t\t\tThere is a new version of {{{{{{ data.name }}}}}} available, but it does not work with your version of WordPress.{wp_incompat_action}\t\t\t\t\t\t\t\t\t<# }} else if ( ! data.updateResponse.compatiblePHP ) {{ #>\n\
+\t\t\t\t\t\t\t\t\t\tThere is a new version of {{{{{{ data.name }}}}}} available, but it does not work with your versions of WPRS and PHP.{both_incompat_action}\t\t\t\t\t\t\t\t\t<# }} else if ( ! data.updateResponse.compatibleWP ) {{ #>\n\
+\t\t\t\t\t\t\t\t\t\tThere is a new version of {{{{{{ data.name }}}}}} available, but it does not work with your version of WPRS.{wp_incompat_action}\t\t\t\t\t\t\t\t\t<# }} else if ( ! data.updateResponse.compatiblePHP ) {{ #>\n\
 \t\t\t\t\t\t\t\t\t\tThere is a new version of {{{{{{ data.name }}}}}} available, but it does not work with your version of PHP.{php_incompat_action}\t\t\t\t\t\t\t\t\t<# }} #>\n\
 \t\t\t\t\t\t\t\t</p>\n\
 \t\t\t\t\t\t\t</div>\n\
@@ -949,8 +949,8 @@ pub(crate) fn customize_themes_print_templates(
 \t\t\t\t\t<# if ( ! data.compatibleWP || ! data.compatiblePHP ) {{ #>\n\
 \t\t\t\t\t\t<div class=\"notice notice-error notice-alt notice-large\"><p>\n\
 \t\t\t\t\t\t\t<# if ( ! data.compatibleWP && ! data.compatiblePHP ) {{ #>\n\
-\t\t\t\t\t\t\t\tThis theme does not work with your versions of WordPress and PHP.{both_incompat_action}\t\t\t\t\t\t\t<# }} else if ( ! data.compatibleWP ) {{ #>\n\
-\t\t\t\t\t\t\t\tThis theme does not work with your version of WordPress.{wp_incompat_action}\t\t\t\t\t\t\t<# }} else if ( ! data.compatiblePHP ) {{ #>\n\
+\t\t\t\t\t\t\t\tThis theme does not work with your versions of WPRS and PHP.{both_incompat_action}\t\t\t\t\t\t\t<# }} else if ( ! data.compatibleWP ) {{ #>\n\
+\t\t\t\t\t\t\t\tThis theme does not work with your version of WPRS.{wp_incompat_action}\t\t\t\t\t\t\t<# }} else if ( ! data.compatiblePHP ) {{ #>\n\
 \t\t\t\t\t\t\t\tThis theme does not work with your version of PHP.{php_incompat_action}\t\t\t\t\t\t\t<# }} #>\n\
 \t\t\t\t\t\t</p></div>\n\
 \t\t\t\t\t<# }} else if ( ! data.active && data.blockTheme ) {{ #>\n\
@@ -1531,7 +1531,7 @@ impl ThemeUpgrader {
                 "incompatible_wp_required_version",
                 &incompat,
                 Some(sval(&format!(
-                    "Your WordPress version is {WP_VERSION}, however the uploaded theme requires {req_s}."
+                    "Your WPRS version is {WP_VERSION}, however the uploaded theme requires {req_s}."
                 ))),
             );
         }
@@ -1706,7 +1706,7 @@ impl ThemeUpgrader {
                     wp_error(
                         "incompatible_wp_required_version",
                         &format!(
-                            "Your WordPress version is {WP_VERSION}, however the new theme version requires {req_s}."
+                            "Your WPRS version is {WP_VERSION}, however the new theme version requires {req_s}."
                         ),
                         None,
                     ),

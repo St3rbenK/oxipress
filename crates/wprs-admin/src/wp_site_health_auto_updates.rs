@@ -285,12 +285,12 @@ impl WpSiteHealthAutoUpdates {
     pub fn test_check_wp_filesystem_method(&self, success: bool) -> Value {
         if !success {
             return result_entry(
-                "Your installation of WordPress prompts for FTP credentials to perform updates. (Your site is performing updates over FTP due to file ownership. Talk to your hosting company.)",
+                "Your installation of WPRS prompts for FTP credentials to perform updates. (Your site is performing updates over FTP due to file ownership. Talk to your hosting company.)",
                 "fail",
             );
         }
         result_entry(
-            "Your installation of WordPress does not require FTP credentials to perform updates.",
+            "Your installation of WPRS does not require FTP credentials to perform updates.",
             "pass",
         )
     }
@@ -307,17 +307,13 @@ impl WpSiteHealthAutoUpdates {
         }
         let Some(files) = checksums else {
             return result_entry(
-                &format!(
-                    "Couldn't retrieve a list of the checksums for WordPress {WP_VERSION}. This could mean that connections are failing to WordPress.org."
-                ),
+                &format!("Couldn't retrieve a list of the checksums for WPRS {WP_VERSION}."),
                 "warning",
             );
         };
         if files.is_empty() {
             return result_entry(
-                &format!(
-                    "Couldn't retrieve a list of the checksums for WordPress {WP_VERSION}. This could mean that connections are failing to WordPress.org."
-                ),
+                &format!("Couldn't retrieve a list of the checksums for WPRS {WP_VERSION}."),
                 "warning",
             );
         }
@@ -343,13 +339,13 @@ impl WpSiteHealthAutoUpdates {
             }
             return result_entry(
                 &format!(
-                    "Some files are not writable by WordPress: <ul><li>{}</li></ul>",
+                    "Some files are not writable by WPRS: <ul><li>{}</li></ul>",
                     unwritable.join("</li><li>")
                 ),
                 "fail",
             );
         }
-        result_entry("All of your WordPress files are writable.", "pass")
+        result_entry("All of your WPRS files are writable.", "pass")
     }
 
     /// `WP_Site_Health_Auto_Updates::test_accepts_dev_updates()`.
@@ -367,14 +363,14 @@ impl WpSiteHealthAutoUpdates {
                 .unwrap_or_default();
             if val == "minor" || val == "false" {
                 return result_entry(
-                    "WordPress development updates are blocked by the <code>WP_AUTO_UPDATE_CORE</code> constant.",
+                    "WPRS development updates are blocked by the <code>WP_AUTO_UPDATE_CORE</code> constant.",
                     "fail",
                 );
             }
         }
         if !apply_filters(ctx, "allow_dev_auto_core_updates", str_val(wp_version), &[]).to_bool() {
             return result_entry(
-                "WordPress development updates are blocked by the <code>allow_dev_auto_core_updates</code> filter.",
+                "WPRS development updates are blocked by the <code>allow_dev_auto_core_updates</code> filter.",
                 "fail",
             );
         }
@@ -387,13 +383,13 @@ impl WpSiteHealthAutoUpdates {
             && ctx.upgrade_constant_str("WP_AUTO_UPDATE_CORE").as_deref() == Some("false")
         {
             return result_entry(
-                "WordPress security and maintenance releases are blocked by <code>define( 'WP_AUTO_UPDATE_CORE', false );</code>.",
+                "WPRS security and maintenance releases are blocked by <code>define( 'WP_AUTO_UPDATE_CORE', false );</code>.",
                 "fail",
             );
         }
         if !apply_filters(ctx, "allow_minor_auto_core_updates", Value::Bool(true), &[]).to_bool() {
             return result_entry(
-                "WordPress security and maintenance releases are blocked by the <code>allow_minor_auto_core_updates</code> filter.",
+                "WPRS security and maintenance releases are blocked by the <code>allow_minor_auto_core_updates</code> filter.",
                 "fail",
             );
         }

@@ -811,7 +811,7 @@ pub(crate) fn insert_with_markers(filename: &str, marker: &str, insertion: &Valu
 
     let instructions = vec![
         format!("# The directives (lines) between \"BEGIN {marker}\" and \"END {marker}\" are"),
-        "# dynamically generated, and should only be modified via WordPress filters.".to_owned(),
+        "# dynamically generated, and should only be modified via WPRS filters.".to_owned(),
         "# Any changes to the directives between these markers will be overwritten.".to_owned(),
     ];
 

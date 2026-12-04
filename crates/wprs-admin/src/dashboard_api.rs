@@ -661,12 +661,7 @@ pub fn wp_dashboard_primary_feeds<C: UpgradeDbContext>(ctx: &mut C) -> PhpArray 
     );
     news.insert(
         key("title"),
-        apply_filters(
-            ctx,
-            "dashboard_primary_title",
-            str_val("WordPress Blog"),
-            &[],
-        ),
+        apply_filters(ctx, "dashboard_primary_title", str_val("WPRS Blog"), &[]),
     );
     news.insert(key("items"), Value::Int(2));
     news.insert(key("show_summary"), Value::Int(0));
@@ -697,7 +692,7 @@ pub fn wp_dashboard_primary_feeds<C: UpgradeDbContext>(ctx: &mut C) -> PhpArray 
         apply_filters(
             ctx,
             "dashboard_secondary_title",
-            str_val("Other WordPress News"),
+            str_val("Other WPRS News"),
             &[],
         ),
     );

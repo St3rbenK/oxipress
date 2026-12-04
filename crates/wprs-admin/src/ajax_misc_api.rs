@@ -650,7 +650,7 @@ pub fn display_plugins_table<C: UpgradeDbContext>(
 ) -> Result<String, ModelError> {
     let prefix = match current_filter {
         "install_plugins_beta" => {
-            "<p>You are using a development version of WordPress. These feature plugins are also under development. <a href=\"https://make.wordpress.org/core/handbook/about/release-cycle/features-as-plugins/\">Learn more</a>.</p>"
+            "<p>You are using a development version of WPRS. These feature plugins are also under development.</p>"
         }
         "install_plugins_featured" => "<br>",
         "install_plugins_recommended" => {
@@ -785,7 +785,7 @@ pub fn redirect_to_about_wordpress(
         return None;
     }
     Some(format!(
-        "WordPress updated successfully. Welcome to WordPress {new_version}."
+        "WPRS updated successfully. Welcome to WPRS {new_version}."
     ))
 }
 

@@ -381,7 +381,7 @@ impl LanguagePackUpgrader {
 
     pub fn get_name_for_update(update_type: &str, slug: &str) -> String {
         match update_type {
-            "core" => "WordPress".to_string(),
+            "core" => "WPRS".to_string(),
             "theme" | "plugin" => slug.to_string(),
             _ => String::new(),
         }
@@ -516,13 +516,13 @@ pub fn update_core(from: &str, to: &str) -> Result<String, String> {
 
 // wp-admin/update-core.php screen helpers (offline WordPress behavior)
 pub fn list_core_update(version: &str) -> String {
-    format!("WordPress {version}")
+    format!("WPRS {version}")
 }
 pub fn dismissed_updates() -> Vec<String> {
     Vec::new()
 }
 pub fn core_upgrade_preamble(version: &str) -> String {
-    format!("You have the latest version of WordPress ({version}).")
+    format!("You have the latest version of WPRS ({version}).")
 }
 pub fn core_auto_updates_settings() -> &'static str {
     "Automatic updates are disabled."

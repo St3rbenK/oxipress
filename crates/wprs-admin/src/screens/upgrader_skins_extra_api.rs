@@ -401,7 +401,7 @@ impl BulkPluginUpgraderSkin {
             &mut update_actions,
             "updates_page",
             format!(
-                "<a href=\"{self_admin_url_base}update-core.php\" target=\"_parent\">Go to WordPress Updates page</a>"
+                "<a href=\"{self_admin_url_base}update-core.php\" target=\"_parent\">Go to WPRS Updates page</a>"
             ),
         );
 
@@ -487,7 +487,7 @@ impl BulkThemeUpgraderSkin {
             &mut update_actions,
             "updates_page",
             format!(
-                "<a href=\"{self_admin_url_base}update-core.php\" target=\"_parent\">Go to WordPress Updates page</a>"
+                "<a href=\"{self_admin_url_base}update-core.php\" target=\"_parent\">Go to WPRS Updates page</a>"
             ),
         );
 
@@ -961,7 +961,7 @@ impl PluginInstallerSkin {
             ("Name", "Plugin name"),
             ("Version", "Version"),
             ("Author", "Author"),
-            ("RequiresWP", "Required WordPress version"),
+            ("RequiresWP", "Required WPRS version"),
             ("RequiresPHP", "Required PHP version"),
         ];
 
@@ -1052,7 +1052,7 @@ impl PluginInstallerSkin {
                 .unwrap_or("");
             let wp_ver_esc = esc_html_str(ctx, &env.wp_version);
             let error = format!(
-                "Your WordPress version is {wp_ver_esc}, however the uploaded plugin requires {req_wp}."
+                "Your WPRS version is {wp_ver_esc}, however the uploaded plugin requires {req_wp}."
             );
             blocked_message.push_str(&format!("<li>{}</li>", esc_html_str(ctx, &error)));
             can_update = false;
@@ -1449,7 +1449,7 @@ impl ThemeInstallerSkin {
             ("Name", "Theme name"),
             ("Version", "Version"),
             ("Author", "Author"),
-            ("RequiresWP", "Required WordPress version"),
+            ("RequiresWP", "Required WPRS version"),
             ("RequiresPHP", "Required PHP version"),
             ("Template", "Parent theme"),
         ];
@@ -1551,7 +1551,7 @@ impl ThemeInstallerSkin {
                 .unwrap_or("");
             let wp_ver_esc = esc_html_str(ctx, &env.wp_version);
             let error = format!(
-                "Your WordPress version is {wp_ver_esc}, however the uploaded theme requires {req_wp}."
+                "Your WPRS version is {wp_ver_esc}, however the uploaded theme requires {req_wp}."
             );
             blocked_message.push_str(&format!("<li>{}</li>", esc_html_str(ctx, &error)));
             can_update = false;

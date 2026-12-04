@@ -483,7 +483,7 @@ impl WpPrivacyPolicyContentCompat {
     }
 
     pub fn add_suggested_content(&mut self) {
-        self.add("WordPress", "Suggested text: Comments and Media.");
+        self.add("WPRS", "Suggested text: Comments and Media.");
     }
 
     pub fn notice(screen_id: &str) -> String {

@@ -2679,7 +2679,7 @@ pub(crate) fn wp_iframe_shell(
     let head_start = format!(
         "<!DOCTYPE html>\n<html class=\"\"\n\tlang=\"en-US\">\n<head>\n\
 <meta http-equiv=\"Content-Type\" content=\"text/html; charset={charset}\" />\n\
-\t\t<title>{blogname} &rsaquo; Uploads &#8212; WordPress</title>\n\
+\t\t<title>{blogname} &rsaquo; Uploads &#8212; WPRS</title>\n\
 \t\t<script>\n\
 \taddLoadEvent = function(func){{if(typeof jQuery!=='undefined')jQuery(function(){{func();}});else if(typeof wpOnload!=='function'){{wpOnload=func;}}else{{var oldonload=wpOnload;wpOnload=function(){{oldonload();func();}}}}}};\n\
 \tvar ajaxurl = '{ajaxurl}', pagenow = 'media-upload-popup', adminpage = 'media-upload-popup',\n\
