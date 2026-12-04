@@ -833,32 +833,43 @@ pub fn render(ctx: &mut Ctx, admin: &mut Admin, profile: &Profile) -> Result<Str
         out.push_str("\t\t\t\t\t\t</table>\n\n\t\t\t\t\t\t\t\t\t\t\t<div class=\"application-passwords hide-if-no-js\" id=\"application-passwords-section\">\n\t\t\t\t\t\t\t<h2>Application Passwords</h2>\n\t\t\t\t\t\t\t<p>Application passwords allow authentication via non-interactive systems, such as XML-RPC or the REST API, without providing your actual password. Application passwords can be easily revoked. They cannot be used for traditional logins to your website.</p>\n\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t<p>The application password feature requires HTTPS, which is not enabled on this site.</p>\n\t\t\t\t\t\t\t\t<p>\n\t\t\t\t\t\t\t\t\tIf this is a development website, you can <a href=\"https://wprs.dev/\">set the environment type accordingly</a> to enable application passwords.\t\t\t\t\t\t\t\t</p>\n\t\t\t\t\t\t\t\t\t\t\t\t\t</div>\n\t\t\t\t\t\n\t\t\t\t\t\n\t\t\t\t\t\n\t\t\t\t");
         String::new()
     };
-    // Additional Capabilities: capabilities that are not roles.
+    // Additional Capabilities: capabilities that are not registered roles.
     let caps = user_meta(ctx, user_id, &format!("{}capabilities", ctx.table_prefix()))?;
     if let Some(Value::Array(caps)) = caps {
-        let roles = [
-            "administrator",
-            "editor",
-            "author",
-            "contributor",
-            "subscriber",
-        ];
         let p = ctx.table_prefix();
         let stored_roles = option(ctx, &format!("{p}user_roles"))?;
-        let custom_roles = match stored_roles {
-            Value::Array(r) => r
-                .iter()
-                .any(|(k, _)| !roles.contains(&key_text(k).as_str())),
-            _ => true,
-        };
-        if custom_roles {
-            return unsupported("additional capabilities with custom roles");
+        let mut known_roles: Vec<String> = vec![
+            "administrator".into(),
+            "editor".into(),
+            "author".into(),
+            "contributor".into(),
+            "subscriber".into(),
+        ];
+        if let Value::Array(r) = stored_roles {
+            for (k, _) in r.iter() {
+                let name = key_text(k);
+                if !known_roles.contains(&name) {
+                    known_roles.push(name);
+                }
+            }
         }
-        if caps
-            .iter()
-            .any(|(k, _)| !roles.contains(&key_text(k).as_str()))
-        {
-            return unsupported("the Additional Capabilities section");
+        let mut extra_caps: Vec<String> = Vec::new();
+        for (k, v) in caps.iter() {
+            let cap = key_text(k);
+            if !known_roles.contains(&cap) {
+                let escaped = esc_html(ctx, cap.as_bytes())?;
+                if v.to_bool() {
+                    extra_caps.push(escaped);
+                } else {
+                    extra_caps.push(format!("Denied: {escaped}"));
+                }
+            }
+        }
+        if !extra_caps.is_empty() {
+            let list = extra_caps.join(", ");
+            out.push_str(&format!(
+                "\n\t\t\t\t\t<h2>Additional Capabilities</h2>\n\t\t\t\t\t<table class=\"form-table\" role=\"presentation\">\n\t\t\t\t\t\t<tr class=\"user-capabilities-wrap\">\n\t\t\t\t\t\t\t<th scope=\"row\">Capabilities</th>\n\t\t\t\t\t\t\t<td>{list}</td>\n\t\t\t\t\t\t</tr>\n\t\t\t\t\t</table>\n"
+            ));
         }
     }
     let submit = if own { "Update Profile" } else { "Update User" };
