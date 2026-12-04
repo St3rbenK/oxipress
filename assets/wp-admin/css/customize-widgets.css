@@ -327,8 +327,8 @@ body.adding-widget #customize-preview {
 
 /* dashicons-wordpress */
 #available-widgets [class*="meta"] .widget-title:before {
-	content: "\f120";
-	content: "\f120" / '';
+	content: "\f111";
+	content: "\f111" / '';
 }
 
 /* dashicons-archive */

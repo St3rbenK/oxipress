@@ -510,8 +510,8 @@ html:lang(he-il) .rtl #wpadminbar * {
 }
 
 #wpadminbar #wp-admin-bar-wp-logo > .ab-item .ab-icon:before {
-	content: "\f120";
-	content: "\f120" / '';
+	content: "";
+	content: "";
 	top: 2px;
 }
 
@@ -545,8 +545,8 @@ html:lang(he-il) .rtl #wpadminbar * {
 }
 
 #wpadminbar .quicklinks li div.blavatar:before {
-	content: "\f120";
-	content: "\f120" / '';
+	content: "";
+	content: "";
 	display: inline-block;
 }
 
@@ -1197,8 +1197,8 @@ html:lang(he-il) .rtl #wpadminbar * {
   width: 20px;
   height: 20px;
   background-color: currentColor;
-  -webkit-mask: url(../images/wprs-icon.svg) no-repeat center / 18px 18px;
-  mask: url(../images/wprs-icon.svg) no-repeat center / 18px 18px;
+  -webkit-mask: url(/wp-includes/images/wprs-icon.svg) no-repeat center / 18px 18px;
+  mask: url(/wp-includes/images/wprs-icon.svg) no-repeat center / 18px 18px;
   top: 2px;
 }
 #wpadminbar .quicklinks li div.blavatar:before {
