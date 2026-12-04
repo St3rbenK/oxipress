@@ -109,6 +109,8 @@ function isCacheablePublicPage(request: Request, url: URL): boolean {
   return true;
 }
 
+const EDGE_CACHE_REV = "wprs2";
+
 export default {
   async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
     const url = new URL(request.url);
@@ -117,7 +119,9 @@ export default {
       (request.method === "GET" || request.method === "HEAD") &&
       isStaticAsset(url.pathname);
     const isPublicHtml = !isStatic && isCacheablePublicPage(request, url);
-    const cacheKey = new Request(url.toString(), { method: "GET" });
+    const cacheUrl = new URL(url.toString());
+    cacheUrl.searchParams.set("__wprs_edge_rev", EDGE_CACHE_REV);
+    const cacheKey = new Request(cacheUrl.toString(), { method: "GET" });
 
     // Serve static assets and anonymous public pages straight from the nearest
     // Cloudflare edge PoP instead of crossing regions to the Durable Object container.
@@ -193,12 +197,18 @@ export default {
         ct.startsWith("application/rss+xml");
 
       if (isTextPayload && !resHeaders.has("content-encoding")) {
-        const bodyText = await response.text();
-        const upgraded = bodyText.includes(httpOrigin)
-          ? bodyText.replaceAll(httpOrigin, httpsOrigin)
-          : bodyText;
+        let bodyText = await response.text();
+        if (bodyText.includes(httpOrigin)) {
+          bodyText = bodyText.replaceAll(httpOrigin, httpsOrigin);
+        }
+        if (ct.startsWith("text/html")) {
+          bodyText = bodyText
+            .replaceAll("admin-bar.min.css?ver=7.1.4", `admin-bar.min.css?ver=7.1.4-${EDGE_CACHE_REV}`)
+            .replaceAll("admin-bar.css?ver=7.1.4", `admin-bar.css?ver=7.1.4-${EDGE_CACHE_REV}`)
+            .replaceAll("wprs-icon.svg", `wprs-icon.svg?v=${EDGE_CACHE_REV}`);
+        }
         resHeaders.delete("content-length");
-        finalResponse = new Response(upgraded, {
+        finalResponse = new Response(bodyText, {
           status: response.status,
           statusText: response.statusText,
           headers: resHeaders,
