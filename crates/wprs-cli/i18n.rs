@@ -286,18 +286,18 @@ fn parse_po(content: &str) -> PoCatalog {
             field = Field::None;
             continue;
         }
-        if let Some(rest) = trimmed.strip_prefix("#~") {
-            let rest = rest.trim();
+        let obsolete = trimmed.strip_prefix("#~");
+        let trimmed = obsolete.map_or(trimmed, str::trim_start);
+        if matches!(field, Field::Translation | Field::PluralTranslation(_))
+            && !trimmed.starts_with('"')
+            && !trimmed.starts_with("msgstr[")
+        {
+            flush(&mut catalog, &mut cur, &mut has_data);
+            field = Field::None;
+        }
+        if obsolete.is_some() {
             cur.disabled = true;
             has_data = true;
-            if let Some(q) = rest.strip_prefix("msgid ").and_then(parse_quoted_po) {
-                cur.original = q;
-                field = Field::Original;
-            } else if let Some(q) = rest.strip_prefix("msgstr ").and_then(parse_quoted_po) {
-                cur.translation = q;
-                field = Field::Translation;
-            }
-            continue;
         }
         if let Some(comment) = trimmed.strip_prefix("#.") {
             cur.extracted_comments.push(comment.trim().to_string());
@@ -1846,6 +1846,25 @@ fn update_po(quiet: bool, args: &[String]) -> Result<(), Halt> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn parses_adjacent_po_entries() {
+        let entries = [
+            "msgid \"\"\nmsgstr \"\"\n\"Language: fr\\n\"",
+            "msgid \"Save\"\nmsgstr \"Enregistrer\"",
+            "msgctxt \"menu\"\nmsgid \"Open\"\nmsgstr \"Ouvrir\"",
+            "#: cart.js:8\nmsgid \"Item\"\nmsgid_plural \"Items\"\nmsgstr[0] \"Article\"\nmsgstr[1] \"Arti\"\n\"cles\"",
+            "#~ msgid \"Old\"\n#~ msgstr \"Ancien\"",
+            "msgid \"New\"\nmsgstr \"Nouveau\"",
+        ];
+        let compact = parse_po(&entries.join("\n"));
+        let spaced = parse_po(&entries.join("\n\n"));
+
+        assert_eq!(compact.language(), Some("fr"));
+        assert_eq!(compact.entries.len(), 5);
+        assert_eq!(serialize_po(&compact, true), serialize_po(&spaced, true));
+        assert_eq!(generate_mo(&compact), generate_mo(&spaced));
+    }
 
     #[test]
     fn po_roundtrip_and_mo_php_jed_generation() {
