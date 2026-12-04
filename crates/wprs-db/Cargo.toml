@@ -1,0 +1,36 @@
+[package]
+name = "wprs-db"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[features]
+default = ["mysql", "sqlite", "postgres"]
+mysql = ["dep:mysql", "dep:url"]
+sqlite = ["dep:rusqlite", "dep:chrono", "dep:md-5", "dep:regex", "dep:sha2"]
+postgres = [
+    "dep:tokio",
+    "dep:tokio-postgres",
+    "dep:tokio-postgres-rustls",
+    "dep:rustls",
+    "dep:url",
+    "dep:webpki-roots",
+]
+
+[dependencies]
+chrono = { version = "0.4", default-features = false, features = ["std", "clock"], optional = true }
+md-5 = { version = "0.10", optional = true }
+mysql = { version = "28", default-features = false, features = ["minimal-rust", "rustls-tls-ring"], optional = true }
+regex = { version = "1", optional = true }
+rusqlite = { version = "0.32", features = ["bundled", "functions"], optional = true }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"], optional = true }
+serde.workspace = true
+sha2 = { version = "0.10", optional = true }
+tokio = { version = "1", features = ["rt-multi-thread", "net", "time"], optional = true }
+tokio-postgres = { version = "0.7", optional = true }
+tokio-postgres-rustls = { version = "0.13", optional = true }
+url = { version = "2", optional = true }
+webpki-roots = { version = "1", optional = true }
+
+[dev-dependencies]
+serde_json.workspace = true

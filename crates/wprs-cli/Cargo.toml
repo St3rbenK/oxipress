@@ -1,0 +1,33 @@
+[package]
+name = "wprs-cli"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "WP-CLI 2.11.0-compatible command runner (`wprs wp`) for WPRS"
+
+[lib]
+path = "mod.rs"
+
+[dependencies]
+wprs-runtime = { path = "../wprs-runtime" }
+wprs-php = { path = "../wprs-php" }
+wprs-db = { path = "../wprs-db", default-features = false }
+wprs-hooks = { path = "../wprs-hooks" }
+wprs-cache = { path = "../wprs-cache" }
+wprs-options = { path = "../wprs-options" }
+wprs-formatting = { path = "../wprs-formatting" }
+wprs-auth = { path = "../wprs-auth" }
+wprs-admin = { path = "../wprs-admin" }
+wprs-model = { path = "../wprs-model" }
+wprs-query = { path = "../wprs-query" }
+wprs-feeds = { path = "../wprs-feeds" }
+wprs-rest = { path = "../wprs-rest" }
+wprs-media = { path = "../wprs-media" }
+wprs-http-client = { path = "../wprs-http-client" }
+wprs-theme = { path = "../wprs-theme" }
+wprs-sdk = { path = "../wprs-sdk" }
+chrono = { version = "0.4", default-features = false, features = ["std"] }
+chrono-tz = "0.10"
+serde_json.workspace = true
+toml = "1.2"
+url = "2"

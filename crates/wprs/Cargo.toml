@@ -1,0 +1,28 @@
+[package]
+name = "wprs"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "WPRS"
+
+[features]
+default = ["sqlite", "postgres", "mysql", "cli", "xmlrpc"]
+sqlite = ["wprs-runtime/sqlite"]
+postgres = ["wprs-runtime/postgres"]
+mysql = ["wprs-runtime/mysql"]
+cli = ["dep:wprs-cli"]
+xmlrpc = ["dep:wprs-xmlrpc"]
+compat-apis = ["wprs-runtime/compat-apis"]
+
+[dependencies]
+mimalloc = "0.1"
+tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
+wprs-runtime = { path = "../wprs-runtime" }
+wprs-admin-screens = { path = "../wprs-admin-screens" }
+wprs-cli = { path = "../wprs-cli", optional = true }
+wprs-xmlrpc = { path = "../wprs-xmlrpc", optional = true }
+wprs-sdk = { path = "../wprs-sdk" }
+wprs-theme = { path = "../wprs-theme" }
+wprs-plugin-cf = { path = "../../wp-content/plugins/wprs-cf" }
+wprs-plugin-security = { path = "../../wp-content/plugins/wprs-security" }
+wprs-theme-twentytwentyone = { path = "../../wp-content/themes/twentytwentyone" }

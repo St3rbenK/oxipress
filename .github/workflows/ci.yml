@@ -1,0 +1,89 @@
+name: CI
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  check:
+    name: Format, Clippy & Test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
+      - uses: mozilla-actions/sccache-action@v0.0.9
+
+      - name: Check formatting
+        run: cargo fmt --all -- --check
+
+      - name: Run Clippy
+        env:
+          RUSTC_WRAPPER: sccache
+          SCCACHE_GHA_ENABLED: 'true'
+          CARGO_INCREMENTAL: '0'
+        run: cargo clippy --workspace --all-targets -- -D warnings
+
+      - name: Run workspace tests
+        env:
+          RUSTC_WRAPPER: sccache
+          SCCACHE_GHA_ENABLED: 'true'
+          CARGO_INCREMENTAL: '0'
+        run: cargo test --workspace --locked
+
+  db-e2e:
+    name: Live SQLite & PostgreSQL 17 E2E
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: wprs
+          POSTGRES_PASSWORD: wprs_ci_password
+          POSTGRES_DB: wprs_ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: mozilla-actions/sccache-action@v0.0.9
+
+      - name: Build wprs binary
+        env:
+          RUSTC_WRAPPER: sccache
+          SCCACHE_GHA_ENABLED: 'true'
+          CARGO_INCREMENTAL: '0'
+        run: cargo build --locked -p wprs --bin wprs
+
+      - name: Run wprs-db PostgreSQL 17 integration test
+        env:
+          WPRS_TEST_POSTGRES_URL: postgresql://wprs:wprs_ci_password@127.0.0.1:5432/wprs_ci?sslmode=disable
+        run: cargo test --locked -p wprs-db --test postgres_e2e
+
+      - name: Create fresh database for live WPRS PostgreSQL E2E
+        run: |
+          PGPASSWORD=wprs_ci_password psql -h 127.0.0.1 -U wprs -d wprs_ci -c "CREATE DATABASE wprs_live;"
+
+      - name: Run full live WPRS E2E on SQLite
+        run: python3 deploy/ci_db_e2e.py --binary target/debug/wprs --driver sqlite
+
+      - name: Run full live WPRS E2E on PostgreSQL 17
+        run: python3 deploy/ci_db_e2e.py --binary target/debug/wprs --driver postgres --postgres-url "postgresql://wprs:wprs_ci_password@127.0.0.1:5432/wprs_live?sslmode=disable"

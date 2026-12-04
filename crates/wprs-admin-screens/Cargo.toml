@@ -1,0 +1,29 @@
+[package]
+name = "wprs-admin-screens"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Leaf wp-admin screens and AJAX handlers extracted from wprs-runtime for parallel compilation"
+
+[dependencies]
+wprs-runtime = { path = "../wprs-runtime" }
+wprs-admin = { path = "../wprs-admin" }
+wprs-auth = { path = "../wprs-auth" }
+wprs-cache = { path = "../wprs-cache" }
+wprs-db = { path = "../wprs-db", default-features = false }
+wprs-feeds = { path = "../wprs-feeds" }
+wprs-formatting = { path = "../wprs-formatting" }
+wprs-hooks = { path = "../wprs-hooks" }
+wprs-media = { path = "../wprs-media" }
+wprs-model = { path = "../wprs-model" }
+wprs-options = { path = "../wprs-options" }
+wprs-php = { path = "../wprs-php" }
+wprs-query = { path = "../wprs-query" }
+wprs-rest = { path = "../wprs-rest" }
+wprs-scripts = { path = "../wprs-scripts" }
+wprs-sdk = { path = "../wprs-sdk" }
+wprs-theme = { path = "../wprs-theme" }
+chrono = { version = "0.4", default-features = false, features = ["std"] }
+chrono-tz = "0.10"
+serde.workspace = true
+serde_json.workspace = true

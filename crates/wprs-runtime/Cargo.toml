@@ -1,0 +1,61 @@
+[package]
+name = "wprs-runtime"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Core WPRS server runtime library (plugin-agnostic for fast incremental builds)"
+
+[features]
+default = []
+sqlite = ["wprs-db/sqlite"]
+postgres = ["wprs-db/postgres"]
+mysql = ["wprs-db/mysql"]
+# Compile parity-only WordPress PHP compat API modules that have no live
+# server callers. Enabled automatically under `cargo test`.
+compat-apis = []
+
+[dependencies]
+toml = "1.2"
+axum = "0.8"
+brotli = { version = "8", default-features = false, features = ["std"] }
+bytes = "1"
+flate2 = "1"
+httpdate = "1"
+chrono = { version = "0.4", default-features = false, features = ["std"] }
+chrono-tz = "0.10"
+clap = { version = "4", features = ["derive"] }
+rayon = "1"
+serde.workspace = true
+serde_json.workspace = true
+serde_stacker = "0.1"
+sha2 = "0.10"
+stacker = "0.1"
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "net", "signal", "sync", "time"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["json", "env-filter"] }
+
+wprs-php = { path = "../wprs-php" }
+wprs-db = { path = "../wprs-db", default-features = false }
+wprs-hooks = { path = "../wprs-hooks" }
+wprs-cache = { path = "../wprs-cache" }
+wprs-options = { path = "../wprs-options" }
+wprs-formatting = { path = "../wprs-formatting" }
+wprs-html = { path = "../wprs-html" }
+wprs-blocks = { path = "../wprs-blocks" }
+wprs-auth = { path = "../wprs-auth" }
+wprs-admin = { path = "../wprs-admin" }
+wprs-model = { path = "../wprs-model" }
+wprs-query = { path = "../wprs-query" }
+wprs-feeds = { path = "../wprs-feeds" }
+wprs-rest = { path = "../wprs-rest" }
+wprs-media = { path = "../wprs-media" }
+wprs-mail = { path = "../wprs-mail" }
+wprs-http-client = { path = "../wprs-http-client" }
+# gethostbyaddr() for comment notification emails. Pinned: 4.0.1 (2026-08-27).
+dns-lookup = "=4.0.1"
+getrandom = "0.3"
+crc32fast = "=1.5.5"
+wprs-scripts = { path = "../wprs-scripts" }
+wprs-theme = { path = "../wprs-theme" }
+wprs-i18n = { path = "../wprs-i18n" }
+wprs-sdk = { path = "../wprs-sdk" }

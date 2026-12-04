@@ -1,0 +1,105 @@
+[workspace]
+members = [
+    "crates/wprs",
+    "crates/wprs-runtime",
+    "crates/wprs-admin-screens",
+    "crates/wprs-cli",
+    "crates/wprs-xmlrpc",
+    "crates/wprs-admin",
+    "crates/wprs-auth",
+    "crates/wprs-blocks",
+    "crates/wprs-cache",
+    "crates/wprs-db",
+    "crates/wprs-feeds",
+    "crates/wprs-formatting",
+    "crates/wprs-hooks",
+    "crates/wprs-html",
+    "crates/wprs-http-client",
+    "crates/wprs-i18n",
+    "crates/wprs-mail",
+    "crates/wprs-media",
+    "crates/wprs-mime",
+    "crates/wprs-model",
+    "crates/wprs-options",
+    "crates/wprs-php",
+    "crates/wprs-query",
+    "crates/wprs-rest",
+    "crates/wprs-scripts",
+    "crates/wprs-sdk",
+    "crates/wprs-theme",
+    "crates/wprs-theme-macros",
+    "wp-content/plugins/wprs-cf",
+    "wp-content/plugins/wprs-security",
+    "wp-content/themes/twentytwentyone",
+]
+default-members = ["crates/wprs"]
+resolver = "3"
+
+[workspace.package]
+version = "1.0.0"
+edition = "2024"
+license = "GPL-2.0-or-later"
+
+[workspace.dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order", "unbounded_depth", "float_roundtrip", "arbitrary_precision"] }
+
+# Keep dev/test builds fast: line-tables-only preserves full file:line panic
+# backtraces while slashing DWARF generation and link time; external crates
+# rarely need debuginfo in day-to-day development.
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = 0
+
+# Image decoding, resizing and encoding run on every image upload. Compiling
+# only the pixel/compression codec crates at opt-level = 2 keeps uploads fast
+# in dev/test builds without paying -O3 compile costs on wprs-media or unused
+# ICC color-management crates (moxcms/pxfm).
+[profile.dev.package.image]
+opt-level = 2
+[profile.dev.package.zune-jpeg]
+opt-level = 2
+[profile.dev.package.zune-core]
+opt-level = 2
+[profile.dev.package.png]
+opt-level = 2
+[profile.dev.package.fdeflate]
+opt-level = 2
+[profile.dev.package.flate2]
+opt-level = 2
+[profile.dev.package.brotli]
+opt-level = 2
+[profile.dev.package.brotli-decompressor]
+opt-level = 2
+[profile.dev.package.miniz_oxide]
+opt-level = 2
+[profile.dev.package.adler2]
+opt-level = 2
+[profile.dev.package.simd-adler32]
+opt-level = 2
+[profile.dev.package.crc32fast]
+opt-level = 2
+[profile.dev.package.image-webp]
+opt-level = 2
+[profile.dev.package.gif]
+opt-level = 2
+[profile.dev.package.weezl]
+opt-level = 2
+
+# Fast parallel release builds by default (full -O3 + crate-local ThinLTO +
+# 16 codegen units; keeps clean release builds fast and incremental plugin
+# release rebuilds under 8s).
+[profile.release]
+opt-level = 3
+lto = false
+codegen-units = 16
+panic = "unwind"
+
+# Optional maximum-optimization profile for official distribution tarballs:
+#   cargo build --profile dist -p wprs --bin wprs
+[profile.dist]
+inherits = "release"
+lto = "fat"
+codegen-units = 1
