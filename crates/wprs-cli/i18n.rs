@@ -1005,6 +1005,7 @@ fn make_json(quiet: bool, args: &[String], assoc: &Assoc) -> Result<(), Halt> {
             }
         }
 
+        let mut all_json_written = true;
         for src in order {
             let idxs = &grouped[&src];
             let entries: Vec<&PoEntry> = idxs.iter().map(|&i| &catalog.entries[i]).collect();
@@ -1012,6 +1013,7 @@ fn make_json(quiet: bool, args: &[String], assoc: &Assoc) -> Result<(), Halt> {
             let dest_file = destination.join(format!("{base}-{hash}.json"));
             let json = generate_jed_json(&catalog, &entries, &src, pretty);
             if fs::write(&dest_file, json).is_err() {
+                all_json_written = false;
                 let name = dest_file
                     .file_stem()
                     .map(|s| s.to_string_lossy())
@@ -1022,7 +1024,7 @@ fn make_json(quiet: bool, args: &[String], assoc: &Assoc) -> Result<(), Halt> {
             result_count += 1;
         }
 
-        if purge {
+        if purge && all_json_written {
             catalog.entries.retain(|entry| {
                 if entry.references.is_empty() {
                     return true;
@@ -1895,5 +1897,48 @@ msgstr[1] "%d elements"
         let jed = generate_jed_json(&cat, &js_entries, "build/app.js", false);
         assert!(jed.contains("\"Save\":[\"Enregistrer\"]"));
         assert!(jed.contains("\"source\":\"build\\/app.js\""));
+    }
+
+    #[test]
+    fn make_json_preserves_catalog_on_partial_write_failure() {
+        let dir = std::env::temp_dir().join(format!("wprs-make-json-{}", std::process::id()));
+        fs::create_dir(&dir).unwrap();
+        let po = dir.join("fr.po");
+        let mo = dir.join("fr.mo");
+        let json_path = |source: &str| {
+            let hash = wprs_admin::admin_extras::md5_hex(source.as_bytes());
+            dir.join(format!("fr-{hash}.json"))
+        };
+        let blocked = json_path("b.js");
+        let original = r#"#: a.js:1
+msgid "Save"
+msgstr "Enregistrer"
+
+#: b.js:2
+msgid "Open"
+msgstr "Ouvrir"
+"#;
+        let original_mo = generate_mo(&parse_po(original));
+        fs::write(&po, original).unwrap();
+        fs::write(&mo, &original_mo).unwrap();
+        fs::create_dir(&blocked).unwrap();
+        let args = [po.to_str().unwrap().to_owned()];
+
+        make_json(true, &args, &Assoc::default()).unwrap();
+        assert!(
+            fs::read_to_string(json_path("a.js"))
+                .unwrap()
+                .contains("Enregistrer")
+        );
+        assert_eq!(fs::read_to_string(&po).unwrap(), original);
+        assert_eq!(fs::read(&mo).unwrap(), original_mo);
+
+        fs::remove_dir(&blocked).unwrap();
+        make_json(true, &args, &Assoc::default()).unwrap();
+        assert!(fs::read_to_string(&blocked).unwrap().contains("Ouvrir"));
+        let purged = parse_po(&fs::read_to_string(&po).unwrap());
+        assert!(purged.entries.is_empty());
+        assert_eq!(fs::read(&mo).unwrap(), generate_mo(&purged));
+        fs::remove_dir_all(dir).unwrap();
     }
 }
