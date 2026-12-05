@@ -109,7 +109,7 @@ function isCacheablePublicPage(request: Request, url: URL): boolean {
   return true;
 }
 
-const EDGE_CACHE_REV = "wprs2";
+const EDGE_CACHE_REV = "wprs3";
 
 export default {
   async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
@@ -227,6 +227,7 @@ export default {
     const originAllowsEdgeCache =
       !originCc.includes("no-store") && !originCc.includes("private");
     if (
+      request.method === "GET" &&
       finalResponse.status === 200 &&
       !finalResponse.headers.has("set-cookie") &&
       originAllowsEdgeCache &&
