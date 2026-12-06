@@ -427,6 +427,26 @@ impl CustomizeWidgets {
         value.clone()
     }
 
+    /// `tally_sidebars_via_is_active_sidebar_calls( $is_active, $sidebar_id )`.
+    pub fn tally_sidebars_via_is_active_sidebar_calls(
+        &mut self,
+        registry: &WidgetRegistry,
+        is_active: &Value,
+        sidebar_id: &Value,
+    ) -> Value {
+        self.tally_sidebar(registry, is_active, sidebar_id)
+    }
+
+    /// `tally_sidebars_via_dynamic_sidebar_calls( $has_widgets, $sidebar_id )`.
+    pub fn tally_sidebars_via_dynamic_sidebar_calls(
+        &mut self,
+        registry: &WidgetRegistry,
+        has_widgets: &Value,
+        sidebar_id: &Value,
+    ) -> Value {
+        self.tally_sidebar(registry, has_widgets, sidebar_id)
+    }
+
     /// `start_dynamic_sidebar( $index )`: what it prints.
     pub fn start_dynamic_sidebar<C: EscapeContext>(
         &mut self,
@@ -630,6 +650,11 @@ impl CustomizeWidgets {
         option_name.starts_with(b"_transient_")
     }
 
+    /// `get_captured_options()`.
+    pub fn get_captured_options(&self) -> &PhpArray {
+        &self.captured_options
+    }
+
     /// `get_captured_option( $option_name, $default_value )`.
     pub fn get_captured_option(&self, name: &Value, default: &Value) -> Value {
         self.captured_options
@@ -640,7 +665,7 @@ impl CustomizeWidgets {
 
     /// `count_captured_options()`.
     pub fn count_captured_options(&self) -> i64 {
-        self.captured_options.iter().count() as i64
+        self.get_captured_options().iter().count() as i64
     }
 
     /// `start_capturing_option_updates()`.

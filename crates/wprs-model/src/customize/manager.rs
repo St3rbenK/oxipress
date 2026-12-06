@@ -15,6 +15,14 @@ use wprs_php::functions_php::{maybe_serialize, maybe_unserialize, wp_json_encode
 use wprs_php::storage::is_serialized;
 use wprs_php::{Key, PhpArray, Value};
 
+use super::templates::{
+    CustomizeControl, CustomizePanel, CustomizeSection, TemplateVars, control_templates_footer,
+};
+
+fn urldecode(s: &str) -> String {
+    String::from_utf8_lossy(&wprs_php::functions::urldecode(s.as_bytes())).into_owned()
+}
+
 fn key(name: &str) -> Key {
     Key::from_bytes(name.as_bytes().to_vec())
 }
@@ -138,6 +146,14 @@ pub struct CustomizeManager {
     pub pending_starter_content_settings_ids: Vec<String>,
     pub saved_starter_content_changeset: bool,
     pub preview_theme_filters_attached: bool,
+    /// `$autosaved`: whether a changeset's autosave revision should be loaded.
+    pub autosaved: bool,
+    /// `$autofocus`: panel/section/control IDs to autofocus.
+    pub autofocus: PhpArray,
+    /// Whether `$_changeset_post_id` has been looked up (`isset()` on the PHP property).
+    pub changeset_post_id_resolved: bool,
+    /// Whether `$_changeset_data` is set (`isset()` on the PHP property).
+    pub changeset_data_loaded: bool,
 }
 
 impl CustomizeManager {
@@ -1421,6 +1437,240 @@ impl CustomizeManager {
         errors
     }
 
+    /// `WP_Customize_Manager::settings_previewed()`.
+    pub fn settings_previewed(&self) -> bool {
+        self.settings_previewed
+    }
+
+    /// `WP_Customize_Manager::autosaved()`.
+    pub fn autosaved(&self) -> bool {
+        self.autosaved
+    }
+
+    /// `WP_Customize_Manager::branching()`: applies `customize_changeset_branching` and stores
+    /// the result.
+    pub fn branching<C: HookContext>(&mut self, ctx: &mut C) -> bool {
+        let filtered = apply_filters(
+            ctx,
+            "customize_changeset_branching",
+            Value::Bool(self.branching),
+            &[Value::Null],
+        );
+        self.branching = filtered.to_bool();
+        self.branching
+    }
+
+    /// `WP_Customize_Manager::changeset_uuid()`: establishes the loaded changeset first when no
+    /// UUID is set yet (`establish` stands for `establish_loaded_changeset()`).
+    pub fn changeset_uuid<F>(&mut self, establish: F) -> String
+    where
+        F: FnOnce(&mut Self),
+    {
+        if self.changeset_uuid.is_empty() {
+            establish(self);
+        }
+        self.changeset_uuid.clone()
+    }
+
+    /// `WP_Customize_Manager::get_messenger_channel()`.
+    pub fn get_messenger_channel(&self) -> Option<&str> {
+        self.messenger_channel.as_deref()
+    }
+
+    /// `WP_Customize_Manager::get_preview_url()`: the validated preview URL or `home_url( '/' )`.
+    pub fn get_preview_url(&self, home_url_slash: &str) -> String {
+        if self.preview_url.is_empty() {
+            home_url_slash.to_owned()
+        } else {
+            self.preview_url.clone()
+        }
+    }
+
+    /// `WP_Customize_Manager::is_cross_domain()`: whether `admin_url()` and `home_url()` have
+    /// different hosts (compared case-insensitively).
+    pub fn is_cross_domain(admin_url: &str, home_url: &str) -> bool {
+        let host = |url: &str| match wp_parse_url(url.as_bytes(), -1) {
+            Value::Array(parts) => parts
+                .get(&key("host"))
+                .map(|h| php_str(h).to_lowercase())
+                .unwrap_or_default(),
+            _ => String::new(),
+        };
+        host(admin_url) != host(home_url)
+    }
+
+    /// `WP_Customize_Manager::get_allowed_urls()`.
+    ///
+    /// `home_url_slash` is `home_url( '/' )`, `home_url_https` is `home_url( '/', 'https' )`.
+    pub fn get_allowed_urls<C: HookContext>(
+        ctx: &mut C,
+        home_url_slash: &str,
+        home_url_https: &str,
+        is_ssl: bool,
+        is_cross_domain: bool,
+    ) -> Vec<String> {
+        let mut allowed = PhpArray::new();
+        allowed.insert(Key::Int(0), text(home_url_slash));
+        if is_ssl && !is_cross_domain {
+            allowed.insert(Key::Int(1), text(home_url_https));
+        }
+        let filtered = apply_filters(ctx, "customize_allowed_urls", Value::Array(allowed), &[]);
+        let mut urls: Vec<String> = Vec::new();
+        if let Value::Array(list) = filtered {
+            for (_, url) in list.iter() {
+                let url = php_str(url);
+                if !urls.contains(&url) {
+                    urls.push(url);
+                }
+            }
+        }
+        urls
+    }
+
+    /// `WP_Customize_Manager::get_return_url()`.
+    ///
+    /// `registered_pages` holds the keys of `$_registered_pages`, `admin_themes_url` is
+    /// `admin_url( 'themes.php' )`.
+    pub fn get_return_url(
+        &self,
+        referer: Option<&str>,
+        registered_pages: &[String],
+        admin_themes_url: &str,
+        home_url_slash: &str,
+    ) -> String {
+        let path_basename = |url: &str| -> String {
+            let path = match wp_parse_url(url.as_bytes(), -1) {
+                Value::Array(parts) => parts.get(&key("path")).map(php_str).unwrap_or_default(),
+                _ => String::new(),
+            };
+            String::from_utf8_lossy(&wprs_formatting::strings::wp_basename(path.as_bytes(), b""))
+                .into_owned()
+        };
+        if !self.return_url.is_empty() {
+            let mut return_url = self.return_url.clone();
+            let query = match wp_parse_url(self.return_url.as_bytes(), -1) {
+                Value::Array(parts) => parts.get(&key("query")).map(php_str).unwrap_or_default(),
+                _ => String::new(),
+            };
+            if path_basename(&self.return_url) == "themes.php" && !query.is_empty() {
+                let page = query.split('&').find_map(|pair| {
+                    let (k, v) = pair.split_once('=').unwrap_or((pair, ""));
+                    (urldecode(k) == "page").then(|| urldecode(v))
+                });
+                if let Some(page) = page
+                    && !registered_pages.contains(&format!("appearance_page_{page}"))
+                {
+                    return_url = admin_themes_url.to_owned();
+                }
+            }
+            return_url
+        } else if let Some(referer) = referer.filter(|r| !r.is_empty())
+            && !["customize.php", "wp-login.php"].contains(&path_basename(referer).as_str())
+        {
+            referer.to_owned()
+        } else if !self.preview_url.is_empty() {
+            self.preview_url.clone()
+        } else {
+            home_url_slash.to_owned()
+        }
+    }
+
+    /// `WP_Customize_Manager::get_autofocus()`.
+    pub fn get_autofocus(&self) -> &PhpArray {
+        &self.autofocus
+    }
+
+    /// `WP_Customize_Manager::get_document_title_template()`.
+    pub fn get_document_title_template(&self) -> String {
+        // html_entity_decode() of the untranslated strings is a no-op.
+        if self.is_theme_active() {
+            "Customize: %s".to_owned()
+        } else {
+            "Live Preview: %s".to_owned()
+        }
+    }
+
+    /// `WP_Customize_Manager::get_previewable_devices()`.
+    pub fn get_previewable_devices<C: HookContext>(ctx: &mut C) -> PhpArray {
+        let mut devices = PhpArray::new();
+        let mut desktop = PhpArray::new();
+        desktop.insert(key("label"), text("Desktop"));
+        desktop.insert(key("default"), Value::Bool(true));
+        devices.insert(key("desktop"), Value::Array(desktop));
+        let mut tablet = PhpArray::new();
+        tablet.insert(key("label"), text("Tablet"));
+        devices.insert(key("tablet"), Value::Array(tablet));
+        let mut mobile = PhpArray::new();
+        mobile.insert(key("label"), text("Mobile"));
+        devices.insert(key("mobile"), Value::Array(mobile));
+        match apply_filters(ctx, "customize_previewable_devices", Value::Array(devices), &[]) {
+            Value::Array(filtered) => filtered,
+            _ => PhpArray::new(),
+        }
+    }
+
+    /// `WP_Customize_Manager::filter_iframe_security_headers( $headers )`.
+    pub fn filter_iframe_security_headers(mut headers: PhpArray) -> PhpArray {
+        headers.insert(key("X-Frame-Options"), text("SAMEORIGIN"));
+        headers.insert(key("Content-Security-Policy"), text("frame-ancestors 'self'"));
+        headers
+    }
+
+    /// `WP_Customize_Manager::render_panel_templates()`.
+    ///
+    /// Panel classes without a Rust port print nothing.
+    pub fn render_panel_templates<C: EscapeContext>(
+        &self,
+        ctx: &mut C,
+        vars: &TemplateVars,
+    ) -> String {
+        let mut out = String::new();
+        for class in &self.registered_panel_types {
+            if let Some(panel) = CustomizePanel::for_class(class) {
+                out.push_str(&panel.print_template(ctx, vars));
+            }
+        }
+        out
+    }
+
+    /// `WP_Customize_Manager::render_section_templates()`.
+    ///
+    /// Section classes without a Rust port print nothing.
+    pub fn render_section_templates<C: EscapeContext>(
+        &self,
+        ctx: &mut C,
+        vars: &TemplateVars,
+    ) -> String {
+        let mut out = String::new();
+        for class in &self.registered_section_types {
+            if let Some(section) = CustomizeSection::for_class(class) {
+                out.push_str(&section.print_template(ctx, vars));
+            }
+        }
+        out
+    }
+
+    /// `WP_Customize_Manager::render_control_templates()`.
+    ///
+    /// Control classes without a Rust port print nothing; the changeset-lock messages follow
+    /// `branching()`.
+    pub fn render_control_templates<C: EscapeContext>(
+        &mut self,
+        ctx: &mut C,
+        vars: &TemplateVars,
+    ) -> String {
+        let mut vars = vars.clone();
+        vars.branching = self.branching(ctx);
+        let mut out = String::new();
+        for class in &self.registered_control_types {
+            if let Some(control) = CustomizeControl::for_class(class) {
+                out.push_str(&control.print_template(ctx, &vars));
+            }
+        }
+        out.push_str(&control_templates_footer(&vars));
+        out
+    }
+
     /// `WP_Customize_Manager::_render_custom_logo_partial()`.
     pub fn render_custom_logo_partial<F>(get_custom_logo: F) -> String
     where
@@ -1535,4 +1785,80 @@ fn validate_redirect_simple(location: &str, fallback: &str, allowed_hosts: &[Str
         return fallback.to_owned();
     }
     trimmed.to_owned()
+}
+
+#[cfg(test)]
+mod url_tests {
+    use super::*;
+
+    fn manager(return_url: &str, preview_url: &str) -> CustomizeManager {
+        let mut m = CustomizeManager::new("a", "a", "A");
+        m.return_url = return_url.to_owned();
+        m.preview_url = preview_url.to_owned();
+        m
+    }
+
+    /// Expected values from `WP_Customize_Manager::get_return_url()` run with `php -n`
+    /// (`$_registered_pages = [ 'appearance_page_custom-header' => true ]`).
+    #[test]
+    fn get_return_url_matches_wordpress() {
+        let pages = vec!["appearance_page_custom-header".to_owned()];
+        let themes = "http://example.com/wp-admin/themes.php";
+        let home = "http://example.com/";
+        let run = |r: &str, p: &str, referer: Option<&str>| {
+            manager(r, p).get_return_url(referer, &pages, themes, home)
+        };
+        assert_eq!(
+            run("http://example.com/wp-admin/themes.php?page=custom-header", "", None),
+            "http://example.com/wp-admin/themes.php?page=custom-header"
+        );
+        assert_eq!(run("http://example.com/wp-admin/themes.php?page=gone&x=1", "", None), themes);
+        assert_eq!(
+            run("http://example.com/wp-admin/themes.php?page%3D=x", "", None),
+            "http://example.com/wp-admin/themes.php?page%3D=x"
+        );
+        assert_eq!(run("", "", Some("http://example.com/wp-admin/customize.php?x=1")), home);
+        assert_eq!(
+            run("", "", Some("http://example.com/wp-admin/edit.php")),
+            "http://example.com/wp-admin/edit.php"
+        );
+        assert_eq!(
+            run("", "http://example.com/about/", Some("http://example.com/wp-login.php")),
+            "http://example.com/about/"
+        );
+        assert_eq!(run("", "", None), home);
+    }
+
+    #[test]
+    fn is_cross_domain_compares_hosts_case_insensitively() {
+        assert!(!CustomizeManager::is_cross_domain(
+            "http://Example.com/wp-admin/",
+            "http://example.COM"
+        ));
+        assert!(CustomizeManager::is_cross_domain(
+            "https://admin.example.com/wp-admin/",
+            "http://example.com"
+        ));
+    }
+
+    #[test]
+    fn iframe_security_headers_and_simple_getters() {
+        let mut headers = PhpArray::new();
+        headers.insert(key("X-Frame-Options"), text("DENY"));
+        let headers = CustomizeManager::filter_iframe_security_headers(headers);
+        assert_eq!(headers.get(&key("X-Frame-Options")), Some(&text("SAMEORIGIN")));
+        assert_eq!(
+            headers.get(&key("Content-Security-Policy")),
+            Some(&text("frame-ancestors 'self'"))
+        );
+        let mut m = manager("", "");
+        assert_eq!(m.get_preview_url("http://example.com/"), "http://example.com/");
+        m.original_stylesheet = "a".into();
+        assert_eq!(m.get_document_title_template(), "Customize: %s");
+        m.original_stylesheet = "b".into();
+        assert_eq!(m.get_document_title_template(), "Live Preview: %s");
+        let uuid = m.changeset_uuid(|m| m.changeset_uuid = "u-1".into());
+        assert_eq!(uuid, "u-1");
+        assert_eq!(m.changeset_uuid(|_| panic!("already established")), "u-1");
+    }
 }

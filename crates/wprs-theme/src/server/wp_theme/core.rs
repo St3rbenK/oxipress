@@ -761,10 +761,7 @@ pub(crate) fn wp_get_themes(ctx: &mut Ctx, errors: Option<bool>) -> Result<Vec<W
 /// WP_Theme::sort_by_name( $themes ) for an en_ locale: strnatcasecmp() of the
 /// Name headers, stable like uasort().
 pub(crate) fn sort_by_name(themes: &mut [WpTheme]) {
-    themes.sort_by(|a, b| {
-        let name = |t: &WpTheme| t.raw_header("Name").unwrap_or_default().to_vec();
-        crate::admin::utility_ajax::strnatcasecmp(&name(a), &name(b))
-    });
+    themes.sort_by(WpTheme::_name_sort);
 }
 
 impl WpTheme {
@@ -923,4 +920,33 @@ impl WpTheme {
 
     /// WP_Theme::network_enable_theme(): a single site has no network.
     pub(crate) fn network_enable_theme() {}
+
+    /// WP_Theme::_name_sort( $a, $b ): strnatcasecmp() of the raw Name headers.
+    pub(crate) fn _name_sort(a: &WpTheme, b: &WpTheme) -> std::cmp::Ordering {
+        let name = |t: &WpTheme| t.raw_header("Name").unwrap_or_default().to_vec();
+        crate::admin::utility_ajax::strnatcasecmp(&name(a), &name(b))
+    }
+
+    /// WP_Theme::network_disable_theme( $stylesheets ): removes the stylesheets from the
+    /// network's `allowedthemes` site option; nothing happens outside multisite.
+    pub(crate) fn network_disable_theme(ctx: &mut Ctx, stylesheets: &Value) -> Result<()> {
+        use wprs_options::OptionsContext;
+        if !ctx.option_flags().multisite {
+            return Ok(());
+        }
+        let stylesheets = match stylesheets {
+            Value::Array(list) => list.iter().map(|(_, v)| v.clone()).collect(),
+            other => vec![other.clone()],
+        };
+        let mut allowed_themes = wprs_options::site::get(ctx, "allowedthemes", Value::Bool(false))
+            .map_err(|e| e.to_string())?;
+        if let Value::Array(allowed) = &mut allowed_themes {
+            for stylesheet in stylesheets {
+                allowed.remove(&Key::from_bytes(stylesheet.to_string_bytes()));
+            }
+        }
+        wprs_options::site::update(ctx, "allowedthemes", allowed_themes)
+            .map_err(|e| e.to_string())?;
+        Ok(())
+    }
 }

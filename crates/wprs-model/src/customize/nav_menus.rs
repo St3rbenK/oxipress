@@ -1570,6 +1570,107 @@ pub struct CustomizeNavMenus {
 }
 
 impl CustomizeNavMenus {
+    /// `WP_Customize_Nav_Menus::available_item_types()`.
+    ///
+    /// `post_types` is `get_post_types( array( 'show_in_nav_menus' => true ), 'objects' )` and
+    /// `taxonomies` is `get_taxonomies( array( 'show_in_nav_menus' => true ), 'objects' )`.
+    /// Core's `'post_format' === $taxonomy` check compares an object with a string and so never
+    /// skips anything; `post_format` is only listed when it is shown in nav menus.
+    pub fn available_item_types<C: HookContext>(
+        ctx: &mut C,
+        post_types: &[Value],
+        taxonomies: &[Value],
+    ) -> PhpArray {
+        fn prop(value: &Value, name: &str) -> Value {
+            match value {
+                Value::Array(a) => a.get_bytes(name.as_bytes()).cloned(),
+                Value::Object { properties, .. } => properties.get_bytes(name.as_bytes()).cloned(),
+                _ => None,
+            }
+            .unwrap_or(Value::Null)
+        }
+        let mut item_types = PhpArray::new();
+        let mut push = |object: &Value, kind: &str| {
+            let labels = prop(object, "labels");
+            let mut item = PhpArray::new();
+            item.insert(key("title"), prop(&labels, "name"));
+            item.insert(key("type_label"), prop(&labels, "singular_name"));
+            item.insert(key("type"), text(kind));
+            item.insert(key("object"), prop(object, "name"));
+            let next = item_types.iter().count() as i64;
+            item_types.insert(Key::Int(next), Value::Array(item));
+        };
+        for post_type in post_types {
+            push(post_type, "post_type");
+        }
+        for taxonomy in taxonomies {
+            push(taxonomy, "taxonomy");
+        }
+        match apply_filters(
+            ctx,
+            "customize_nav_menu_available_item_types",
+            Value::Array(item_types),
+            &[],
+        ) {
+            Value::Array(filtered) => filtered,
+            _ => PhpArray::new(),
+        }
+    }
+
+    /// `WP_Customize_Nav_Menus::print_templates()`.
+    pub fn print_templates(&self) -> String {
+        crate::customize::templates::nav_menus_templates()
+    }
+
+    /// `WP_Customize_Nav_Menus::print_post_type_container( $available_item_type )`.
+    ///
+    /// For a `post_type` item, `new_item` is the post type's `labels->add_new_item` when the
+    /// current user can both create and publish posts of that type, `None` otherwise.
+    pub fn print_post_type_container<C: EscapeContext>(
+        &self,
+        ctx: &mut C,
+        available_item_type: &PhpArray,
+        new_item: Option<&str>,
+    ) -> String {
+        let field = |name: &str| available_item_type.get(&key(name)).map(php_str);
+        let kind = field("type").unwrap_or_default();
+        let object = field("object").unwrap_or_default();
+        let id = esc_attr_str(ctx, &format!("available-menu-items-{kind}-{object}"));
+        let title = esc_html_str(ctx, &field("title").unwrap_or_default());
+        let mut out = format!(
+            "\t\t<div id=\"{id}\" class=\"accordion-section\">\n\t\t\t<h4 class=\"accordion-section-title\">\n\t\t\t\t<button type=\"button\" class=\"accordion-trigger\" aria-expanded=\"false\" aria-controls=\"{id}-content\">\n\t\t\t\t\t{title}\t\t\t\t\t<span class=\"spinner\"></span>\n\t\t\t\t\t<span class=\"no-items\">No items</span>\n\t\t\t\t\t<span class=\"toggle-indicator\" aria-hidden=\"true\"></span>\n\t\t\t\t</button>\n\t\t\t</h4>\n\t\t\t<div class=\"accordion-section-content\" id=\"{id}-content\">\n\t\t\t\t"
+        );
+        if kind == "post_type" {
+            out.push_str("\t\t\t\t\t\t\t\t\t\t");
+            if let Some(add_new_item) = new_item {
+                let input_id = esc_attr_str(ctx, &format!("create-item-input-{object}"));
+                let label = esc_html_str(ctx, add_new_item);
+                let object_attr = esc_attr_str(ctx, &object);
+                out.push_str(&format!(
+                    "\t\t\t\t\t\t<div class=\"new-content-item-wrapper\">\n\t\t\t\t\t\t\t<label for=\"{input_id}\">{label}</label>\n\t\t\t\t\t\t\t<div class=\"new-content-item\">\n\t\t\t\t\t\t\t\t<input type=\"text\" id=\"{input_id}\" class=\"create-item-input form-required\">\n\t\t\t\t\t\t\t\t<button type=\"button\" class=\"button add-content\">Add</button>\n\t\t\t\t\t\t\t</div>\n\t\t\t\t\t\t\t<span id=\"create-input-{object_attr}-error\" class=\"create-item-error error-message\" style=\"display: none;\">Please enter an item title</span>\n\n\t\t\t\t\t\t</div>\n\t\t\t\t\t"
+                ));
+            }
+            out.push_str("\t\t\t\t");
+        }
+        let type_label = available_item_type
+            .get(&key("type_label"))
+            .filter(|v| !matches!(v, Value::Null))
+            .map(php_str)
+            .unwrap_or_else(|| kind.clone());
+        out.push_str(&format!(
+            "\t\t\t\t<ul class=\"available-menu-items-list\" data-type=\"{}\" data-object=\"{}\" data-type_label=\"{}\"></ul>\n\t\t\t</div>\n\t\t</div>\n\t\t",
+            esc_attr_str(ctx, &kind),
+            esc_attr_str(ctx, &object),
+            esc_attr_str(ctx, &type_label),
+        ));
+        out
+    }
+
+    /// `WP_Customize_Nav_Menus::print_custom_links_available_menu_item()`.
+    pub fn print_custom_links_available_menu_item(&self) -> String {
+        String::from("\t\t<div id=\"new-custom-menu-item\" class=\"accordion-section\">\n\t\t\t<h4 class=\"accordion-section-title\">\n\t\t\t\t<button type=\"button\" class=\"accordion-trigger\" aria-expanded=\"false\" aria-controls=\"new-custom-menu-item-content\">\n\t\t\t\t\tCustom Links\t\t\t\t\t<span class=\"toggle-indicator\" aria-hidden=\"true\"></span>\n\t\t\t\t</button>\n\t\t\t</h4>\n\t\t\t<div class=\"accordion-section-content customlinkdiv\" id=\"new-custom-menu-item-content\">\n\t\t\t\t<input type=\"hidden\" value=\"custom\" id=\"custom-menu-item-type\" name=\"menu-item[-1][menu-item-type]\" />\n\t\t\t\t<p id=\"menu-item-url-wrap\" class=\"wp-clearfix\">\n\t\t\t\t\t<label class=\"howto\" for=\"custom-menu-item-url\">URL</label>\n\t\t\t\t\t<input id=\"custom-menu-item-url\" name=\"menu-item[-1][menu-item-url]\" type=\"text\" class=\"code menu-item-textbox\" placeholder=\"https://\">\n\t\t\t\t\t<span id=\"custom-url-error\" class=\"error-message\" style=\"display: none;\">Please provide a valid link.</span>\n\t\t\t\t</p>\n\t\t\t\t<p id=\"menu-item-name-wrap\" class=\"wp-clearfix\">\n\t\t\t\t\t<label class=\"howto\" for=\"custom-menu-item-name\">Link Text</label>\n\t\t\t\t\t<input id=\"custom-menu-item-name\" name=\"menu-item[-1][menu-item-title]\" type=\"text\" class=\"regular-text menu-item-textbox\">\n\t\t\t\t\t<span id=\"custom-name-error\" class=\"error-message\" style=\"display: none;\">The link text cannot be empty.</span>\n\t\t\t\t</p>\n\t\t\t\t<p class=\"button-controls\">\n\t\t\t\t\t<span class=\"add-to-menu\">\n\t\t\t\t\t\t<input type=\"submit\" class=\"button submit-add-to-menu right\" value=\"Add to Menu\" name=\"add-custom-menu-item\" id=\"custom-menu-item-submit\">\n\t\t\t\t\t\t<span class=\"spinner\"></span>\n\t\t\t\t\t</span>\n\t\t\t\t</p>\n\t\t\t</div>\n\t\t</div>\n\t\t")
+    }
+
     /// `WP_Customize_Nav_Menus::intval_base10()`.
     pub fn intval_base10(value: &Value) -> i64 {
         match value {

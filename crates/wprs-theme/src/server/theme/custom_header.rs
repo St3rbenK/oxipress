@@ -439,6 +439,11 @@ pub(crate) fn get_header_image_tag(ctx: &mut Ctx, attr: &PhpArray) -> Result<Vec
     }
 }
 
+/// the_header_image_tag( $attr ): the `<img>` tag it echoes.
+pub(crate) fn the_header_image_tag(ctx: &mut Ctx, attr: &PhpArray) -> Result<Vec<u8>> {
+    get_header_image_tag(ctx, attr)
+}
+
 /// get_custom_header_markup()
 pub(crate) fn get_custom_header_markup(ctx: &mut Ctx) -> Result<Vec<u8>> {
     if !has_custom_header(ctx)? && !wprs_theme::customize_preview::is_active(ctx) {

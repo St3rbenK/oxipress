@@ -1,0 +1,27 @@
+		<div id="new-custom-menu-item" class="accordion-section">
+			<h4 class="accordion-section-title">
+				<button type="button" class="accordion-trigger" aria-expanded="false" aria-controls="new-custom-menu-item-content">
+					Custom Links					<span class="toggle-indicator" aria-hidden="true"></span>
+				</button>
+			</h4>
+			<div class="accordion-section-content customlinkdiv" id="new-custom-menu-item-content">
+				<input type="hidden" value="custom" id="custom-menu-item-type" name="menu-item[-1][menu-item-type]" />
+				<p id="menu-item-url-wrap" class="wp-clearfix">
+					<label class="howto" for="custom-menu-item-url">URL</label>
+					<input id="custom-menu-item-url" name="menu-item[-1][menu-item-url]" type="text" class="code menu-item-textbox" placeholder="https://">
+					<span id="custom-url-error" class="error-message" style="display: none;">Please provide a valid link.</span>
+				</p>
+				<p id="menu-item-name-wrap" class="wp-clearfix">
+					<label class="howto" for="custom-menu-item-name">Link Text</label>
+					<input id="custom-menu-item-name" name="menu-item[-1][menu-item-title]" type="text" class="regular-text menu-item-textbox">
+					<span id="custom-name-error" class="error-message" style="display: none;">The link text cannot be empty.</span>
+				</p>
+				<p class="button-controls">
+					<span class="add-to-menu">
+						<input type="submit" class="button submit-add-to-menu right" value="Add to Menu" name="add-custom-menu-item" id="custom-menu-item-submit">
+						<span class="spinner"></span>
+					</span>
+				</p>
+			</div>
+		</div>
+		

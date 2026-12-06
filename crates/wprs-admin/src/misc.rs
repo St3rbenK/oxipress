@@ -298,6 +298,15 @@ pub fn wp_color_scheme_settings(icon_colors: Option<&PhpArray>) -> String {
     )
 }
 
+/// `wp-admin/includes/misc.php::_customizer_mobile_viewport_meta( $viewport_meta )`: the
+/// `admin_viewport_meta` filter `customize.php` adds on mobile devices.
+pub fn _customizer_mobile_viewport_meta(viewport_meta: &str) -> String {
+    format!(
+        "{},minimum-scale=0.5,maximum-scale=1.2",
+        viewport_meta.trim_matches(',')
+    )
+}
+
 /// `wp-admin/includes/misc.php::wp_admin_viewport_meta()`.
 pub fn wp_admin_viewport_meta<C: UpgradeDbContext>(ctx: &mut C) -> String {
     let raw = apply_filters(
@@ -472,4 +481,15 @@ pub fn wp_check_php_version_cached<C: UpgradeDbContext>(
         response.insert(key("is_acceptable"), Value::Bool(false));
     }
     Ok(Value::Array(response))
+}
+
+#[cfg(test)]
+mod customizer_viewport_tests {
+    #[test]
+    fn customizer_mobile_viewport_meta_trims_commas() {
+        assert_eq!(
+            super::_customizer_mobile_viewport_meta("width=device-width,initial-scale=1.0,"),
+            "width=device-width,initial-scale=1.0,minimum-scale=0.5,maximum-scale=1.2"
+        );
+    }
 }

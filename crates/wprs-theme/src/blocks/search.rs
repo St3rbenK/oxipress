@@ -166,7 +166,7 @@ pub fn render<C: ThemeContext>(ctx: &mut C, block: &Block) -> Result<Vec<u8>, Th
         } else {
             crate::classic::general::wp_kses_post(ctx, &button_text)?
         };
-        classes.push(b"wp-element-button".to_vec());
+        classes.push(crate::stylesheet::wp_theme_get_element_class_name("button").into_bytes());
         let aria = wprs_formatting::text::strip_all_tags::<()>(&Value::String(button_text), false)
             .map_err(|e| ThemeError::Unsupported(format!("wp_strip_all_tags: {e:?}")))?;
         let mut processor = TagProcessor::new(

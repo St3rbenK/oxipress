@@ -1224,7 +1224,14 @@ pub fn header(ctx: &mut Ctx, admin: &mut Admin, menu_html: &str) -> Result<Vec<u
         esc_attr(ctx, body_classes.as_bytes())?
     ));
     if admin.can(ctx, "customize")? {
-        out.push_str(CUSTOMIZE_SUPPORT_SCRIPT);
+        // wp-admin/admin-header.php: wp_customize_support_script().
+        let admin_url = lossy(&login::admin_url(ctx, "", "admin")?);
+        let home_url = lossy(&login::home_url(ctx, "")?);
+        let script = wprs_theme::customize_preview::wp_customize_support_script(
+            &admin_url, &home_url,
+        )
+        .map_err(|e| e.to_string())?;
+        out.push_str(&format!("<script>{script}\n</script>\n"));
     }
     out.push_str("\n<div id=\"wpwrap\">\n");
     out.push_str(menu_html);
@@ -2273,6 +2280,5 @@ pub fn response_headers(ctx: &mut Ctx, admin: &Admin) -> Result<Vec<(String, Str
     Ok(headers)
 }
 
-const CUSTOMIZE_SUPPORT_SCRIPT: &str = "<script>\n\t\t(function() {\n\t\t\tvar request, b = document.body, c = 'className', cs = 'customize-support', rcs = new RegExp('(^|\\\\s+)(no-)?'+cs+'(\\\\s+|$)');\n\n\t\t\t\trequest = true;\n\t\n\t\t\tb[c] = b[c].replace( rcs, ' ' );\n\t\t\t// The customizer requires postMessage and CORS (if the site is cross domain).\n\t\t\tb[c] += ( window.postMessage && request ? ' ' : ' no-' ) + cs;\n\t\t}());\n\t\n//# sourceURL=wp_customize_support_script\n</script>\n";
 
 const COMPRESSION_TEST: &str = "\t<script>\n\tvar compressionNonce = \"{nonce}\";\n\tvar testCompression = {\n\t\tget : function(test) {\n\t\t\tvar x;\n\t\t\tif ( window.XMLHttpRequest ) {\n\t\t\t\tx = new XMLHttpRequest();\n\t\t\t} else {\n\t\t\t\ttry{x=new ActiveXObject('Msxml2.XMLHTTP');}catch(e){try{x=new ActiveXObject('Microsoft.XMLHTTP');}catch(e){};}\n\t\t\t}\n\n\t\t\tif (x) {\n\t\t\t\tx.onreadystatechange = function() {\n\t\t\t\t\tvar r, h;\n\t\t\t\t\tif ( x.readyState == 4 ) {\n\t\t\t\t\t\tr = x.responseText.substr(0, 18);\n\t\t\t\t\t\th = x.getResponseHeader('Content-Encoding');\n\t\t\t\t\t\ttestCompression.check(r, h, test);\n\t\t\t\t\t}\n\t\t\t\t};\n\n\t\t\t\tx.open('GET', ajaxurl + '?action=wp-compression-test&test='+test+'&_ajax_nonce='+compressionNonce+'&'+(new Date()).getTime(), true);\n\t\t\t\tx.send('');\n\t\t\t}\n\t\t},\n\n\t\tcheck : function(r, h, test) {\n\t\t\tif ( ! r && ! test )\n\t\t\t\tthis.get(1);\n\n\t\t\tif ( 1 == test ) {\n\t\t\t\tif ( h && ( h.match(/deflate/i) || h.match(/gzip/i) ) )\n\t\t\t\t\tthis.get('no');\n\t\t\t\telse\n\t\t\t\t\tthis.get(2);\n\n\t\t\t\treturn;\n\t\t\t}\n\n\t\t\tif ( 2 == test ) {\n\t\t\t\tif ( '\"wpCompressionTest' === r )\n\t\t\t\t\tthis.get('yes');\n\t\t\t\telse\n\t\t\t\t\tthis.get('no');\n\t\t\t}\n\t\t}\n\t};\n\ttestCompression.check();\n\t</script>\n";
