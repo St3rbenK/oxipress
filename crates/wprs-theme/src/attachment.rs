@@ -667,7 +667,7 @@ pub fn wp_get_attachment_image<C: ThemeContext>(
     id: i64,
     size: &[u8],
     attr: &[(Vec<u8>, Vec<u8>)],
-    post_thumbnail: bool,
+    post_thumbnail: PostThumbnailFilters,
 ) -> Result<Vec<u8>, ThemeError> {
     let attr: Vec<(Vec<u8>, Value)> = attr
         .iter()
@@ -684,6 +684,42 @@ fn numeric(value: &Value) -> Option<i64> {
         Value::String(_) => value.numeric_value().map(|v| v.to_int()),
         _ => None,
     }
+}
+
+/// The two media.php filters `get_the_post_thumbnail()` hooks around its
+/// `wp_get_attachment_image()` call (`begin_fetch_post_thumbnail_html` adds
+/// them, `end_fetch_post_thumbnail_html` removes them): which of them are on.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct PostThumbnailFilters {
+    /// `_wp_post_thumbnail_class_filter` on `wp_get_attachment_image_attributes`.
+    pub class: bool,
+    /// `_wp_post_thumbnail_context_filter` on `wp_get_attachment_image_context`.
+    pub context: bool,
+}
+
+impl PostThumbnailFilters {
+    /// Neither filter hooked: a plain `wp_get_attachment_image()` call.
+    pub const NONE: Self = Self { class: false, context: false };
+}
+
+/// media.php::_wp_post_thumbnail_class_filter_add( $attr ).
+pub(crate) fn _wp_post_thumbnail_class_filter_add(filters: &mut PostThumbnailFilters) {
+    filters.class = true;
+}
+
+/// media.php::_wp_post_thumbnail_class_filter_remove( $attr ).
+pub(crate) fn _wp_post_thumbnail_class_filter_remove(filters: &mut PostThumbnailFilters) {
+    filters.class = false;
+}
+
+/// media.php::_wp_post_thumbnail_context_filter_add().
+pub(crate) fn _wp_post_thumbnail_context_filter_add(filters: &mut PostThumbnailFilters) {
+    filters.context = true;
+}
+
+/// media.php::_wp_post_thumbnail_context_filter_remove().
+pub(crate) fn _wp_post_thumbnail_context_filter_remove(filters: &mut PostThumbnailFilters) {
+    filters.context = false;
 }
 
 /// media.php::_wp_post_thumbnail_context_filter( $context ): the context
@@ -711,7 +747,7 @@ pub fn wp_get_attachment_image_with<C: ThemeContext>(
     id: i64,
     size: &[u8],
     attr: &[(Vec<u8>, Value)],
-    post_thumbnail: bool,
+    post_thumbnail: PostThumbnailFilters,
 ) -> Result<Vec<u8>, ThemeError> {
     wp_get_attachment_image_resized(ctx, id, size, attr, post_thumbnail, None)
 }
@@ -725,7 +761,7 @@ pub fn wp_get_attachment_image_resized<C: ThemeContext>(
     id: i64,
     size: &[u8],
     attr: &[(Vec<u8>, Value)],
-    post_thumbnail: bool,
+    post_thumbnail: PostThumbnailFilters,
     logo_width: Option<f64>,
 ) -> Result<Vec<u8>, ThemeError> {
     let size_val = text(size);
@@ -808,7 +844,7 @@ pub fn wp_get_attachment_image_value<C: ThemeContext>(
     id: i64,
     size: &Value,
     attr: &[(Vec<u8>, Value)],
-    post_thumbnail: bool,
+    post_thumbnail: PostThumbnailFilters,
 ) -> Result<Vec<u8>, ThemeError> {
     wp_get_attachment_image_full(ctx, id, size, false, attr, post_thumbnail)
 }
@@ -1032,7 +1068,7 @@ pub fn wp_get_attachment_image_dims<C: ThemeContext>(
         class.as_bytes(),
         Value::Array(size_arg.clone()),
         &attr,
-        false,
+        PostThumbnailFilters::NONE,
     )?;
     apply_wp_get_attachment_image(
         ctx,
@@ -1121,7 +1157,7 @@ fn image_tag<C: ThemeContext>(
     size: &[u8],
     size_arg: Value,
     attr: &[(Vec<u8>, Value)],
-    post_thumbnail: bool,
+    post_thumbnail: PostThumbnailFilters,
 ) -> Result<(Vec<u8>, PhpArray), ThemeError> {
     let alt = post_meta(ctx, id, "_wp_attachment_image_alt")?.unwrap_or_default();
     // trim( strip_tags( get_post_meta( $attachment_id, '_wp_attachment_image_alt', true ) ) ).
@@ -1142,7 +1178,7 @@ fn image_tag<C: ThemeContext>(
     if attrs.get(&key("height")).and_then(numeric).is_none() {
         attrs.insert(key("height"), Value::Int(height));
     }
-    let default_context = if post_thumbnail {
+    let default_context = if post_thumbnail.context {
         text(_wp_post_thumbnail_context_filter())
     } else {
         text(b"wp_get_attachment_image")
@@ -1207,7 +1243,7 @@ fn image_tag<C: ThemeContext>(
     let Value::Array(mut attrs) = filtered else {
         return unsupported("non-array wp_get_attachment_image_attributes results");
     };
-    if post_thumbnail {
+    if post_thumbnail.class {
         _wp_post_thumbnail_class_filter(&mut attrs);
     }
     if let Some(w) = attrs.get(&key("width")).and_then(numeric) {
@@ -1273,7 +1309,16 @@ pub(crate) fn get_the_post_thumbnail<C: ThemeContext>(
     if thumbnail_id == 0 {
         return Ok(Vec::new());
     }
-    wp_get_attachment_image(ctx, thumbnail_id, size, attr, true)
+    // do_action( 'begin_fetch_post_thumbnail_html', ... ).
+    let mut filters = PostThumbnailFilters::NONE;
+    _wp_post_thumbnail_class_filter_add(&mut filters);
+    _wp_post_thumbnail_context_filter_add(&mut filters);
+    let html = wp_get_attachment_image(ctx, thumbnail_id, size, attr, filters);
+    // do_action( 'end_fetch_post_thumbnail_html', ... ).
+    _wp_post_thumbnail_class_filter_remove(&mut filters);
+    _wp_post_thumbnail_context_filter_remove(&mut filters);
+    debug_assert_eq!(filters, PostThumbnailFilters::NONE);
+    html
 }
 
 /// get_attached_file()'s stored relative path (_wp_attached_file), for an
@@ -2041,7 +2086,7 @@ pub fn wp_get_attachment_image_full<C: ThemeContext>(
     size: &Value,
     icon: bool,
     attr: &[(Vec<u8>, Value)],
-    post_thumbnail: bool,
+    post_thumbnail: PostThumbnailFilters,
 ) -> Result<Vec<u8>, ThemeError> {
     let Some((src, width, height, _)) = wp_get_attachment_image_src_value(ctx, id, size, icon)?
     else {

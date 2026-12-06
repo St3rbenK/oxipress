@@ -58,6 +58,55 @@ fn item(
     })
 }
 
+/// `$exporters[ $key ]['callback']`: `( $email, $page )` to `( data, done )`.
+type ExporterCallback = fn(&mut Ctx, &[u8], i64) -> Result<(Vec<Json>, bool)>;
+
+/// One entry of the `wp_privacy_personal_data_exporters` array.
+pub(crate) struct PersonalDataExporter {
+    pub key: &'static str,
+    pub exporter_friendly_name: &'static str,
+    pub callback: ExporterCallback,
+}
+
+/// `wp_register_user_personal_data_exporter( $exporters )` (user.php).
+fn wp_register_user_personal_data_exporter(exporters: &mut Vec<PersonalDataExporter>) {
+    exporters.push(PersonalDataExporter {
+        key: "wordpress-user",
+        exporter_friendly_name: "WordPress User",
+        callback: |ctx, email, _page| user_exporter(ctx, email),
+    });
+}
+
+/// `wp_register_comment_personal_data_exporter( $exporters )` (comment.php).
+fn wp_register_comment_personal_data_exporter(exporters: &mut Vec<PersonalDataExporter>) {
+    exporters.push(PersonalDataExporter {
+        key: "wordpress-comments",
+        exporter_friendly_name: "WordPress Comments",
+        callback: comments_exporter,
+    });
+}
+
+/// `wp_register_media_personal_data_exporter( $exporters )` (media.php).
+fn wp_register_media_personal_data_exporter(exporters: &mut Vec<PersonalDataExporter>) {
+    exporters.push(PersonalDataExporter {
+        key: "wordpress-media",
+        exporter_friendly_name: "WordPress Media",
+        callback: media_exporter,
+    });
+}
+
+/// `apply_filters( 'wp_privacy_personal_data_exporters', array() )` with the
+/// core callbacks in hook order: the user exporter at priority 1, then the
+/// comment and media exporters at 10 (default-filters.php order). Plugin
+/// callbacks on the filter refuse earlier.
+pub(crate) fn personal_data_exporters() -> Vec<PersonalDataExporter> {
+    let mut exporters = Vec::new();
+    wp_register_user_personal_data_exporter(&mut exporters);
+    wp_register_comment_personal_data_exporter(&mut exporters);
+    wp_register_media_personal_data_exporter(&mut exporters);
+    exporters
+}
+
 /// wp_user_personal_data_exporter( $email ): the profile group; users with
 /// a community events location or session tokens refuse (date_i18n).
 fn user_exporter(ctx: &mut Ctx, email: &[u8]) -> Result<(Vec<Json>, bool)> {
@@ -677,22 +726,18 @@ pub(crate) fn ajax_export(ctx: &mut Ctx, post: &PhpArray, get: &PhpArray) -> Res
     };
     let page_index = page_index.to_int();
     let send_as_email = matches!(posted("sendAsEmail"), Some(Value::String(v)) if v == b"true");
-    // The three core exporters.
+    let exporters = personal_data_exporters();
     if exporter < 1 {
         return json_error("Exporter index cannot be negative.");
     }
-    if exporter > 3 {
+    if exporter > exporters.len() as i64 {
         return json_error("Exporter index is out of range.");
     }
     if page_index < 1 {
         return json_error("Page index cannot be less than one.");
     }
     let email = request.email.clone();
-    let (data, done) = match exporter {
-        1 => user_exporter(ctx, &email)?,
-        2 => comments_exporter(ctx, &email, page_index)?,
-        _ => media_exporter(ctx, &email, page_index)?,
-    };
+    let (data, done) = (exporters[(exporter - 1) as usize].callback)(ctx, &email, page_index)?;
     let mut response = Map::new();
     response.insert("data".into(), Json::Array(data.clone()));
     response.insert("done".into(), Json::Bool(done));
@@ -714,7 +759,7 @@ pub(crate) fn ajax_export(ctx: &mut Ctx, post: &PhpArray, get: &PhpArray) -> Res
         "_export_data_raw",
         to_value(Json::Array(export_data.clone())),
     )?;
-    if exporter != 3 || !done {
+    if exporter != exporters.len() as i64 || !done {
         return Ok(AjaxReply::Json(
             json!({ "success": true, "data": response }),
         ));

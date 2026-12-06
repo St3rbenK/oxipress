@@ -529,13 +529,26 @@ pub fn get_the_post_thumbnail_for<C: ThemeContext>(
             ],
         );
         take_hook_error(ctx)?;
+        use crate::attachment::{
+            PostThumbnailFilters, _wp_post_thumbnail_class_filter_add,
+            _wp_post_thumbnail_class_filter_remove, _wp_post_thumbnail_context_filter_add,
+            _wp_post_thumbnail_context_filter_remove,
+        };
+        // The core begin_fetch_post_thumbnail_html callbacks.
+        let mut filters = PostThumbnailFilters::NONE;
+        _wp_post_thumbnail_class_filter_add(&mut filters);
+        _wp_post_thumbnail_context_filter_add(&mut filters);
         let h = crate::attachment::wp_get_attachment_image_with(
             ctx,
             post_thumbnail_id,
             &size_bytes,
             attr,
-            true,
-        )?;
+            filters,
+        );
+        // The core end_fetch_post_thumbnail_html callbacks.
+        _wp_post_thumbnail_class_filter_remove(&mut filters);
+        _wp_post_thumbnail_context_filter_remove(&mut filters);
+        let h = h?;
         wprs_hooks::do_action(
             ctx,
             "end_fetch_post_thumbnail_html",
@@ -978,7 +991,7 @@ pub fn wp_get_attachment_image<C: ThemeContext>(
     id: i64,
     size: &[u8],
 ) -> Result<Vec<u8>, ThemeError> {
-    crate::attachment::wp_get_attachment_image_with(ctx, id, size, &[], false)
+    crate::attachment::wp_get_attachment_image_with(ctx, id, size, &[], crate::attachment::PostThumbnailFilters::NONE)
 }
 
 /// wp_get_attachment_url( $id ).

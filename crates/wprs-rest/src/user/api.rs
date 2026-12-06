@@ -54,6 +54,12 @@ pub fn wp_get_user_contact_methods<C: RestContext>(ctx: &mut C, user: &Value) ->
     )
 }
 
+/// `_wp_get_user_contactmethods( $user = null )`: the private alias of
+/// [`wp_get_user_contact_methods`] kept for back-compat.
+pub fn _wp_get_user_contactmethods<C: RestContext>(ctx: &mut C, user: &Value) -> Value {
+    wp_get_user_contact_methods(ctx, user)
+}
+
 /// `_get_additional_user_keys( $user )`.
 pub fn get_additional_user_keys<C: RestContext>(ctx: &mut C, user: &Value) -> Value {
     let mut keys = PhpArray::new();

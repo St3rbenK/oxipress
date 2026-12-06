@@ -255,7 +255,7 @@ pub fn render<C: ThemeContext>(
             if !empty(&link) {
                 if link == b"none" {
                     output.extend(crate::attachment::wp_get_attachment_image_value(
-                        ctx, att_id, &size_val, &feed_attr, false,
+                        ctx, att_id, &size_val, &feed_attr, crate::attachment::PostThumbnailFilters::NONE,
                     )?);
                 } else {
                     output.extend(attachment_link_value(
@@ -344,7 +344,7 @@ pub fn render<C: ThemeContext>(
         let image_output = if !empty(&link) && link == b"file" {
             attachment_link_value(ctx, attachment, &size_val, false, &attr)?
         } else if !empty(&link) && link == b"none" {
-            crate::attachment::wp_get_attachment_image_value(ctx, att_id, &size_val, &attr, false)?
+            crate::attachment::wp_get_attachment_image_value(ctx, att_id, &size_val, &attr, crate::attachment::PostThumbnailFilters::NONE)?
         } else {
             attachment_link_value(ctx, attachment, &size_val, true, &attr)?
         };
@@ -441,7 +441,7 @@ pub(crate) fn attachment_link_with_text<C: ThemeContext>(
             _ => Vec::new(),
         }
     } else if size.to_bool() && !matches!(size, Value::String(s) if s == b"none") {
-        crate::attachment::wp_get_attachment_image_value(ctx, id, size, attr, false)?
+        crate::attachment::wp_get_attachment_image_value(ctx, id, size, attr, crate::attachment::PostThumbnailFilters::NONE)?
     } else {
         Vec::new()
     };

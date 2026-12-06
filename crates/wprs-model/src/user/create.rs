@@ -1315,7 +1315,7 @@ pub fn update_user<C: UserContext>(
     take_deferred(ctx)
 }
 
-/// user.php::wp_maybe_update_user_counts / wp_update_user_counts, single site.
+/// user.php::wp_maybe_update_user_counts, single site.
 pub fn maybe_update_user_counts<C: UserContext>(ctx: &mut C) -> Result<(), ModelError> {
     let count = match wprs_options::get(ctx, "user_count", Some(Value::Int(-1)))? {
         Value::Int(count) => count,
@@ -1340,6 +1340,12 @@ pub fn maybe_update_user_counts<C: UserContext>(ctx: &mut C) -> Result<(), Model
     if !live.to_bool() {
         return Ok(());
     }
+    wp_update_user_counts(ctx)
+}
+
+/// `wp_update_user_counts()` on a single site: stores the number of users
+/// in the `user_count` option.
+pub fn wp_update_user_counts<C: UserContext>(ctx: &mut C) -> Result<(), ModelError> {
     let users = ctx.select_column("users", "ID", &[], "ID")?.len();
     wprs_options::update(
         ctx,

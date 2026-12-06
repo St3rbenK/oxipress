@@ -98,7 +98,7 @@ fn set_post_thumbnail<C: RestContext>(
     if !post_exists(ctx, post_id)? || tid == 0 || !post_exists(ctx, tid)? {
         return Ok(false);
     }
-    let html = wprs_theme::attachment::wp_get_attachment_image(ctx, tid, b"thumbnail", &[], false)
+    let html = wprs_theme::attachment::wp_get_attachment_image(ctx, tid, b"thumbnail", &[], wprs_theme::attachment::PostThumbnailFilters::NONE)
         .map_err(|e| RestError::Unsupported(e.to_string()))?;
     let changed = if !html.is_empty() {
         meta::update(

@@ -421,7 +421,7 @@ fn render_dynamic_image<C: ThemeContext>(
         img_attr.push((b"style".to_vec(), Value::String(css)));
     }
     let mut markup =
-        crate::attachment::wp_get_attachment_image_with(ctx, id, &size_slug, &img_attr, false)?;
+        crate::attachment::wp_get_attachment_image_with(ctx, id, &size_slug, &img_attr, crate::attachment::PostThumbnailFilters::NONE)?;
     if markup.is_empty() {
         return Ok(Vec::new());
     }

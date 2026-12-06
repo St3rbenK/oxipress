@@ -252,7 +252,7 @@ pub fn wp_get_attachment_link<C: ThemeContext>(
     let mut link_text = if text.to_bool() {
         text.to_string_bytes()
     } else if !size.is_empty() && size != b"none" && size != b"0" {
-        crate::attachment::wp_get_attachment_image(ctx, id, size, &[], false)?
+        crate::attachment::wp_get_attachment_image(ctx, id, size, &[], crate::attachment::PostThumbnailFilters::NONE)?
     } else {
         Vec::new()
     };

@@ -1377,7 +1377,7 @@ fn set_post_thumbnail(ctx: &mut Ctx, post_id: i64, thumbnail_id: i64) -> Result<
     if post_row(ctx, post_id)?.is_none() || tid == 0 || post_row(ctx, tid)?.is_none() {
         return Ok(false);
     }
-    let html = wprs_theme::attachment::wp_get_attachment_image(ctx, tid, b"thumbnail", &[], false)
+    let html = wprs_theme::attachment::wp_get_attachment_image(ctx, tid, b"thumbnail", &[], wprs_theme::attachment::PostThumbnailFilters::NONE)
         .map_err(|e| e.to_string())?;
     let changed = if !html.is_empty() {
         meta::update(

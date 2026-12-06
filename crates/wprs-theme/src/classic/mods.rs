@@ -247,7 +247,7 @@ pub fn get_custom_logo_with_width<C: ThemeContext>(
             })
             .collect();
         let image = crate::attachment::wp_get_attachment_image_resized(
-            ctx, id, b"full", &attrs, false, logo_width,
+            ctx, id, b"full", &attrs, crate::attachment::PostThumbnailFilters::NONE, logo_width,
         )?;
         if !image.is_empty() {
             if unlink && front && !paged {

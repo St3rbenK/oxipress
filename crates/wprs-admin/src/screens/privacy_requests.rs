@@ -1161,6 +1161,29 @@ fn json_error(message: &str) -> Result<AjaxReply> {
     })))
 }
 
+/// One entry of the `wp_privacy_personal_data_erasers` array. The only core
+/// callback, `wp_comments_personal_data_eraser`, runs inline in [`ajax_erase`].
+pub(crate) struct PersonalDataEraser {
+    pub key: &'static str,
+    pub eraser_friendly_name: &'static str,
+}
+
+/// `wp_register_comment_personal_data_eraser( $erasers )` (comment.php).
+fn wp_register_comment_personal_data_eraser(erasers: &mut Vec<PersonalDataEraser>) {
+    erasers.push(PersonalDataEraser {
+        key: "wordpress-comments",
+        eraser_friendly_name: "WordPress Comments",
+    });
+}
+
+/// `apply_filters( 'wp_privacy_personal_data_erasers', array() )` with the
+/// core callback only (plugin callbacks refuse earlier).
+pub(crate) fn personal_data_erasers() -> Vec<PersonalDataEraser> {
+    let mut erasers = Vec::new();
+    wp_register_comment_personal_data_eraser(&mut erasers);
+    erasers
+}
+
 /// ajax-actions.php::wp_ajax_wp_privacy_erase_personal_data() with the
 /// core erasers (wp_comments_personal_data_eraser) and the
 /// wp_privacy_personal_data_erasure_page filter's default
@@ -1244,11 +1267,11 @@ pub(crate) fn ajax_erase(
         return json_error("Missing page index.");
     };
     let page_index = page_index.to_int();
-    // One eraser: core's comment eraser.
+    // One eraser: core's comment eraser, run inline below.
     if eraser < 1 {
         return json_error("Eraser index cannot be less than one.");
     }
-    if eraser > 1 {
+    if eraser > personal_data_erasers().len() as i64 {
         return json_error("Eraser index is out of range.");
     }
     if page_index < 1 {
