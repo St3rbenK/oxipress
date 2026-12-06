@@ -324,7 +324,7 @@ pub const DEPRECATED_CLASSES: &[(&str, &str)] = &[
     ),
 ];
 
-/// Relative file paths under `wp-includes/Requests/src/` that exist in WordPress 7.1.4.
+/// Relative file paths under `wp-includes/Requests/src/` that exist in WordPress 7.1.5.
 const PSR4_FILES: &[&str] = &[
     "Auth.php",
     "Auth/Basic.php",

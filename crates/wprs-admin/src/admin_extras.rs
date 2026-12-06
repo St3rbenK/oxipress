@@ -1,7 +1,7 @@
 //! Remaining functions and hooks from `wp-admin/includes/widgets.php`,
 //! `comment.php`, `import.php`, `export.php`, and `revision.php`.
 //!
-//! Ported from pinned WordPress 7.1.4:
+//! Ported from pinned WordPress 7.1.5:
 //! - `widgets.php` (7): `_sort_name_callback`, `next_widget_id_number`,
 //!   `wp_widgets_access_body_class`, `wp_list_widget_controls_dynamic_sidebar`,
 //!   `wp_widget_control`, `wp_list_widget_controls`, `wp_list_widgets`.

@@ -1,5 +1,5 @@
 //! Direct ports of taxonomy and featured-media methods on `WP_REST_Posts_Controller`
-//! from pinned WordPress 7.1.4:
+//! from pinned WordPress 7.1.5:
 //! `wp-includes/rest-api/endpoints/class-wp-rest-posts-controller.php`.
 //!
 //! Covers:

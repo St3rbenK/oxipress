@@ -1009,7 +1009,10 @@ impl WpQuery {
                 String::from_utf8_lossy(&m[start.min(m.len())..(start + len).min(m.len())])
                     .into_owned()
             };
-            where_ += &format!(" AND YEAR({posts}.post_date)={}", part(0, 4));
+            // WordPress 7.1.5 builds these with $wpdb->prepare(): YEAR as %d, the
+            // other parts as %02d.
+            let num = |start: usize, len: usize| part(start, len).parse::<i64>().unwrap_or(0);
+            where_ += &format!(" AND YEAR({posts}.post_date)={}", num(0, 4));
             for (min, start, func) in [
                 (5, 4, "MONTH"),
                 (7, 6, "DAYOFMONTH"),
@@ -1018,7 +1021,7 @@ impl WpQuery {
                 (13, 12, "SECOND"),
             ] {
                 if m.len() > min {
-                    where_ += &format!(" AND {func}({posts}.post_date)={}", part(start, 2));
+                    where_ += &format!(" AND {func}({posts}.post_date)={:02}", num(start, 2));
                 }
             }
         }
@@ -2720,11 +2723,11 @@ fn comment_feed_clauses<C: QueryContext>(
     cgroupby: String,
     suppress: &Option<Value>,
 ) -> Result<(String, String, String, String, String), QueryError> {
+    // WordPress 7.1.5: $wpdb->prepare( 'LIMIT %d', array( get_option( 'posts_per_rss' ) ) ),
+    // so the option is cast to an integer (an array value becomes 0).
     let rss = opt(ctx, "posts_per_rss")?;
-    let limits = format!(
-        "LIMIT {}",
-        String::from_utf8_lossy(&php_string(Some(&rss))?)
-    );
+    let rss = if matches!(rss, Value::Array(_)) { 0 } else { int(Some(&rss)) };
+    let limits = format!("LIMIT {rss}");
     if suppress.as_ref().is_some_and(Value::to_bool) {
         // The source leaves $corderby/$climits unset when filters are suppressed.
         return Ok((cjoin, cwhere, cgroupby, String::new(), String::new()));

@@ -1,6 +1,6 @@
 //! `wp-admin/includes/misc.php` remaining local functions and hooks.
 //!
-//! Ported from pinned WordPress 7.1.4:
+//! Ported from pinned WordPress 7.1.5:
 //! `update_recently_edited`, `update_home_siteurl`, `set_screen_options`,
 //! `wp_color_scheme_settings`, `wp_admin_viewport_meta`,
 //! `wp_refresh_heartbeat_nonces`, `heartbeat_autosave`,

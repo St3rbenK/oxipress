@@ -1,4 +1,4 @@
-//! WordPress 7.1.4 block-supports/states.php, block-editor.php, core block
+//! WordPress 7.1.5 block-supports/states.php, block-editor.php, core block
 //! helpers, and `WP_Theme::__wakeup`:
 //! - `block-supports/states.php`: `wp_normalize_state_preset_vars`,
 //!   `wp_normalize_state_style_for_css_output`,

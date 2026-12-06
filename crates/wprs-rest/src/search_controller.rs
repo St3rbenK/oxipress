@@ -682,6 +682,18 @@ impl WpRestSearchHandler for WpRestTermSearchHandler {
             _ => PhpArray::new(),
         };
 
+        // WordPress 7.1.5: no taxonomy left after the filter means no results (an
+        // empty taxonomy would make WP_Term_Query search every taxonomy).
+        if final_args
+            .get(&key("taxonomy"))
+            .is_none_or(|t| php_empty(t))
+        {
+            let mut out = PhpArray::new();
+            out.insert(key(RESULT_IDS), Value::Array(PhpArray::new()));
+            out.insert(key(RESULT_TOTAL), Value::Int(0));
+            return out;
+        }
+
         let (found_ids, raw_total) = ctx.search_query_terms(&final_args);
         let total = if !truthy(&raw_total) {
             Value::Int(0)

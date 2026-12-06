@@ -1,7 +1,7 @@
 //! Core `wpdb` state, helpers and methods (`wp-includes/class-wpdb.php`).
 //!
 //! Companion to `wprs_db::helpers` and `crate::wpdb_prepare`. Implements the
-//! object state and methods of `wpdb` faithfully to pinned WordPress 7.1.4.
+//! object state and methods of `wpdb` faithfully to pinned WordPress 7.1.5.
 
 use std::collections::BTreeMap;
 use std::sync::Arc;

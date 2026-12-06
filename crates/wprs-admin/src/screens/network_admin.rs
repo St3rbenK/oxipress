@@ -270,7 +270,7 @@ fn render_network_page(
          </div>\n\
          <div id=\"wpfooter\" role=\"contentinfo\">\n\
            <p id=\"footer-left\" class=\"alignleft\"><span id=\"footer-thankyou\">Thank you for creating with <a href=\"https://wprs.dev/\">WPRS</a>.</span></p>\n\
-           <p id=\"footer-upgrade\" class=\"alignright\">Version 7.1.4</p>\n\
+           <p id=\"footer-upgrade\" class=\"alignright\">Version 7.1.5</p>\n\
            <div class=\"clear\"></div>\n\
          </div>\n\
          </div>\n\
@@ -319,7 +319,7 @@ pub(crate) fn serve_network_screen(
             &admin,
             "WPRS Updates",
             "index.php",
-            "<div class=\"wrap\"><h1>WPRS Updates</h1><p>You have the latest version of WPRS (7.1.4).</p></div>",
+            "<div class=\"wrap\"><h1>WPRS Updates</h1><p>You have the latest version of WPRS (7.1.5).</p></div>",
         ),
         "plugin-editor.php" | "theme-editor.php" => {
             super::screens::die(ctx, &admin, "File editing is disabled in WPRS.", None, 403)

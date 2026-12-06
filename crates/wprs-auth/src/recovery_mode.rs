@@ -1,5 +1,5 @@
 //! Direct ports of `wp-includes/class-wp-recovery-mode-key-service.php`
-//! and `wp-includes/class-wp-recovery-mode-link-service.php` (WordPress 7.1.4).
+//! and `wp-includes/class-wp-recovery-mode-link-service.php` (WordPress 7.1.5).
 
 use crate::fast_hash::{wp_fast_hash, wp_verify_fast_hash};
 use wprs_hooks::{HookContext, apply_filters, do_action};

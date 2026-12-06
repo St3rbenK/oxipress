@@ -1,4 +1,4 @@
-//! Port of `wp-includes/author-template.php` (WordPress 7.1.4).
+//! Port of `wp-includes/author-template.php` (WordPress 7.1.5).
 
 use std::collections::{BTreeMap, HashSet};
 use wprs_formatting::escaping::{EscapeContext, esc_attr};

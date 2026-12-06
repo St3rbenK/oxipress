@@ -190,7 +190,7 @@ impl WpRestNavigationFallbackController {
 
         let mut route_args = PhpArray::new();
         route_args.insert(Key::Int(0), Value::Array(endpoint));
-        // Note: pinned WP 7.1.4 uses `get_item_schema` (not `get_public_item_schema`) here.
+        // Note: pinned WP 7.1.5 uses `get_item_schema` (not `get_public_item_schema`) here.
         route_args.insert(
             key("schema"),
             instance_callable("WP_REST_Navigation_Fallback_Controller", "get_item_schema"),

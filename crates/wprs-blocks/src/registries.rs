@@ -1,4 +1,4 @@
-//! Block registries and value classes (WordPress 7.1.4):
+//! Block registries and value classes (WordPress 7.1.5):
 //! - `WP_Block_Styles_Registry` (`class-wp-block-styles-registry.php`) + `register_block_style` / `unregister_block_style`
 //! - `WP_Block_Pattern_Categories_Registry` (`class-wp-block-pattern-categories-registry.php`) + `register_block_pattern_category` / `unregister_block_pattern_category`
 //! - `WP_Block_Patterns_Registry` (`class-wp-block-patterns-registry.php`) + `register_block_pattern` / `unregister_block_pattern`

@@ -954,7 +954,7 @@ mod tests {
             self.home.clone()
         }
         fn wp_version(&self) -> &str {
-            "7.1.4"
+            "7.1.5"
         }
         fn http_config(&self) -> HttpConfig {
             self.cfg.clone()

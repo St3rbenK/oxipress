@@ -1,4 +1,4 @@
-//! Direct port of `WP_REST_Attachments_Controller` from pinned WordPress 7.1.4:
+//! Direct port of `WP_REST_Attachments_Controller` from pinned WordPress 7.1.5:
 //! `wp-includes/rest-api/endpoints/class-wp-rest-attachments-controller.php`.
 
 use crate::media_writes;

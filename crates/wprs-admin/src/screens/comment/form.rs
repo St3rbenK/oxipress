@@ -496,6 +496,7 @@ fn changed_date(request: &Request) -> Option<Vec<u8>> {
 fn validate_parent(
     ctx: &mut Ctx,
     comment: &Row,
+    comment_post_id: i64,
     parent_id: i64,
     status: &[u8],
 ) -> Result<Option<&'static str>> {
@@ -515,7 +516,7 @@ fn validate_parent(
         return Ok(Some("Invalid parent comment."));
     };
     let parent_status = field(&parent, "comment_approved");
-    if number(&parent, "comment_post_ID") != number(comment, "comment_post_ID")
+    if number(&parent, "comment_post_ID") != comment_post_id
         || field(&parent, "comment_type") != field(comment, "comment_type")
         || matches!(parent_status.as_slice(), b"spam" | b"trash")
         || (matches!(status, b"1" | b"approve") && parent_status != b"1")
@@ -587,14 +588,23 @@ pub(super) fn save(ctx: &mut Ctx, admin: &mut Admin, request: &Request) -> Resul
     let Some(comment) = find_comment(ctx, id)? else {
         return die(ctx, "Invalid comment ID.");
     };
+    // WordPress 7.1.5: the comment type cannot be changed here.
+    if posted(request, "comment_type").is_some_and(|t| t != field(&comment, "comment_type")) {
+        return die(ctx, "The comment type cannot be changed.");
+    }
+    // WordPress 7.1.5: moving the comment to another post is authorized against
+    // that post (edit_comment only covers the post it sits on).
+    let mut comment_post_id = number(&comment, "comment_post_ID");
     let post_override = posted(request, "comment_post_ID").map(|v| Value::String(v).to_int());
-    if let Some(post_id) = post_override
-        && post_id != 0
-        && wprs_feeds::permalinks::post_row(ctx, post_id)
-            .map_err(|e| e.to_string())?
-            .is_none()
+    if let Some(target) = post_override
+        && target != comment_post_id
     {
-        return die(ctx, "Invalid post ID.");
+        if let Some(message) =
+            crate::comment_post::check_comment_target_post(ctx, &field(&comment, "comment_type"), target)?
+        {
+            return die(ctx, message);
+        }
+        comment_post_id = target;
     }
     let approved =
         posted(request, "comment_status").or_else(|| posted(request, "comment_approved"));
@@ -603,7 +613,7 @@ pub(super) fn save(ctx: &mut Ctx, admin: &mut Admin, request: &Request) -> Resul
         let status = approved
             .clone()
             .unwrap_or_else(|| field(&comment, "comment_approved"));
-        if let Some(message) = validate_parent(ctx, &comment, parent, &status)? {
+        if let Some(message) = validate_parent(ctx, &comment, comment_post_id, parent, &status)? {
             return die(ctx, message);
         }
     }

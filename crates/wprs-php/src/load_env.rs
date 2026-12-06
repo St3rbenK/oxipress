@@ -1,4 +1,4 @@
-//! The request-environment helpers of wp-includes/load.php (7.1.4) over a
+//! The request-environment helpers of wp-includes/load.php (7.1.5) over a
 //! `$_SERVER` / `$_GET` array: wp_fix_server_vars(),
 //! wp_populate_basic_auth_from_authorization_header(), is_ssl(),
 //! wp_is_json_request(), wp_is_jsonp_request(), wp_is_json_media_type() and
@@ -166,7 +166,7 @@ pub fn is_ssl(server: &PhpArray) -> bool {
 pub fn wp_is_json_media_type(media_type: &[u8]) -> bool {
     matches!(
         preg_match(
-            br"/(^|\s|,)application\/([\w!#\$&-\^\.\+]+\+)?json(\+oembed)?($|\s|;|,)/i",
+            br"/(^|\s|,)application\/([\w!#\$&\-\^\.\+]+\+)?json(\+oembed)?($|\s|;|,)/i",
             media_type
         ),
         Ok(Some(_))

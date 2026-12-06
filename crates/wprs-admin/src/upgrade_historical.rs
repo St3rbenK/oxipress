@@ -2,7 +2,7 @@
 //! `upgrade_230_options_table` .. `upgrade_460`) and role population helpers
 //! (`wp-admin/includes/schema.php` `populate_roles_160` .. `populate_roles_300`).
 //!
-//! Ported from pinned WordPress 7.1.4.
+//! Ported from pinned WordPress 7.1.5.
 
 use crate::upgrade_helpers::{
     UpgradeDbContext, maybe_convert_table_to_utf8mb4, wp_should_upgrade_global_tables,

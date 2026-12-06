@@ -3214,6 +3214,7 @@ dependencies = [
  "chrono",
  "chrono-tz",
  "regex",
+ "serde_json",
  "wprs-cache",
  "wprs-db",
  "wprs-formatting",

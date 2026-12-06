@@ -1,5 +1,5 @@
 //! Direct ports of the REST taxonomy/term controllers, term meta fields,
-//! term search handler, and taxonomy sitemap provider from pinned WordPress 7.1.4:
+//! term search handler, and taxonomy sitemap provider from pinned WordPress 7.1.5:
 //!
 //! - `wp-includes/rest-api/endpoints/class-wp-rest-taxonomies-controller.php`
 //! - `wp-includes/rest-api/endpoints/class-wp-rest-terms-controller.php`

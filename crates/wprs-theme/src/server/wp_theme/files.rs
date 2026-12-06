@@ -1,4 +1,4 @@
-//! WP_Theme's file methods (class-wp-theme.php, 7.1.4): scandir(),
+//! WP_Theme's file methods (class-wp-theme.php, 7.1.5): scandir(),
 //! get_files(), get_post_templates() and get_page_templates(), over the
 //! theme directory on disk below the install root. Paths are returned in
 //! wprs's WP_CONTENT_DIR form (get_stylesheet_directory() plus the relative

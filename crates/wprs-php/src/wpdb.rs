@@ -1,4 +1,4 @@
-//! The pure parts of wp-includes/class-wpdb.php (7.1.4): prepare(), the
+//! The pure parts of wp-includes/class-wpdb.php (7.1.5): prepare(), the
 //! escaping helpers, identifiers, esc_like(), get_table_from_query() and
 //! check_ascii(). The placeholder escape that prepare() and _real_escape()
 //! add is removed again before a query runs (the `query` filter), so these

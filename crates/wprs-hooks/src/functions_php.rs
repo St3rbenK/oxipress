@@ -1,7 +1,7 @@
 //! Hook-dispatching ports of `wp-includes/functions.php` helpers.
 //!
 //! Each function dispatches the exact filter/action names, default values,
-//! and argument lists of WordPress 7.1.4 `wp-includes/functions.php`.
+//! and argument lists of WordPress 7.1.5 `wp-includes/functions.php`.
 
 use crate::{HookContext, apply_filters, do_action};
 use wprs_php::{Key, PhpArray, Value};

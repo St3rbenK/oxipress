@@ -396,7 +396,7 @@ fn maybe_update_checks(ctx: &mut Ctx) -> Result<()> {
         p.get(&wprs_php::Key::from_bytes(b"version_checked".to_vec()))
             .cloned()
     });
-    let current_version = matches!(&version, Some(Value::String(v)) if v == b"7.1.4");
+    let current_version = matches!(&version, Some(Value::String(v)) if v == b"7.1.5");
     let fresh = last_checked(&core)?.is_some_and(|t| 12 * 3600 > now - t);
     if !(fresh && current_version) {
         wp_version_check(ctx, false)?;
@@ -436,7 +436,7 @@ pub fn wp_version_check(ctx: &mut Ctx, force: bool) -> Result<()> {
         p.get(&wprs_php::Key::from_bytes(b"version_checked".to_vec()))
             .cloned()
     });
-    let current_version = matches!(&version, Some(Value::String(v)) if v == b"7.1.4");
+    let current_version = matches!(&version, Some(Value::String(v)) if v == b"7.1.5");
     let mut properties = match stored {
         Some((class, properties)) if class == "stdClass" && current_version => properties,
         _ => {
@@ -447,7 +447,7 @@ pub fn wp_version_check(ctx: &mut Ctx, force: bool) -> Result<()> {
             );
             p.insert(
                 wprs_php::Key::from_bytes(b"version_checked".to_vec()),
-                Value::String(b"7.1.4".to_vec()),
+                Value::String(b"7.1.5".to_vec()),
             );
             p
         }

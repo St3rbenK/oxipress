@@ -250,3 +250,4 @@ fn handle(ctx: &mut Ctx, admin: &mut Admin, request: &Request) -> Result<Respons
     let headers = super::page::response_headers(ctx, admin)?;
     login::redirect(ctx, headers, redir, 302)
 }
+

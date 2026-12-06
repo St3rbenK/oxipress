@@ -93,6 +93,21 @@ pub fn prepare_comment(ctx: &mut Ctx, comment: &Row) -> Result<Value, String> {
         None => Vec::new(),
     };
 
+    // WordPress 7.1.5: the author's email and IP only for whoever can moderate or
+    // edit the comment.
+    let comment_id = row_int(comment, "comment_ID");
+    let can_moderate_or_edit = current_user_can(ctx, b"moderate_comments", &[])
+        .map_err(|e| format!("{e:?}"))?
+        || current_user_can(ctx, b"edit_comment", &[Value::Int(comment_id)])
+            .map_err(|e| format!("{e:?}"))?;
+    let private = |name: &str| {
+        if can_moderate_or_edit {
+            Value::String(row_field(comment, name))
+        } else {
+            Value::String(Vec::new())
+        }
+    };
+
     let mut out = PhpArray::new();
     out.insert(key("date_created_gmt"), date_gmt);
     out.insert(key("user_id"), Value::String(row_field(comment, "user_id")));
@@ -123,14 +138,8 @@ pub fn prepare_comment(ctx: &mut Ctx, comment: &Row) -> Result<Value, String> {
         key("author_url"),
         Value::String(row_field(comment, "comment_author_url")),
     );
-    out.insert(
-        key("author_email"),
-        Value::String(row_field(comment, "comment_author_email")),
-    );
-    out.insert(
-        key("author_ip"),
-        Value::String(row_field(comment, "comment_author_IP")),
-    );
+    out.insert(key("author_email"), private("comment_author_email"));
+    out.insert(key("author_ip"), private("comment_author_IP"));
     out.insert(
         key("type"),
         Value::String(row_field(comment, "comment_type")),
@@ -185,6 +194,56 @@ pub fn wp_get_comment(server: &mut WpXmlrpcServer, ctx: &mut Ctx, mut args: Valu
     }
 }
 
+/// The `$has_public_status` closure of wp_getComments (7.1.5): whether
+/// get_post_status( $post ) names a public status. An attachment inherits its
+/// parent's status, or 'publish' without a parent.
+fn has_public_status(ctx: &mut Ctx, post_id: i64) -> Result<bool, String> {
+    let Some(post) = get_post_row(ctx, post_id)? else {
+        return Ok(false);
+    };
+    let mut status = row_field(&post, "post_status");
+    if row_field(&post, "post_type") == b"attachment" && status == b"inherit" {
+        let parent = row_int(&post, "post_parent");
+        status = match (parent != 0).then(|| get_post_row(ctx, parent)).transpose()?.flatten() {
+            Some(parent) => {
+                let s = row_field(&parent, "post_status");
+                if s == b"trash" {
+                    // get_post_status() would read the parent's pre-trash status;
+                    // a trashed parent is treated as not public here.
+                    return Ok(false);
+                }
+                s
+            }
+            None => b"publish".to_vec(),
+        };
+    }
+    Ok(wprs_model::registry::post_status(&status).is_some_and(|s| s.public))
+}
+
+/// The per-comment check of wp_getComments (7.1.5) for a user who cannot
+/// moderate: hidden unless the user can edit the comment, or its post exists,
+/// has a viewable type, needs no password and is public or readable.
+fn comment_hidden_from_user(ctx: &mut Ctx, comment: &Row) -> Result<bool, String> {
+    let id = row_int(comment, "comment_ID");
+    if current_user_can(ctx, b"edit_comment", &[Value::Int(id)]).map_err(|e| format!("{e:?}"))? {
+        return Ok(false);
+    }
+    let post_id = row_int(comment, "comment_post_ID");
+    let Some(post) = get_post_row(ctx, post_id)? else {
+        return Ok(true);
+    };
+    let viewable = wprs_model::registry::post_type(&row_field(&post, "post_type"))
+        .is_some_and(wprs_model::registry::is_post_type_viewable);
+    if !viewable || post_password_required(ctx, &post) {
+        return Ok(true);
+    }
+    if has_public_status(ctx, post_id)? {
+        return Ok(false);
+    }
+    Ok(!current_user_can(ctx, b"read_post", &[Value::Int(post_id)])
+        .map_err(|e| format!("{e:?}"))?)
+}
+
 /// `wp_xmlrpc_server::wp_getComments( $args )`.
 pub fn wp_get_comments(server: &mut WpXmlrpcServer, ctx: &mut Ctx, mut args: Value) -> CallOutcome {
     WpXmlrpcServer::escape(&mut args);
@@ -221,6 +280,26 @@ pub fn wp_get_comments(server: &mut WpXmlrpcServer, ctx: &mut Ctx, mut args: Val
         .get(&key("post_id"))
         .filter(|v| !matches!(v, Value::Null))
         .map(|v| v.to_int().abs());
+
+    // WordPress 7.1.5: without moderation rights, a post that is not public must be
+    // readable by the user.
+    if let Some(pid) = post_id
+        && pid != 0
+        && !can_moderate
+    {
+        let public = match has_public_status(ctx, pid) {
+            Ok(v) => v,
+            Err(e) => return CallOutcome::Unsupported(e),
+        };
+        let readable = public
+            || match current_user_can(ctx, b"read_post", &[Value::Int(pid)]) {
+                Ok(v) => v,
+                Err(e) => return CallOutcome::Unsupported(format!("{e:?}")),
+            };
+        if !readable {
+            return CallOutcome::Fault(IxrError::new(401, "Invalid post ID."));
+        }
+    }
 
     let post_type = if let Some(pt_val) = struct_arr
         .get(&key("post_type"))
@@ -316,11 +395,21 @@ pub fn wp_get_comments(server: &mut WpXmlrpcServer, ctx: &mut Ctx, mut args: Val
     };
 
     let mut out = PhpArray::new();
-    for (idx, row) in rows.into_iter().enumerate() {
+    let mut idx = 0;
+    for row in rows {
+        // WordPress 7.1.5: skip comments on posts the user may not see.
+        if !can_moderate {
+            match comment_hidden_from_user(ctx, &row) {
+                Ok(true) => continue,
+                Ok(false) => {}
+                Err(e) => return CallOutcome::Unsupported(e),
+            }
+        }
         match prepare_comment(ctx, &row) {
-            Ok(prepared) => out.insert(Key::Int(idx as i64), prepared),
+            Ok(prepared) => out.insert(Key::Int(idx), prepared),
             Err(e) => return CallOutcome::Unsupported(e),
         }
+        idx += 1;
     }
     CallOutcome::Value(Value::Array(out))
 }

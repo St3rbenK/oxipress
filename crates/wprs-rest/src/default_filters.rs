@@ -1,4 +1,4 @@
-//! Hook names that WordPress 7.1.4 gives core callbacks at load:
+//! Hook names that WordPress 7.1.5 gives core callbacks at load:
 //! every add_action/add_filter name in wp-includes/default-filters.php, plus
 //! the cron hooks registered elsewhere (update.php, class-wp-recovery-mode.php,
 //! class-wp-site-health.php). A due cron event on one of these that the port

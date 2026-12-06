@@ -1,6 +1,6 @@
 //! `wp-admin/includes/class-wp-plugin-install-list-table.php` (`WP_Plugin_Install_List_Table`).
 //!
-//! Ported from pinned WordPress 7.1.4 (21 symbols: class + 15 methods + 5 hooks).
+//! Ported from pinned WordPress 7.1.5 (21 symbols: class + 15 methods + 5 hooks).
 //! Uses `crate::plugin_install::plugins_api` and `wp_get_plugin_action_button`;
 //! never contacts `wordpress.org` directly.
 

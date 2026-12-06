@@ -1,5 +1,5 @@
 //! wp-includes/class-wp-block-processor.php: WP_Block_Processor, the
-//! streaming block delimiter scanner (7.1.4). Byte offsets; the source text
+//! streaming block delimiter scanner (7.1.5). Byte offsets; the source text
 //! is never copied.
 use wprs_php::{Key, PhpArray, Value};
 

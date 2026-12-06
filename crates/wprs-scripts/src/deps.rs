@@ -1,6 +1,6 @@
 //! WP_Dependencies, WP_Scripts, WP_Styles and _WP_Dependency
 //! (class-wp-dependencies.php, class-wp-scripts.php, class-wp-styles.php,
-//! class-wp-dependency.php, 7.1.4) over PHP values.
+//! class-wp-dependency.php, 7.1.5) over PHP values.
 //!
 //! Output that PHP echoes is appended to [`WpDeps::out`]. `_doing_it_wrong`
 //! and `_deprecated_argument` notices are not raised (the reference runs

@@ -1142,7 +1142,7 @@ pub fn user_pass_ok<C: HookContext>(ctx: &mut C, authenticated: bool) -> bool {
     authenticated
 }
 
-/// `deprecated.php::_save_post_hook()` — empty no-op in pinned WP 7.1.4 (does NOT fire deprecated hook).
+/// `deprecated.php::_save_post_hook()` — empty no-op in pinned WP 7.1.5 (does NOT fire deprecated hook).
 pub fn _save_post_hook() {}
 
 /// `deprecated.php::gd_edit_image_support( $mime_type )`

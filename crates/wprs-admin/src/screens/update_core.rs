@@ -452,7 +452,7 @@ pub(crate) fn serve(ctx: &mut Ctx, query: &str) -> Result<Response> {
         Some(Value::Int(t)) => t + offset,
         _ => return unsupported("update_core transients without a check time"),
     };
-    out.push_str("<h2 class=\"wp-current-version\">Current version: 7.1.4</h2>");
+    out.push_str("<h2 class=\"wp-current-version\">Current version: 7.1.5</h2>");
     let date = date_i18n(ctx, &zone, "F j, Y", last)?;
     let time = date_i18n(ctx, &zone, "g:i a T", last)?;
     let check = crate::login::admin_url(ctx, "update-core.php?force-check=1", "admin")?;

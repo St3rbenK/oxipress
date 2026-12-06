@@ -956,7 +956,7 @@ pub fn emoji_detection_script<C: ThemeContext>(ctx: &mut C) -> Result<Vec<u8>, T
         Value::String(b".svg".to_vec()),
         &[],
     ))?;
-    let concat_default = site_url(ctx, "wp-includes/js/wp-emoji-release.min.js?ver=7.1.4")?;
+    let concat_default = site_url(ctx, "wp-includes/js/wp-emoji-release.min.js?ver=7.1.5")?;
     let concat = string(apply_filters(
         ctx,
         "script_loader_src",
@@ -1723,7 +1723,7 @@ pub fn render<C: ThemeContext>(ctx: &mut C, main: &WpQuery) -> Result<Vec<u8>, T
                 (
                     "wp-mediaelement",
                     "wp-mediaelement.min.css",
-                    "7.1.4",
+                    "7.1.5",
                     vec!["mediaelement".to_string()],
                 ),
             ] {
@@ -1809,7 +1809,7 @@ pub fn render<C: ThemeContext>(ctx: &mut C, main: &WpQuery) -> Result<Vec<u8>, T
                     .concat(),
                 ),
                 file: None,
-                ver: "7.1.4".into(),
+                ver: "7.1.5".into(),
                 deps,
                 after,
                 inlined_src: None,
@@ -1863,7 +1863,7 @@ pub fn render<C: ThemeContext>(ctx: &mut C, main: &WpQuery) -> Result<Vec<u8>, T
         handle: "wp-block-library".into(),
         src: Some(b"/wp-includes/css/dist/block-library/common.min.css".to_vec()),
         file: Some(crate::assets::BLOCK_LIBRARY_COMMON),
-        ver: "7.1.4".into(),
+        ver: "7.1.5".into(),
         deps: Vec::new(),
         after: Vec::new(),
         inlined_src: None,
@@ -1912,7 +1912,7 @@ pub fn render<C: ThemeContext>(ctx: &mut C, main: &WpQuery) -> Result<Vec<u8>, T
         handle: "wp-block-template-skip-link".into(),
         src: Some(b"/wp-includes/css/wp-block-template-skip-link.min.css".to_vec()),
         file: Some(crate::assets::SKIP_LINK),
-        ver: "7.1.4".into(),
+        ver: "7.1.5".into(),
         deps: Vec::new(),
         after: Vec::new(),
         inlined_src: None,
@@ -3142,7 +3142,7 @@ pub fn rest_legacy_widget_preview<C: ThemeContext>(
         handle: "wp-block-library".into(),
         src: Some(b"/wp-includes/css/dist/block-library/common.min.css".to_vec()),
         file: Some(crate::assets::BLOCK_LIBRARY_COMMON),
-        ver: "7.1.4".into(),
+        ver: "7.1.5".into(),
         deps: Vec::new(),
         after: Vec::new(),
         inlined_src: None,

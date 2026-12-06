@@ -1,4 +1,4 @@
-//! WordPress 7.1.4 block runtime objects and helpers:
+//! WordPress 7.1.5 block runtime objects and helpers:
 //! - `WP_Block_Metadata_Registry` (`class-wp-block-metadata-registry.php`) + `wp_register_block_metadata_collection`
 //! - `WP_Block_Supports` (`class-wp-block-supports.php`)
 //! - `WP_Block_List` (`class-wp-block-list.php`)

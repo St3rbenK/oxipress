@@ -168,7 +168,7 @@ pub fn preview_style_tag<C: ThemeContext>(ctx: &mut C) -> Result<Vec<u8>, ThemeE
     if !is_active(ctx) {
         return Ok(Vec::new());
     }
-    let href = crate::page::site_url(ctx, "wp-includes/css/customize-preview.min.css?ver=7.1.4")?;
+    let href = crate::page::site_url(ctx, "wp-includes/css/customize-preview.min.css?ver=7.1.5")?;
     let href = String::from_utf8_lossy(&href);
     Ok(
         format!("<link rel='stylesheet' id='customize-preview-css' href='{href}' media='all' />\n")
@@ -181,8 +181,8 @@ pub fn preview_footer_scripts<C: ThemeContext>(ctx: &mut C) -> Result<Vec<u8>, T
     if !is_active(ctx) {
         return Ok(Vec::new());
     }
-    let base_src = crate::page::site_url(ctx, "wp-includes/js/customize-base.min.js?ver=7.1.4")?;
-    let prev_src = crate::page::site_url(ctx, "wp-includes/js/customize-preview.min.js?ver=7.1.4")?;
+    let base_src = crate::page::site_url(ctx, "wp-includes/js/customize-base.min.js?ver=7.1.5")?;
+    let prev_src = crate::page::site_url(ctx, "wp-includes/js/customize-preview.min.js?ver=7.1.5")?;
     let base_src = String::from_utf8_lossy(&base_src);
     let prev_src = String::from_utf8_lossy(&prev_src);
     Ok(format!(

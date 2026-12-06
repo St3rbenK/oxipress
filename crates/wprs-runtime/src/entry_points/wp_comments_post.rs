@@ -1754,3 +1754,48 @@ pub fn update_admin_comment_rows(ctx: &mut Ctx, update: &AdminCommentUpdate) -> 
     require_unhooked(ctx, &[&format!("comment_{status}_{kind}")])?;
     Ok(rows)
 }
+
+/// `_wp_check_comment_target_post( $comment, $post_id )` (WordPress 7.1.5):
+/// whether the current user may move the comment to the post. Returns the
+/// error message when not.
+pub fn check_comment_target_post(
+    ctx: &mut crate::Ctx,
+    comment_type: &[u8],
+    post_id: i64,
+) -> Result<Option<&'static str>> {
+    let post = if post_id != 0 {
+        wprs_feeds::permalinks::post_row(ctx, post_id).map_err(|e| e.to_string())?
+    } else {
+        None
+    };
+    let Some(post) = post else {
+        return Ok(Some("Invalid post ID."));
+    };
+    let can = |ctx: &mut crate::Ctx, cap: &[u8], args: &[wprs_php::Value]| {
+        wprs_auth::capabilities::current_user_can(ctx, cap, args).map_err(|e| e.to_string())
+    };
+    let not_allowed = "Sorry, you are not allowed to move this comment to that post.";
+    // Notes are editorial content: only onto a post the user can edit. Any other
+    // comment needs moderation rights or edit access to the post.
+    let is_note = comment_type.eq_ignore_ascii_case(b"note");
+    let can_target = if is_note {
+        can(ctx, b"edit_post", &[wprs_php::Value::Int(post_id)])?
+    } else {
+        can(ctx, b"moderate_comments", &[])? || can(ctx, b"edit_post", &[wprs_php::Value::Int(post_id)])?
+    };
+    if !can_target {
+        return Ok(Some(not_allowed));
+    }
+    if !is_note {
+        return Ok(None);
+    }
+    // Core post types registered with editor `notes` support: post and page.
+    let field = |name: &str| wprs_feeds::content::field(&post, name);
+    if !matches!(field("post_type").as_slice(), b"post" | b"page") {
+        return Ok(Some("Sorry, this post type does not support notes."));
+    }
+    if field("post_status") == b"trash" || !can(ctx, b"read_post", &[wprs_php::Value::Int(post_id)])? {
+        return Ok(Some(not_allowed));
+    }
+    Ok(None)
+}

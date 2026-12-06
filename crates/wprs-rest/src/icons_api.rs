@@ -1,4 +1,4 @@
-//! Direct ports of the WordPress 7.1.4 Icons API registries, helper functions,
+//! Direct ports of the WordPress 7.1.5 Icons API registries, helper functions,
 //! and REST controllers:
 //!
 //! - `wp-includes/class-wp-icon-collections-registry.php`

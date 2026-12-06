@@ -15,3 +15,6 @@ wprs-options = { path = "../wprs-options" }
 wprs-formatting = { path = "../wprs-formatting" }
 wprs-model = { path = "../wprs-model" }
 wprs-db = { path = "../wprs-db", default-features = false }
+
+[dev-dependencies]
+serde_json = { workspace = true }

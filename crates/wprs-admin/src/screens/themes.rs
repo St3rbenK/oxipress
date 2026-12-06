@@ -565,7 +565,7 @@ fn prepare_themes(
     let encoded = lossy(&wprs_formatting::query_arg::urlencode(
         current_uri.as_bytes(),
     ));
-    let wp_version = "7.1.4";
+    let wp_version = "7.1.5";
     let mut prepared = Vec::new();
     let mut json = Vec::new();
     for d in data {

@@ -1832,7 +1832,7 @@ fn wp_basename(path: &[u8]) -> Vec<u8> {
 fn wpview_media_sandbox_styles(ctx: &mut Ctx) -> Result<[String; 2]> {
     let site = lossy(&option_bytes(ctx, "siteurl")?);
     let site = site.trim_end_matches('/');
-    let ver = "7.1.4";
+    let ver = "7.1.5";
     Ok([
         format!("{site}/wp-includes/js/mediaelement/mediaelementplayer-legacy.min.css?ver={ver}"),
         format!("{site}/wp-includes/js/mediaelement/wp-mediaelement.css?ver={ver}"),

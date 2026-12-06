@@ -1,6 +1,6 @@
 //! Remaining `wp-admin/includes/post.php` functions and hooks.
 //!
-//! Ported from pinned WordPress 7.1.4 (45 symbols total):
+//! Ported from pinned WordPress 7.1.5 (45 symbols total):
 //! - Functions (23): `post_exists`, `delete_meta`, `get_meta_keys`,
 //!   `get_post_meta_by_id`, `has_meta`, `update_meta`,
 //!   `get_available_post_statuses`, `wp_set_post_lock`,

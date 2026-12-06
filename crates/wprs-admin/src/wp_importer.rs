@@ -1,6 +1,6 @@
 //! `wp-admin/includes/class-wp-importer.php` — `WP_Importer` and `get_cli_args`.
 //!
-//! Ported from pinned WordPress 7.1.4.
+//! Ported from pinned WordPress 7.1.5.
 
 use crate::upgrade_helpers::UpgradeDbContext;
 use wprs_hooks::apply_filters;

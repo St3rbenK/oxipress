@@ -498,9 +498,16 @@ fn proxy_response<C: RestContext + 'static>(ctx: &mut C, args: &PhpArray) -> Out
                     && a.get(&Key::from_bytes(b"__php_properties".to_vec()))
                         .is_some() =>
             {
-                a.get(&Key::from_bytes(b"__php_properties".to_vec()))
-                    .cloned()
-                    .unwrap_or(cached)
+                // WordPress 7.1.5: only embed handlers return scripts, and their
+                // responses are not cached, so a cached object drops them.
+                match a.get(&Key::from_bytes(b"__php_properties".to_vec())).cloned() {
+                    Some(Value::Array(mut properties)) => {
+                        properties.remove(&Key::from_bytes(b"scripts".to_vec()));
+                        Value::Array(properties)
+                    }
+                    Some(other) => other,
+                    None => cached,
+                }
             }
             other => other,
         };
@@ -565,6 +572,8 @@ fn proxy_remote<C: RestContext + 'static>(
             status: 404,
         }));
     };
+    // WordPress 7.1.5: only embed handlers return scripts.
+    data.shift_remove("scripts");
     let html_raw = match client.data2html(ctx, &data, &url_str) {
         Some(h) => Value::String(h.into_bytes()),
         None => Value::Bool(false),

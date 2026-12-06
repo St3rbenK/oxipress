@@ -618,7 +618,7 @@ impl WpRecoveryModeEmailService {
     pub fn new(link_service: WpRecoveryModeLinkService) -> Self {
         Self {
             link_service,
-            wp_version: "7.1.4".into(),
+            wp_version: "7.1.5".into(),
             active_theme_name: "Twenty Twenty-One".into(),
             active_theme_version: "2.0".into(),
             php_version: "8.4.0".into(),

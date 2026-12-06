@@ -1,7 +1,7 @@
 //! `wp-admin/includes/class-wp-comments-list-table.php` (`WP_Comments_List_Table`)
 //! and `wp-admin/includes/class-wp-users-list-table.php` (`WP_Users_List_Table`).
 //!
-//! Ported from pinned WordPress 7.1.4 (52 symbols total):
+//! Ported from pinned WordPress 7.1.5 (52 symbols total):
 //! - `WP_Comments_List_Table` (31 remaining): 21 methods (`__construct`,
 //!   `floated_admin_avatar`, `ajax_user_can`, `prepare_items`, `get_per_page`,
 //!   `no_items`, `get_bulk_actions`, `extra_tablenav`, `current_action`,

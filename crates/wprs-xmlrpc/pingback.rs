@@ -238,7 +238,14 @@ fn tag_is_allowed(tag_buf: &[u8], allowed: &[&[u8]]) -> bool {
 }
 
 /// `wp_xmlrpc_server::pingback_ping( $args )`.
-pub fn pingback_ping(_server: &mut WpXmlrpcServer, ctx: &mut Ctx, mut args: Value) -> CallOutcome {
+pub fn pingback_ping(server: &mut WpXmlrpcServer, ctx: &mut Ctx, mut args: Value) -> CallOutcome {
+    // WordPress 7.1.5: checked before the `xmlrpc_call` action and any database or
+    // network work, so repeated calls in a multicall cost nothing.
+    if server.pingback_processed {
+        return pingback_error(ctx, 49, "Only one pingback can be processed per request.");
+    }
+    server.pingback_processed = true;
+
     do_action(ctx, "xmlrpc_call", &[text("pingback.ping"), args.clone()]);
 
     WpXmlrpcServer::escape(&mut args);

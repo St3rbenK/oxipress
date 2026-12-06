@@ -1,7 +1,7 @@
 //! `wp-admin/includes/class-wp-debug-data.php` remaining plugin/mu-plugin/dropin
 //! methods and auto-update debug string hooks.
 //!
-//! Ported from pinned WordPress 7.1.4:
+//! Ported from pinned WordPress 7.1.5:
 //! `WP_Debug_Data::check_for_updates`, `get_wp_dropins`, `get_wp_mu_plugins`,
 //! `get_wp_plugins_active`, `get_wp_plugins_inactive`, `get_wp_plugins_raw_data`,
 //! and hooks `plugin_auto_update_debug_string` and `theme_auto_update_debug_string`.

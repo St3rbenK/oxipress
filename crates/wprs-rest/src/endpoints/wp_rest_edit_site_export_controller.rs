@@ -1,6 +1,6 @@
 //! WP_REST_Edit_Site_Export_Controller (`GET /wp-block-editor/v1/export`)
 //! and `wp_generate_block_templates_export_file()` from
-//! `wp-includes/block-template-utils.php` (WordPress 7.1.4).
+//! `wp-includes/block-template-utils.php` (WordPress 7.1.5).
 
 use crate::{Outcome, RestContext, RestError, RestResponse};
 use indexmap::IndexMap;

@@ -1,6 +1,6 @@
 //! `wp-admin/includes/class-wp-plugins-list-table.php` (`WP_Plugins_List_Table`).
 //!
-//! Ported from pinned WordPress 7.1.4 (33 symbols total):
+//! Ported from pinned WordPress 7.1.5 (33 symbols total):
 //! - Class: `WP_Plugins_List_Table`
 //! - Methods (22): `__construct`, `get_table_classes`, `ajax_user_can`,
 //!   `prepare_items`, `_search_callback`, `_order_callback`, `no_items`,

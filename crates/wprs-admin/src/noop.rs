@@ -1,6 +1,6 @@
 //! `wp-admin/includes/noop.php` — noop stubs for `load-scripts.php` and `load-styles.php`.
 //!
-//! Ported verbatim from pinned WordPress 7.1.4.
+//! Ported verbatim from pinned WordPress 7.1.5.
 
 use wprs_php::Value;
 

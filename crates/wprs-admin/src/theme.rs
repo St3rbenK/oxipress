@@ -1,6 +1,6 @@
 //! `wp-admin/includes/theme.php` local functions and hooks.
 //!
-//! Ported from pinned WordPress 7.1.4 (offline/local helpers, feature lists,
+//! Ported from pinned WordPress 7.1.5 (offline/local helpers, feature lists,
 //! paused-theme notices, theme update availability markup, and `themes_api`
 //! filter pipeline; remote wordpress.org HTTP calls are not performed).
 

@@ -758,11 +758,12 @@ fn invalid_error(params: PhpArray, details: PhpArray) -> Result<Result<(), WpErr
     }))
 }
 
-/// wp-includes/load.php::wp_is_json_media_type( $media_type ).
+/// wp-includes/load.php::wp_is_json_media_type( $media_type ). Since WordPress
+/// 7.1.5 the `-` in the character class is literal (it was a `&`..`^` range).
 pub fn wp_is_json_media_type(media_type: &[u8]) -> bool {
     matches!(
         pcre::preg_match(
-            b"/(^|\\s|,)application\\/([\\w!#\\$&-\\^\\.\\+]+\\+)?json(\\+oembed)?($|\\s|;|,)/i",
+            b"/(^|\\s|,)application\\/([\\w!#\\$&\\-\\^\\.\\+]+\\+)?json(\\+oembed)?($|\\s|;|,)/i",
             media_type
         ),
         Ok(Some(_))

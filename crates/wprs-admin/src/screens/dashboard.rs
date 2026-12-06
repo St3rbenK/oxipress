@@ -162,7 +162,7 @@ fn setup(ctx: &mut Ctx, admin: &mut Admin) -> Result<Vec<Widget>> {
     admin
         .screen
         .add_help(("help-content".into(), "Content".into(), help));
-    admin.screen.set_help_sidebar("<p><strong>For more information:</strong></p><p><a href=\"https://wprs.dev/\">Documentation on Dashboard</a></p><p><a href=\"https://wprs.dev/\">Support forums</a></p><p><a href=\"https://wprs.dev/\">Version 7.1.4</a></p>".into());
+    admin.screen.set_help_sidebar("<p><strong>For more information:</strong></p><p><a href=\"https://wprs.dev/\">Documentation on Dashboard</a></p><p><a href=\"https://wprs.dev/\">Support forums</a></p><p><a href=\"https://wprs.dev/\">Version 7.1.5</a></p>".into());
     Ok(widgets)
 }
 

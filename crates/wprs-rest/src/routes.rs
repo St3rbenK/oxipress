@@ -1,5 +1,5 @@
 //! Route table registered by create_initial_rest_routes and the other default
-//! rest_api_init callbacks in the pinned WordPress 7.1.4 source, in registration
+//! rest_api_init callbacks in the pinned WordPress 7.1.5 source, in registration
 //! order, with each route's handler methods. Generated from
 //! `rest_get_server()->get_routes()` on the reference installation.
 /// Routes WP_REST_Attachments_Controller registers only while

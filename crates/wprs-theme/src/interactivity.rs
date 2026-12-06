@@ -1,5 +1,5 @@
 //! WP_Interactivity_API: the server-side state store and directive
-//! processing (class-wp-interactivity-api.php, 7.1.4).
+//! processing (class-wp-interactivity-api.php, 7.1.5).
 //!
 //! Ported: `data-wp-interactive`, `data-wp-context`, `data-wp-bind`,
 //! `data-wp-class`, `data-wp-style`, `data-wp-text`, derived state closures of

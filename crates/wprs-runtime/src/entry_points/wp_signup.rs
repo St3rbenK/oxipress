@@ -1,5 +1,5 @@
 //! Root entry points `/wp-signup.php` and `/wp-activate.php`, matching
-//! WordPress 7.1.4 behavior on single-site and multisite installations.
+//! WordPress 7.1.5 behavior on single-site and multisite installations.
 
 use crate::admin::multisite_ops::{self, CreateSiteArgs};
 use crate::{Ctx, login};

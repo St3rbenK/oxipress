@@ -1,5 +1,5 @@
 {
-    "reference_version": "7.1.4",
+    "reference_version": "7.1.5",
     "modules": [
         {
             "id": "@wordpress/a11y",

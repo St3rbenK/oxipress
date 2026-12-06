@@ -646,7 +646,7 @@ pub fn default_ability_validate_output<C: EscapeContext + UrlContext>(
 }
 
 /// Full port of `WP_Ability::execute( $input = null )` dispatching all 9 hooks
-/// in exact WordPress 7.1.4 order.
+/// in exact WordPress 7.1.5 order.
 pub fn default_ability_execute<C: EscapeContext + UrlContext>(
     ctx: &mut C,
     ability: &RestAbilitySpec,

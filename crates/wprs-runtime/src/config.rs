@@ -97,7 +97,7 @@ pub struct ServerConfig {
     /// Combine contiguous static `wp-admin` `<script>` tags (including Gutenberg
     /// bundles and static inline scripts) into immutable pre-compressed bundles
     /// served from `/__wprs/bundle/<hash>.js`. Defaults to `false` so strict
-    /// WordPress 7.1.4 HTML parity tests remain unchanged.
+    /// WordPress 7.1.5 HTML parity tests remain unchanged.
     #[serde(default)]
     pub bundle_admin_scripts: bool,
 }

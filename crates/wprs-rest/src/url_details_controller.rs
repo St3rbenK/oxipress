@@ -273,7 +273,7 @@ impl WpRestUrlDetailsController {
         ]);
         let args = assoc(vec![("url", Value::Array(url_arg))]);
 
-        // Note: in pinned WP 7.1.4, `'schema'` is placed inside the inner endpoint array.
+        // Note: in pinned WP 7.1.5, `'schema'` is placed inside the inner endpoint array.
         let endpoint = assoc(vec![
             ("methods", text("GET")),
             (

@@ -1,4 +1,4 @@
-//! wp-includes/category-template.php (7.1.4) and its walkers
+//! wp-includes/category-template.php (7.1.5) and its walkers
 //! (class-walker-category.php, class-walker-category-dropdown.php):
 //! category and tag links, parents lists, post term lists, has_term(),
 //! term descriptions, wp_generate_tag_cloud() and the category tree walks,

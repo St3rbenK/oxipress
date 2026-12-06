@@ -1476,7 +1476,8 @@ impl WpCustomizeNavMenus {
 
     /// `WP_Customize_Nav_Menus::hash_nav_menu_args( $args )`.
     pub fn hash_nav_menu_args(ctx: &mut Ctx, args: &PhpArray) -> String {
-        let mut serialized = Vec::new();
+        // WordPress 7.1.5: domain-separated from other wp_hash() values.
+        let mut serialized = b"customize_nav_menu_args|".to_vec();
         php_serialize_value(&Value::Array(args.clone()), &mut serialized);
         wprs_auth::cookie::wp_hash(ctx, &serialized, "auth").unwrap_or_default()
     }

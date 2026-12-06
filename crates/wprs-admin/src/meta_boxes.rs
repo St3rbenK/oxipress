@@ -1,6 +1,6 @@
 //! `wp-admin/includes/meta-boxes.php` remaining functions and hooks.
 //!
-//! Ported from pinned WordPress 7.1.4 (26 symbols):
+//! Ported from pinned WordPress 7.1.5 (26 symbols):
 //! - Functions (13): `post_comment_meta_box_thead`, `post_excerpt_meta_box`,
 //!   `post_trackback_meta_box`, `post_comment_status_meta_box`,
 //!   `post_slug_meta_box`, `post_format_meta_box`, `post_author_meta_box`,

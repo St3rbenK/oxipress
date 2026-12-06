@@ -320,6 +320,14 @@ pub fn sanitize_option<C: OptionSanitizeContext>(
                 EscapeError::Unsupported(part) => SanitizeError::Unsupported(part),
             })?)
         }
+        // WordPress 7.1.5: any value other than 'page' is treated as 'posts'.
+        "show_on_front" => {
+            if matches!(&value, Value::String(v) if v == b"page") {
+                value
+            } else {
+                Value::String(b"posts".to_vec())
+            }
+        }
         "default_role" => {
             if !ctx.setting_role_exists(&value)?
                 && ctx.setting_role_exists(&Value::String(b"subscriber".to_vec()))?

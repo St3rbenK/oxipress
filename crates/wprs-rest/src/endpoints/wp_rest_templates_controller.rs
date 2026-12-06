@@ -1001,15 +1001,13 @@ fn prepare_for_database<C: RestContext>(
         Some(_) => return unsupported("template author arguments outside integers"),
     };
     if author != 0 {
-        if author != wprs_auth::capabilities::CapabilityContext::current_user_id(ctx) as i64 {
-            let prefix = ctx.table_prefix();
-            if author < 0
-                || ctx
-                    .query_column(&format!(
-                        "SELECT ID FROM {prefix}users WHERE ID = {author} LIMIT 1"
-                    ))?
-                    .is_empty()
-            {
+        // WordPress 7.1.5: keeping the template's current author needs no check, and
+        // a new author must be a member of the site.
+        let current_author = template.and_then(|t| t.author).unwrap_or(0);
+        if author != wprs_auth::capabilities::CapabilityContext::current_user_id(ctx) as i64
+            && author != current_author
+        {
+            if !crate::user_api::is_user_member_of_blog(ctx, &Value::Int(author))? {
                 return Ok(Err(RestErrorResponse {
                     code: "rest_invalid_author",
                     message: "Invalid author ID.",

@@ -9,8 +9,8 @@
 
 ## About
 
-Oxipress is a native Rust CMS that targets WordPress **7.1.5** (the code base
-currently matches 7.1.4; the 7.1.5 maintenance changes are being ported). It
+Oxipress is a native Rust CMS that follows WordPress **7.1.5**, including that
+release's security fixes. It
 reads and writes a regular WordPress database, serves the same front end, REST API,
 XML-RPC and wp-admin, and runs as a single binary without PHP or PHP-FPM.
 
@@ -37,6 +37,11 @@ WordPress since our baseline) is published at
 - `dns-prefetch` resource hints for external asset hosts; `body_class` on routes without a post.
 - Shortlink still printed when a SEO plugin removes `rel_canonical`.
 - SMTP password from the `WPRS_MAIL_PASSWORD` environment variable.
+- The WordPress 7.1.5 security release: comment moves and author changes checked
+  against the target post and user (admin, REST, XML-RPC), one pingback per request,
+  validated meta query relations, prepared `WP_Query` date and feed limits,
+  shortcode attribute escapes, escaped comment dates and interactivity namespaces,
+  `show_on_front` sanitizing, and the updated block editor scripts.
 
 ## Benchmarks
 

@@ -1,4 +1,4 @@
-//! The database half of wp-includes/class-wpdb.php (7.1.4): query(),
+//! The database half of wp-includes/class-wpdb.php (7.1.5): query(),
 //! insert(), replace(), update(), delete(), get_var(), get_row(), get_col(),
 //! get_results(), the field processing (formats, column charsets and lengths,
 //! strip_invalid_text) and check_safe_collation(), on a connected utf8mb4

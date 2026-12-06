@@ -245,9 +245,16 @@ pub(crate) fn create_permission<C: RestContext>(
         ),
     ] {
         let forbidden = arg(args, name).is_some()
-            && !moderator
             && match name {
-                "author" => int_arg(args, "author")? != user,
+                // WordPress 7.1.5: check_assign_author_permission() — a moderator may
+                // only attribute the comment to a member of the site.
+                "author" => {
+                    let author = int_arg(args, "author")?;
+                    author != user
+                        && !(moderator
+                            && crate::user_api::is_user_member_of_blog(ctx, &Value::Int(author))?)
+                }
+                _ if moderator => false,
                 // empty( $_SERVER['REMOTE_ADDR'] ) or a different string.
                 "author_ip" => {
                     let remote = ctx.remote_addr().unwrap_or_default();
@@ -551,9 +558,13 @@ pub(crate) fn update<C: RestContext>(
         require_unhooked(ctx, hook)?;
     }
     let id = Value::String(matched.param("id").unwrap_or_default().to_vec()).to_int();
-    let Some(_) = crate::comments::get_comment(ctx, id)? else {
+    let Some(current) = crate::comments::get_comment(ctx, id)? else {
         return unsupported("an updated comment that disappeared");
     };
+    // WordPress 7.1.5: re-sending the current author is a no-op, so the author's
+    // details are not refreshed from their user account.
+    let same_author = arg(args, "author").is_some()
+        && int_arg(args, "author")? == Value::String(field(&current, "user_id")).to_int();
     let mut update = crate::RestCommentUpdate {
         id,
         ..Default::default()
@@ -577,7 +588,7 @@ pub(crate) fn update<C: RestContext>(
         }
         update.post_id = Some(post);
     }
-    match author_arg(ctx, args)? {
+    match if same_author { Ok(None) } else { author_arg(ctx, args)? } {
         Err(error) => return Ok(Err(error)),
         Ok(Some((user_id, name, email, url))) => {
             update.user_id = Some(user_id);

@@ -1,5 +1,5 @@
 //! Legacy admin functions, classes, methods, and hooks from
-//! `wp-admin/includes/deprecated.php` (WordPress 7.1.4).
+//! `wp-admin/includes/deprecated.php` (WordPress 7.1.5).
 
 use crate::upgrade_helpers::{UpgradeDbContext, UpgradeRow};
 use wprs_hooks::{apply_filters, do_action};

@@ -1,6 +1,6 @@
 //! `wp-admin/includes/plugin.php` offline/local functions and hooks.
 //!
-//! Ported from pinned WordPress 7.1.4:
+//! Ported from pinned WordPress 7.1.5:
 //! `get_plugin_files`, `get_plugins`, `get_mu_plugins`, `get_dropins`,
 //! `activate_plugin`, `activate_plugins`, `deactivate_plugins`,
 //! `delete_plugins`, `validate_active_plugins`, `validate_plugin_requirements`,

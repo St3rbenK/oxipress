@@ -1,5 +1,5 @@
 //! Ports of core block helpers, block-supports enqueue/rule helpers, theme-previews.php,
-//! and theme-templates.php from WordPress 7.1.4.
+//! and theme-templates.php from WordPress 7.1.5.
 //!
 //! Covers 36 functions across:
 //! - `wp-includes/block-supports/states.php` (1)

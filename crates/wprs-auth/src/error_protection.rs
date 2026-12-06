@@ -1033,7 +1033,7 @@ impl WpRecoveryModeEmailService {
     ) -> PhpArray {
         let (theme_name, theme_ver) = ctx.recovery_active_theme();
         let mut debug = PhpArray::new();
-        debug.insert(k("wp"), sv("WordPress version 7.1.4"));
+        debug.insert(k("wp"), sv("WordPress version 7.1.5"));
         debug.insert(
             k("theme"),
             sv(&format!("Active theme: {theme_name} (version {theme_ver})")),

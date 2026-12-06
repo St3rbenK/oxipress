@@ -1,4 +1,4 @@
-//! wp-includes/cron.php (7.1.4): event scheduling over the `cron` option.
+//! wp-includes/cron.php (7.1.5): event scheduling over the `cron` option.
 //! Events are PHP values; `$event` objects travel as stdClass objects through
 //! the filters. spawn_cron(), wp_cron() and _wp_cron() (the HTTP loopback)
 //! are not part of this module.

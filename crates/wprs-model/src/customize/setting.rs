@@ -103,8 +103,10 @@ impl MultidimensionalSetting {
         for k in parents {
             let php_k = key(k);
             if create {
+                // WordPress 7.1.5: an array overrides a string or object value at
+                // every level, not only the last.
                 if !matches!(node, Value::Array(_)) {
-                    return None;
+                    *node = Value::Array(PhpArray::new());
                 }
                 if let Value::Array(arr) = node
                     && arr.get(&php_k).is_none_or(|v| matches!(v, Value::Null))

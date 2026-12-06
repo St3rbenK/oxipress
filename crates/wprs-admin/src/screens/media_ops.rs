@@ -2159,8 +2159,8 @@ pub(crate) fn edit_form_image_editor(ctx: &mut Ctx, post: &Value) -> Vec<u8> {
     out.extend_from_slice(
         format!(
             "\t</label>\n\
-\t<div id=\"wp-attachment_content-wrap\" class=\"wp-core-ui wp-editor-wrap html-active\"><link rel='stylesheet' id='dashicons-css' href='{site}/wp-includes/css/dashicons.min.css?ver=7.1.4' media='all' />\n\
-<link rel='stylesheet' id='editor-buttons-css' href='{site}/wp-includes/css/editor.min.css?ver=7.1.4' media='all' />\n\
+\t<div id=\"wp-attachment_content-wrap\" class=\"wp-core-ui wp-editor-wrap html-active\"><link rel='stylesheet' id='dashicons-css' href='{site}/wp-includes/css/dashicons.min.css?ver=7.1.5' media='all' />\n\
+<link rel='stylesheet' id='editor-buttons-css' href='{site}/wp-includes/css/editor.min.css?ver=7.1.5' media='all' />\n\
 <div id=\"wp-attachment_content-editor-container\" class=\"wp-editor-container\"><div id=\"qt_attachment_content_toolbar\" class=\"quicktags-toolbar hide-if-no-js\"></div><textarea class=\"wp-editor-area\" rows=\"5\" cols=\"40\" name=\"content\" id=\"attachment_content\">"
         )
         .as_bytes(),

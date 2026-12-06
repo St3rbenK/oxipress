@@ -284,7 +284,7 @@ impl WpTokenMap {
 
         for (index, group) in self.large_words.iter().enumerate() {
             let prefix_start = index * stride;
-            // Matches pinned WP 7.1.4 line 665: substr($this->groups, $index * ($this->key_length + 1), 2)
+            // Matches pinned WP 7.1.5 line 665: substr($this->groups, $index * ($this->key_length + 1), 2)
             let prefix_len = 2.min(self.groups.len().saturating_sub(prefix_start));
             let prefix = &self.groups[prefix_start..prefix_start + prefix_len];
             let mut gat = 0usize;

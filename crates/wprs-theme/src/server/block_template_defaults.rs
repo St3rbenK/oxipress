@@ -1,4 +1,4 @@
-//! Generated from `get_post_types()` and `get_taxonomies()` of the pinned WordPress 7.1.4 (core
+//! Generated from `get_post_types()` and `get_taxonomies()` of the pinned WordPress 7.1.5 (core
 //! registrations, in registration order).
 
 pub(crate) const POST_TYPES: &[&str] = &[

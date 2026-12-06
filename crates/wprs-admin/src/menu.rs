@@ -1,6 +1,6 @@
 //! `wp-admin/includes/menu.php` functions and hooks.
 //!
-//! Ported from pinned WordPress 7.1.4:
+//! Ported from pinned WordPress 7.1.5:
 //! `add_cssclass`, `add_menu_classes`, `sort_menu`, and the 10 menu hooks
 //! (`_admin_menu`, `_network_admin_menu`, `_user_admin_menu`, `add_menu_classes`,
 //! `admin_menu`, `network_admin_menu`, `user_admin_menu`, `custom_menu_order`,

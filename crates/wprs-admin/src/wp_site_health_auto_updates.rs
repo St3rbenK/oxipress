@@ -1,6 +1,6 @@
 //! `wp-admin/includes/class-wp-site-health-auto-updates.php` — `WP_Site_Health_Auto_Updates`.
 //!
-//! Ported from pinned WordPress 7.1.4.
+//! Ported from pinned WordPress 7.1.5.
 
 use crate::update::WP_VERSION;
 use crate::upgrade_helpers::UpgradeDbContext;

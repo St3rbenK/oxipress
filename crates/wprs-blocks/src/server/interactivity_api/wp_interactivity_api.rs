@@ -956,7 +956,7 @@ impl InteractivityApi {
                         "The \"{}\" attribute cannot be bound on an \"object\" element, so the binding was ignored.",
                         String::from_utf8_lossy(&shown)
                     ),
-                    "7.1.4",
+                    "7.1.5",
                 );
                 continue;
             }
@@ -1340,10 +1340,19 @@ impl InteractivityApi {
 // ---- interactivity-api.php ---------------------------------------------------------
 
 /// `wp_interactivity_data_wp_context( array $context, string $store_namespace = '' )`
-pub fn wp_interactivity_data_wp_context(context: &PhpArray, store_namespace: &[u8]) -> Vec<u8> {
+/// Since WordPress 7.1.5 the store namespace goes through esc_attr().
+pub fn wp_interactivity_data_wp_context<C: EscapeContext>(
+    ctx: &mut C,
+    context: &PhpArray,
+    store_namespace: &[u8],
+) -> Vec<u8> {
     let mut out = b"data-wp-context='".to_vec();
     if !store_namespace.is_empty() && store_namespace != b"0" {
-        out.extend_from_slice(store_namespace);
+        out.extend(
+            esc_attr(ctx, store_namespace)
+                .map(|v| v.to_string_bytes())
+                .unwrap_or_default(),
+        );
         out.extend_from_slice(b"::");
     }
     if context.is_empty() {

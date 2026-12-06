@@ -1,4 +1,4 @@
-//! WordPress 7.1.4 `wp-includes/block-supports/` registration & helper functions:
+//! WordPress 7.1.5 `wp-includes/block-supports/` registration & helper functions:
 //! - `align.php`: `wp_register_alignment_support`
 //! - `anchor.php`: `wp_register_anchor_support`
 //! - `aria-label.php`: `wp_register_aria_label_support`
@@ -940,7 +940,7 @@ pub fn wp_register_position_support(bt: &mut BlockTypeState) {
 
 /// `block-supports/shadow.php::wp_register_shadow_support`.
 ///
-/// Faithfully mirrors WordPress 7.1.4's `if ( array_key_exists( ... ) )` checks.
+/// Faithfully mirrors WordPress 7.1.5's `if ( array_key_exists( ... ) )` checks.
 pub fn wp_register_shadow_support(bt: &mut BlockTypeState) {
     if !block_has_support(bt, &["shadow"], false) {
         return;

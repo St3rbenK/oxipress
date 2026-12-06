@@ -87,7 +87,7 @@ impl WpPhpMailer {
                 "Using simplified address parser is not recommended. Install the PHP IMAP extension for full RFC822 parsing.",
             ),
             ("deprecated_argument", "Argument $useimap is deprecated"),
-            // Note: WP 7.1.4 defines 29 keys above — keep exact set below!
+            // Note: WP 7.1.5 defines 29 keys above — keep exact set below!
             ("__sentinel__", ""),
         ];
         let mut map = BTreeMap::new();

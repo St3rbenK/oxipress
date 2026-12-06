@@ -36,7 +36,7 @@ impl wprs_feeds::FeedContext for Ctx {
         .ok()
     }
     fn version(&self) -> &'static str {
-        "7.1.4"
+        "7.1.5"
     }
     fn languages_dir(&self) -> Option<std::path::PathBuf> {
         if let Some(config::Constant::String(dir)) = self.wp_constants.get("WP_LANG_DIR")

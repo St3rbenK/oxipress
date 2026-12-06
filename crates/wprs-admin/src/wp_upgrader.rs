@@ -1,7 +1,7 @@
 //! `wp-admin/includes/class-wp-upgrader.php` and `class-core-upgrader.php`
 //! local methods and hooks.
 //!
-//! Ported from pinned WordPress 7.1.4 (offline/local DB, lock, string,
+//! Ported from pinned WordPress 7.1.5 (offline/local DB, lock, string,
 //! version-decision, and hook logic; remote downloads are not performed).
 
 use crate::admin_extras::md5_hex;

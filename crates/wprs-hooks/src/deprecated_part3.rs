@@ -749,7 +749,7 @@ pub fn wp_enqueue_global_styles_custom_css<C: HookContext>(
 
 /// `deprecated.php::current_user_can_for_blog( $blog_id, $capability, ...$args )`
 ///
-/// Note: in pinned WP 7.1.4 this delegates directly to `current_user_can_for_site`
+/// Note: in pinned WP 7.1.5 this delegates directly to `current_user_can_for_site`
 /// without calling `_deprecated_function()`.
 pub fn current_user_can_for_blog(can_for_site: bool) -> bool {
     can_for_site

@@ -1,4 +1,4 @@
-//! WP_Script_Modules (class-wp-script-modules.php, 7.1.4) over PHP values:
+//! WP_Script_Modules (class-wp-script-modules.php, 7.1.5) over PHP values:
 //! registration, queue, import map, preloads, head/footer printing,
 //! fetchpriority inheritance and script module data. Echoed markup is
 //! appended to [`WpScriptModules::out`]. The site locale is en_US, so

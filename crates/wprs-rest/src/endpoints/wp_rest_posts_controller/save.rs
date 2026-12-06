@@ -1020,14 +1020,11 @@ pub(crate) fn prepare<C: RestContext>(
     if let Some(author) = int_arg(args, "author")?
         && author != 0
     {
-        if author != current_user(ctx) {
-            let prefix = ctx.table_prefix();
-            if ctx
-                .query_column(&format!(
-                    "SELECT ID FROM {prefix}users WHERE ID = {author} LIMIT 1"
-                ))?
-                .is_empty()
-            {
+        // WordPress 7.1.5: keeping the post's current author needs no check, and a
+        // new author must be a member of the site.
+        let current_author = existing.map_or(0, |post| Value::String(field(post, "post_author")).to_int());
+        if author != current_user(ctx) && author != current_author {
+            if !crate::user_api::is_user_member_of_blog(ctx, &Value::Int(author))? {
                 return Ok(Err(RestErrorResponse {
                     code: "rest_invalid_author",
                     message: "Invalid author ID.",

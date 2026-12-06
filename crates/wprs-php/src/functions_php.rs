@@ -1,4 +1,4 @@
-//! Context-free helpers from wp-includes/functions.php, WordPress 7.1.4,
+//! Context-free helpers from wp-includes/functions.php, WordPress 7.1.5,
 //! proven by the golden suites named after each function.
 use crate::functions::trim_default;
 use crate::{Key, PhpArray, Value, absint};
@@ -1724,7 +1724,7 @@ pub fn xmlrpc_removepostdata(content: &[u8]) -> Vec<u8> {
 
 /// wp-includes/functions.php::wp_get_wp_version().
 pub fn wp_get_wp_version() -> &'static str {
-    "7.1.4"
+    "7.1.5"
 }
 
 fn canonicalize_php_version(v: &[u8]) -> Vec<u8> {

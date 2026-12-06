@@ -1,6 +1,6 @@
 //! Port of `wp-admin/includes/class-wp-posts-list-table.php` (`WP_Posts_List_Table`).
 //!
-//! Covers all 34 methods and 27 hooks of `WP_Posts_List_Table` against pinned WordPress 7.1.4.
+//! Covers all 34 methods and 27 hooks of `WP_Posts_List_Table` against pinned WordPress 7.1.5.
 
 use std::collections::{BTreeMap, BTreeSet};
 

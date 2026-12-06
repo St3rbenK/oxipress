@@ -559,7 +559,7 @@ pub fn wp_admin_notice<C: crate::kses::KsesContext>(
 
 /// functions.php::wp_extract_urls( $content ).
 pub fn wp_extract_urls(content: &[u8]) -> Vec<Vec<u8>> {
-    // Exact regex from wp-includes/functions.php::wp_extract_urls (WordPress 7.1.4).
+    // Exact regex from wp-includes/functions.php::wp_extract_urls (WordPress 7.1.5).
     const PATTERN: &[u8] = concat!(
         r#"#(["']?)("#,
         r#"(?:([\w-]+:)?//?)"#,

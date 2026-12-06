@@ -94,7 +94,7 @@ pub struct PostTypeSupports {
 }
 
 impl PostTypeSupports {
-    /// Initial `$_wp_post_type_features` registered by WordPress 7.1.4 core.
+    /// Initial `$_wp_post_type_features` registered by WordPress 7.1.5 core.
     pub fn initial() -> Self {
         let mut s = Self::default();
 
@@ -427,7 +427,7 @@ pub struct PostStatusRegistry {
 }
 
 impl PostStatusRegistry {
-    /// Initial `$wp_post_statuses` registered by WordPress 7.1.4 `create_initial_post_types()`.
+    /// Initial `$wp_post_statuses` registered by WordPress 7.1.5 `create_initial_post_types()`.
     pub fn initial() -> Self {
         let mut r = Self::default();
         let mut insert_status = |name: &str,

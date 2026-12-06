@@ -1,6 +1,6 @@
 //! `wp-admin/includes/update-core.php` offline/local helpers and hooks.
 //!
-//! Ported from pinned WordPress 7.1.4:
+//! Ported from pinned WordPress 7.1.5:
 //! `_upgrade_422_find_genericons_files_in_folder`, `_upgrade_422_remove_genericons`,
 //! `_upgrade_440_force_deactivate_incompatible_plugins`,
 //! `_upgrade_core_deactivate_incompatible_plugins`, and the `update_feedback` /

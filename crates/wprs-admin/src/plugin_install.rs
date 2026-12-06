@@ -1,6 +1,6 @@
 //! `wp-admin/includes/plugin-install.php` offline/local functions and hooks.
 //!
-//! Ported from pinned WordPress 7.1.4:
+//! Ported from pinned WordPress 7.1.5:
 //! `plugins_api` (+ `plugins_api_args`, `plugins_api`, `plugins_api_result`),
 //! `install_popular_tags`, `install_search_form`, `install_plugins_upload`,
 //! `install_plugins_favorites_form`, `install_plugin_install_status`,

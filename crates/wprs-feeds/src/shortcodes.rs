@@ -192,6 +192,48 @@ fn stripcslashes(s: &[u8]) -> Vec<u8> {
     }
     out
 }
+/// The attribute decoder of shortcode_parse_atts() (WordPress 7.1.5): like
+/// stripcslashes(), except that a hex or octal escape that decodes to `<`,
+/// `>`, `"` or `'` produces `&lt;`, `&gt;`, `&quot;` or `&#039;`. Each escape
+/// matches `/\\(?:x[0-9A-Fa-f]{1,2}|[0-7]{1,3}|.)/s`; a trailing lone
+/// backslash is kept.
+fn decode_shortcode_att(s: &[u8]) -> Vec<u8> {
+    if !s.contains(&b'\\') {
+        return s.to_vec();
+    }
+    let mut out = Vec::with_capacity(s.len());
+    let mut i = 0;
+    while i < s.len() {
+        if s[i] != b'\\' || i + 1 == s.len() {
+            out.push(s[i]);
+            i += 1;
+            continue;
+        }
+        let rest = &s[i + 1..];
+        let len = if rest[0] == b'x' && rest.len() > 1 && rest[1].is_ascii_hexdigit() {
+            2 + usize::from(rest.len() > 2 && rest[2].is_ascii_hexdigit())
+        } else if (b'0'..=b'7').contains(&rest[0]) {
+            rest.iter().take(3).take_while(|c| (b'0'..=b'7').contains(*c)).count()
+        } else {
+            1
+        };
+        let token = &s[i..i + 1 + len];
+        let decoded = stripcslashes(token);
+        if token.len() == 2 {
+            out.extend_from_slice(&decoded);
+        } else {
+            match decoded.as_slice() {
+                b"<" => out.extend_from_slice(b"&lt;"),
+                b">" => out.extend_from_slice(b"&gt;"),
+                b"\"" => out.extend_from_slice(b"&quot;"),
+                b"'" => out.extend_from_slice(b"&#039;"),
+                d => out.extend_from_slice(d),
+            }
+        }
+        i += 1 + len;
+    }
+    out
+}
 /// shortcode_parse_atts(). Invalid UTF-8 makes the source's `/u` replace
 /// return null, which matches nothing: the result is an empty array.
 pub fn shortcode_parse_atts(input: &[u8]) -> Result<PhpArray, FeedError> {
@@ -226,7 +268,7 @@ pub fn shortcode_parse_atts(input: &[u8]) -> Result<PhpArray, FeedError> {
         if let Key::Int(n) = k {
             next = Some(next.map_or(n.saturating_add(1), |m| m.max(n.saturating_add(1))));
         }
-        let mut v = stripcslashes(v);
+        let mut v = decode_shortcode_att(v);
         if v.contains(&b'<') && pcre::preg_match(br"/^[^<]*+(?:<[^>]*+>[^<]*+)*+$/", &v)?.is_none()
         {
             v.clear();
@@ -1456,5 +1498,44 @@ fn callback_output(value: &Value) -> Result<Vec<u8>, FeedError> {
         Value::Bool(true) => Ok(b"1".to_vec()),
         Value::Bool(false) | Value::Null => Ok(Vec::new()),
         _ => unsupported("shortcode callback output requiring PHP string coercion"),
+    }
+}
+
+#[cfg(test)]
+mod tests_7_1_5 {
+    use super::*;
+
+    fn att(input: &str, key: &str) -> Vec<u8> {
+        let atts = shortcode_parse_atts(input.as_bytes()).unwrap();
+        let k = key
+            .parse::<i64>()
+            .map_or_else(|_| Key::from_bytes(key.as_bytes().to_vec()), Key::Int);
+        match atts.get(&k) {
+            Some(Value::String(v)) => v.clone(),
+            other => panic!("{input}: {key} = {other:?}"),
+        }
+    }
+
+    // Expected values come from WordPress 7.1.5 shortcode_parse_atts() run on PHP.
+    #[test]
+    fn escapes_decoding_to_markup_are_entities() {
+        assert_eq!(att(r#"a="x\x3cy""#, "a"), b"x&lt;y");
+        assert_eq!(att(r#"a="\x3cb\x3e""#, "a"), b"&lt;b&gt;");
+        assert_eq!(att(r"a='\074script\076'", "a"), b"&lt;script&gt;");
+        assert_eq!(att(r#"a="\x22""#, "a"), b"&quot;");
+        assert_eq!(att(r"b=\x27 c", "b"), b"&#039;");
+        assert_eq!(att(r"b=\x27 c", "0"), b"c");
+        assert_eq!(att(r#""\x3cp\x3e""#, "0"), b"&lt;p&gt;");
+    }
+
+    #[test]
+    fn other_escapes_decode_like_stripcslashes() {
+        assert_eq!(att(r#"a="\\n""#, "a"), br"\n");
+        assert_eq!(att(r#"a="tab\tz""#, "a"), b"tab\tz");
+        assert_eq!(att(r#"a="\x41\102""#, "a"), b"AB");
+        assert_eq!(att(r#"a="end\""#, "a"), br"end\");
+        assert_eq!(att(r#"a="\xZ""#, "a"), b"xZ");
+        assert_eq!(att(r#"a="\<i\>""#, "a"), b"<i>");
+        assert_eq!(att(r#"a="<b>ok</b>""#, "a"), b"<b>ok</b>");
     }
 }

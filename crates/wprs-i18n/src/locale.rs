@@ -30,7 +30,7 @@ impl Default for WpLocale {
 }
 
 impl WpLocale {
-    /// Mirror `WP_Locale::init()` from WordPress 7.1.4 `wp-includes/class-wp-locale.php`.
+    /// Mirror `WP_Locale::init()` from WordPress 7.1.5 `wp-includes/class-wp-locale.php`.
     pub fn from_catalog(mo: &MoCatalog) -> Self {
         let t = |s: &str| mo.translate(s, None).to_owned();
         let tx = |s: &str, ctx: &str| mo.translate(s, Some(ctx)).to_owned();

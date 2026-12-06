@@ -1,6 +1,6 @@
 //! Historical WordPress upgrade routines (`upgrade_100` through `upgrade_460`,
 //! `upgrade_old_slugs`, `upgrade_network`, `wp_install_maybe_enable_pretty_permalinks`,
-//! and `make_site_theme*`) from `wp-admin/includes/upgrade.php` (WordPress 7.1.4).
+//! and `make_site_theme*`) from `wp-admin/includes/upgrade.php` (WordPress 7.1.5).
 
 use crate::upgrade_helpers::{
     __get_option, UpgradeDbContext, add_clean_index, deslash, maybe_convert_table_to_utf8mb4,

@@ -1,5 +1,5 @@
 //! Generated from `WP_Interactivity_API::print_router_markup()` and
-//! `get_router_animation_styles()` of the pinned WordPress 7.1.4.
+//! `get_router_animation_styles()` of the pinned WordPress 7.1.5.
 
 pub(crate) const ROUTER_MARKUP: &str = r#"			<div
 				class="wp-interactivity-router-loading-bar"

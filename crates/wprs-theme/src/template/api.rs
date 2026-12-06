@@ -1,4 +1,4 @@
-//! Port of `wp-includes/template.php` (WordPress 7.1.4):
+//! Port of `wp-includes/template.php` (WordPress 7.1.5):
 //! `get_query_template`, all 18 `get_*_template` helpers, `wp_set_template_globals`,
 //! `_wp_is_template_path_allowed`, `locate_template`, `load_template`, and the
 //! template enhancement output buffer functions.

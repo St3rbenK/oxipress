@@ -162,7 +162,7 @@ fn setup_customize_preview(
              <script src=\"{site}/wp-includes/js/jquery/jquery.min.js?ver=3.7.1\" id=\"jquery-core-js\"></script>\n\
              <script src=\"{site}/wp-includes/js/jquery/jquery-migrate.min.js?ver=3.4.1\" id=\"jquery-migrate-js\"></script>\n\
              <script src=\"{site}/wp-includes/js/underscore.min.js?ver=1.13.8\" id=\"underscore-js\"></script>\n\
-             <script src=\"{site}/wp-includes/js/customize-base.min.js?ver=7.1.4\" id=\"customize-base-js\"></script>\n\
+             <script src=\"{site}/wp-includes/js/customize-base.min.js?ver=7.1.5\" id=\"customize-base-js\"></script>\n\
              <script>\n\
              \t\t\t( function( api, settings ) {{\n\
              \t\t\t\tvar preview = new api.Messenger( settings.messengerArgs );\n\
@@ -222,8 +222,12 @@ fn setup_customize_preview(
                 "blogname" | "blogdescription" | "show_on_front" | "page_on_front"
                 | "page_for_posts" | "site_icon" | "posts_per_page" | "date_format"
                 | "time_format" => {
+                    // WordPress 7.1.5: an option setting's previewed value goes
+                    // through sanitize_option(); one that fails is not previewed.
+                    let Ok(v) = wprs_formatting::sanitize_option(ctx, &id, php_val.clone()) else {
+                        continue;
+                    };
                     let hook_name = format!("pre_option_{id}");
-                    let v = php_val.clone();
                     ctx.hooks.add(
                         &hook_name,
                         &format!("customize_preview_{id}"),
@@ -689,7 +693,8 @@ pub(crate) fn serve(
     {
         return Err("preview nonces on REST requests".into());
     }
-    // rest_api_loaded runs on the parse_request action.
+    // rest_api_loaded runs on the parse_request action. Only this front entry
+    // point dispatches REST, so admin screens (WP_ADMIN, WordPress 7.1.5) never do.
     if let Some(route) = wp
         .query_vars
         .get(&wprs_php::Key::from_bytes(b"rest_route".to_vec()))

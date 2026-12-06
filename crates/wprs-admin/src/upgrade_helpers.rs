@@ -1,6 +1,6 @@
 //! `wp-admin/includes/upgrade.php` utility and schema helpers.
 //!
-//! Ported from pinned WordPress 7.1.4:
+//! Ported from pinned WordPress 7.1.5:
 //! `deslash`, `translate_level_to_role`, `__get_option`,
 //! `wp_should_upgrade_global_tables`, `maybe_create_table`, `maybe_add_column`,
 //! `drop_index`, `add_clean_index`, `maybe_convert_table_to_utf8mb4`,
@@ -16,7 +16,7 @@ use wprs_model::ModelError;
 use wprs_options::{OptionsWriteContext, transients::TransientContext};
 use wprs_php::{Key, PhpArray, Value};
 
-/// Pinned WordPress 7.1.4 `wp-includes/version.php::$required_mysql_version`.
+/// Pinned WordPress 7.1.5 `wp-includes/version.php::$required_mysql_version`.
 pub const REQUIRED_MYSQL_VERSION: &str = "5.5.5";
 
 pub type UpgradeRow = Vec<(String, Option<Vec<u8>>)>;

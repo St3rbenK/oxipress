@@ -1855,15 +1855,18 @@ pub fn date<C: ThemeContext>(ctx: &mut C, block: &Block) -> Result<Vec<u8>, Them
     };
     let mut formatted = comment_date(ctx, &format, &comment)?;
     let link = comment_link(ctx, &comment)?;
+    // WordPress 7.1.5 escapes the formatted date, linked or not.
     if attr(block, "isLink").is_some_and(|v| v.to_bool()) {
         formatted = [
             b"<a href=\"".as_slice(),
             &content::esc_url(ctx, &link)?,
             b"\">",
-            &formatted,
+            &esc_html(ctx, &formatted)?,
             b"</a>",
         ]
         .concat();
+    } else {
+        formatted = esc_html(ctx, &formatted)?;
     }
     let datetime = comment_date(ctx, "c", &comment)?;
     Ok([

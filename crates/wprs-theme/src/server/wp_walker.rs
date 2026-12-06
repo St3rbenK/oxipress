@@ -1,4 +1,4 @@
-//! wp-includes/class-wp-walker.php (7.1.4): the Walker tree engine. A
+//! wp-includes/class-wp-walker.php (7.1.5): the Walker tree engine. A
 //! walker supplies the four output callbacks and its `db_fields`; walk(),
 //! paged_walk(), display_element(), get_number_of_root_elements() and
 //! unset_children() are the base class's, over elements that are PHP objects.

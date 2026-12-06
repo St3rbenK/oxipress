@@ -1,6 +1,6 @@
 //! Pure-Rust port of WordPress's bundled `wp-includes/sodium_compat` library.
 //!
-//! Behaviour and exception types/messages match the pinned PHP 7.1.4
+//! Behaviour and exception types/messages match the pinned PHP 7.1.5
 //! `sodium_compat` implementation (with `ParagonIE_Sodium_Compat::$disableFallbackForUnitTests = true`).
 
 pub mod aegis;

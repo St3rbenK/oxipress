@@ -1,6 +1,6 @@
 //! wp-admin/about.php, credits.php, freedoms.php, privacy.php and
 //! contribute.php: the About screens of the pinned release. Their content is
-//! fixed text for WordPress 7.1.4; credits.php shows what WordPress shows
+//! fixed text for WordPress 7.1.5; credits.php shows what WordPress shows
 //! when wp_credits() cannot reach api.wordpress.org (SPEC §6.21).
 use super::page;
 use super::routes::Screen;

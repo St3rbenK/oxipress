@@ -664,6 +664,27 @@ fn edit_comment(ctx: &mut Ctx, request: &Request) -> Result<Response> {
     {
         return unsupported("edit-comment with comment_parent or edit_date");
     }
+    // WordPress 7.1.5 edit_comment(): the type cannot change, and moving the
+    // comment to another post is authorized against that post.
+    let Some(current) = comment_row(ctx, comment_id)? else {
+        return ajax_die(ctx, 200, "-1");
+    };
+    let current_type = wprs_feeds::content::field(&current, "comment_type");
+    if posted_text(request, "comment_type")?.is_some_and(|t| t != current_type) {
+        return ajax_die(ctx, 200, "The comment type cannot be changed.");
+    }
+    let mut post_id = None;
+    if let Some(target) = posted_text(request, "comment_post_ID")?.map(|v| int(&v)) {
+        let current_post = int(&wprs_feeds::content::field(&current, "comment_post_ID"));
+        if target != current_post {
+            if let Some(message) =
+                crate::comment_post::check_comment_target_post(ctx, &current_type, target)?
+            {
+                return ajax_die(ctx, 200, message);
+            }
+            post_id = Some(target);
+        }
+    }
     let author = match posted_text(request, "newcomment_author")? {
         Some(v) => Some(v),
         None => posted_text(request, "comment_author")?,
@@ -684,7 +705,7 @@ fn edit_comment(ctx: &mut Ctx, request: &Request) -> Result<Response> {
         ctx,
         &AdminCommentUpdate {
             id: comment_id,
-            post_id: None,
+            post_id,
             author,
             email,
             url,

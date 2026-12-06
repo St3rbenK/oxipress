@@ -1,6 +1,6 @@
 //! `wp-admin/includes/user.php` functions and hooks.
 //!
-//! Ported from pinned WordPress 7.1.4:
+//! Ported from pinned WordPress 7.1.5:
 //! `add_user`, `edit_user`, `get_editable_roles`, `get_user_to_edit`,
 //! `get_users_drafts`, `wp_delete_user`, `wp_revoke_user`,
 //! `default_password_nag_edit_user`, `default_password_nag`,

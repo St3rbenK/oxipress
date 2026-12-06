@@ -1,4 +1,4 @@
-//! post-template.php tags (7.1.4) over the global post and the main query:
+//! post-template.php tags (7.1.5) over the global post and the main query:
 //! get_the_ID(), the_ID(), the_title(), the_title_attribute(),
 //! get_the_guid(), has_excerpt(), get_post_parent(), has_post_parent(),
 //! is_page_template() with get_page_template_slug(), post_custom() and

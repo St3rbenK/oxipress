@@ -1186,7 +1186,7 @@ pub fn header(ctx: &mut Ctx, admin: &mut Admin, menu_html: &str) -> Result<Vec<u
     if !admin.screen.taxonomy.is_empty() {
         class.push_str(&format!(" taxonomy-{}", admin.screen.taxonomy));
     }
-    class.push_str(" branch-7-1 version-7-1-4");
+    class.push_str(" branch-7-1 version-7-1-5");
     let color = scheme.name;
     class.push_str(&format!(
         " admin-color-{}",
@@ -1681,7 +1681,7 @@ fn admin_enqueue_scripts(ctx: &mut Ctx, admin: &mut Admin) -> Result<()> {
     let colors = match scheme.url {
         Some(dir) => {
             let url = login::admin_url(ctx, &format!("css/colors/{dir}/colors.min.css"), "admin")?;
-            let url = login::add_query_arg(ctx, &[("ver", text(b"7.1.4"))], &url)?;
+            let url = login::add_query_arg(ctx, &[("ver", text(b"7.1.5"))], &url)?;
             lossy(&url)
         }
         None => String::new(),
@@ -1697,7 +1697,7 @@ pub fn set_colors_style(ctx: &mut Ctx, admin: &mut Admin) -> Result<String> {
     let colors = match scheme.url {
         Some(dir) => {
             let url = login::admin_url(ctx, &format!("css/colors/{dir}/colors.min.css"), "admin")?;
-            let url = login::add_query_arg(ctx, &[("ver", text(b"7.1.4"))], &url)?;
+            let url = login::add_query_arg(ctx, &[("ver", text(b"7.1.5"))], &url)?;
             lossy(&url)
         }
         None => String::new(),

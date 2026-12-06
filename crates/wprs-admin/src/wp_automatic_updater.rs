@@ -1,6 +1,6 @@
 //! `wp-admin/includes/class-wp-automatic-updater.php` — `WP_Automatic_Updater`.
 //!
-//! Ported from pinned WordPress 7.1.4 (local directory/VCS checks, notification
+//! Ported from pinned WordPress 7.1.5 (local directory/VCS checks, notification
 //! decision & email builders, and hooks; external downloads/loopbacks are not
 //! performed).
 

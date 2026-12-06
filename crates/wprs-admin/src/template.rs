@@ -1,6 +1,6 @@
 //! `wp-admin/includes/template.php` remaining local functions and hooks.
 //!
-//! Ported from pinned WordPress 7.1.4:
+//! Ported from pinned WordPress 7.1.5:
 //! `_get_plugin_from_callback`, `compression_test`, `do_accordion_sections`,
 //! `find_posts_div`, `get_inline_data`, `list_meta`, `meta_form`,
 //! `parent_dropdown`, `touch_time`, plus hook dispatchers for

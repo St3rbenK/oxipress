@@ -1,4 +1,4 @@
-//! Direct ports of the WordPress 7.1.4 Abilities API category classes,
+//! Direct ports of the WordPress 7.1.5 Abilities API category classes,
 //! functions, and REST controller:
 //!
 //! - `wp-includes/abilities-api/class-wp-ability-category.php`

@@ -8,7 +8,7 @@
 //! bundle served zero-copy on the Tokio edge at `/__wprs/bundle/<hash>.js` with
 //! `Cache-Control: public, max-age=31536000, immutable`.
 //!
-//! Disabled by default so strict WordPress 7.1.4 HTML parity tests see zero
+//! Disabled by default so strict WordPress 7.1.5 HTML parity tests see zero
 //! byte differences.
 
 use super::assets::{self, AssetCache};

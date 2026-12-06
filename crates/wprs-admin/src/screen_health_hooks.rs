@@ -1,7 +1,7 @@
 //! `wp-admin/includes/class-wp-screen.php`, `wp-admin/includes/screen.php`,
 //! and `wp-admin/includes/class-wp-site-health.php` remaining hooks.
 //!
-//! Ported from pinned WordPress 7.1.4:
+//! Ported from pinned WordPress 7.1.5:
 //! - `screen.php` (4 hooks): `default_hidden_columns`, `hidden_columns`,
 //!   `default_hidden_meta_boxes`, `hidden_meta_boxes`.
 //! - `class-wp-screen.php` (13 hooks): `current_screen`, `replace_editor`,

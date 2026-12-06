@@ -1663,7 +1663,12 @@ impl CustomizeNavMenus {
 
     /// `WP_Customize_Nav_Menus::hash_nav_menu_args()`.
     pub fn hash_nav_menu_args<C: AuthContext>(ctx: &mut C, args: &PhpArray) -> String {
-        let serialized = php_serialize(&Value::Array(args.clone())).unwrap_or_default();
+        // WordPress 7.1.5: domain-separated from other wp_hash() values.
+        let serialized = [
+            b"customize_nav_menu_args|".as_slice(),
+            &php_serialize(&Value::Array(args.clone())).unwrap_or_default(),
+        ]
+        .concat();
         wp_hash(ctx, &serialized, "auth").unwrap_or_default()
     }
 

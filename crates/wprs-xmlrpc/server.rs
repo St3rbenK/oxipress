@@ -120,6 +120,8 @@ pub struct WpXmlrpcServer {
     pub auth_failed: bool,
     pub is_enabled: bool,
     pub error: Option<IxrError>,
+    /// `$pingback_processed` (7.1.5): one pingback per request, multicall included.
+    pub pingback_processed: bool,
 }
 
 /// Entry point for POST `/xmlrpc.php`.
@@ -154,6 +156,7 @@ impl WpXmlrpcServer {
             auth_failed: false,
             is_enabled,
             error: None,
+            pingback_processed: false,
         })
     }
 

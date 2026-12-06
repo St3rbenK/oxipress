@@ -104,6 +104,15 @@ const NON_NUMERIC: &[&[u8]] = &[
 ];
 const NUMERIC: &[&[u8]] = &[b">", b">=", b"<", b"<=", b"BETWEEN", b"NOT BETWEEN"];
 
+/// WP_Meta_Query::sanitize_relation (WordPress 7.1.5): 'OR' for a string
+/// equal to "or" in any case, 'AND' for anything else.
+pub fn sanitize_relation(relation: &Value) -> &'static str {
+    match relation {
+        Value::String(s) if s.eq_ignore_ascii_case(b"OR") => "OR",
+        _ => "AND",
+    }
+}
+
 /// WP_Meta_Query::is_first_order_clause.
 fn is_first_order(array: &PhpArray) -> bool {
     isset(array, "key") || isset(array, "value")
@@ -122,11 +131,13 @@ impl MetaQuery {
         if array.is_empty() {
             return Ok(this);
         }
-        let or = match get(array, "relation") {
-            Some(Value::Null) | None => false,
-            Some(relation) => upper(relation, "non-scalar meta query relations")? == b"OR",
-        };
-        this.relation = Some(if or { "OR" } else { "AND" }.into());
+        this.relation = Some(
+            match get(array, "relation") {
+                Some(Value::Null) | None => "AND",
+                Some(relation) => sanitize_relation(relation),
+            }
+            .into(),
+        );
         this.queries = this.sanitize_query(array)?;
         Ok(this)
     }
@@ -146,6 +157,15 @@ impl MetaQuery {
                 if matches!(get(&clause, "value"), Some(Value::Array(v)) if v.is_empty()) {
                     clause.remove(&key("value"));
                 }
+                // WordPress 7.1.5: a clause that dropping the empty value left
+                // non-first-order is sanitized as a nested query (and kept even when
+                // empty); a first-order clause never keeps an unvalidated relation.
+                if !is_first_order(&clause) {
+                    clause = self.sanitize_query(&clause)?;
+                } else if let Some(relation) = clause.get(&key("relation")) {
+                    let relation = sanitize_relation(relation);
+                    clause.insert(key("relation"), Value::String(relation.as_bytes().to_vec()));
+                }
                 clean.insert(k.clone(), Value::Array(clause));
             } else {
                 let nested = self.sanitize_query(array)?;
@@ -157,10 +177,7 @@ impl MetaQuery {
         if clean.is_empty() {
             return Ok(clean);
         }
-        let or = match relation {
-            Some(Value::Null) | None => false,
-            Some(relation) => upper(relation, "non-scalar meta query relations")? == b"OR",
-        };
+        let or = relation.is_some_and(|r| sanitize_relation(r) == "OR");
         let relation = if or {
             self.has_or_relation = true;
             "OR"
@@ -387,11 +404,9 @@ impl MetaQuery {
         let keys: Vec<Key> = query.iter().map(|(k, _)| k.clone()).collect();
         for k in keys {
             if matches!(&k, Key::String(name) if name == b"relation") {
-                relation = String::from_utf8_lossy(&scalar(
-                    query.get(&k).unwrap_or(&Value::Null),
-                    "non-scalar meta query relations",
-                )?)
-                .into_owned();
+                // WordPress 7.1.5: clauses that bypassed sanitize_query() may carry
+                // an unvalidated relation.
+                relation = sanitize_relation(query.get(&k).unwrap_or(&Value::Null)).into();
                 continue;
             }
             let Some(Value::Array(clause)) = query.get(&k).cloned() else {
@@ -991,4 +1006,77 @@ pub fn get_meta_sql<C: QueryContext>(
     let mut mq = MetaQuery::new(meta_query)?;
     mq.get_sql(ctx, meta_type, primary_table, primary_id_column)
         .map(Some)
+}
+
+#[cfg(test)]
+mod tests_7_1_5 {
+    use super::*;
+
+    /// Arrays as objects (an empty one as `[]`), like the expected values below.
+    fn json(value: &Value) -> serde_json::Value {
+        match value {
+            Value::Array(a) if a.is_empty() => serde_json::Value::Array(Vec::new()),
+            Value::Array(a) => serde_json::Value::Object(
+                a.iter()
+                    .map(|(k, v)| {
+                        let k = match k {
+                            Key::Int(n) => n.to_string(),
+                            Key::String(b) => String::from_utf8_lossy(b).into_owned(),
+                        };
+                        (k, json(v))
+                    })
+                    .collect(),
+            ),
+            Value::String(b) => serde_json::Value::String(String::from_utf8_lossy(b).into_owned()),
+            other => panic!("unexpected {other:?}"),
+        }
+    }
+
+    fn build(input: &str) -> (String, serde_json::Value) {
+        let q = MetaQuery::new(&Value::from_json(serde_json::from_str(input).unwrap())).unwrap();
+        let queries = json(&Value::Array(q.queries.clone()));
+        (q.relation.unwrap_or_default(), queries)
+    }
+
+    // Expected values come from WordPress 7.1.5 WP_Meta_Query run on PHP.
+    #[test]
+    fn relation_is_validated() {
+        let cases = [
+            (
+                r#"{"relation":["OR"],"0":{"key":"a"},"1":{"key":"b"}}"#,
+                "AND",
+                r#"{"0":{"key":"a"},"1":{"key":"b"},"relation":"AND"}"#,
+            ),
+            (
+                r#"{"relation":"or","0":{"key":"a"},"1":{"key":"b"}}"#,
+                "OR",
+                r#"{"0":{"key":"a"},"1":{"key":"b"},"relation":"OR"}"#,
+            ),
+            (
+                r#"{"relation":"XOR","0":{"key":"a"},"1":{"key":"b"}}"#,
+                "AND",
+                r#"{"0":{"key":"a"},"1":{"key":"b"},"relation":"AND"}"#,
+            ),
+            (
+                r#"[{"key":"a","relation":"OR 1=1"},{"key":"b"}]"#,
+                "AND",
+                r#"{"0":{"key":"a","relation":"AND"},"1":{"key":"b"},"relation":"AND"}"#,
+            ),
+            (
+                r#"[{"value":[],"relation":"or","0":{"key":"c"},"1":{"key":"d"}}]"#,
+                "AND",
+                r#"{"0":{"0":{"key":"c"},"1":{"key":"d"},"relation":"OR"},"relation":"OR"}"#,
+            ),
+            (
+                r#"[{"value":[]},{"key":"b"}]"#,
+                "AND",
+                r#"{"0":[],"1":{"key":"b"},"relation":"AND"}"#,
+            ),
+        ];
+        for (input, relation, queries) in cases {
+            let (r, q) = build(input);
+            assert_eq!(r, relation, "{input}");
+            assert_eq!(q, serde_json::from_str::<serde_json::Value>(queries).unwrap(), "{input}");
+        }
+    }
 }

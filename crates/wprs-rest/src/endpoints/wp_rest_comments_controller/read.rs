@@ -688,6 +688,22 @@ pub(crate) fn write_permission<C: RestContext>(
             status: crate::auth_required_code(ctx),
         }));
     }
+    // WordPress 7.1.5: reassigning a comment copies the new author's email onto it,
+    // so only a moderator may, and only to a member of the site.
+    if !delete && let Some(author) = args.get(&wprs_php::Key::from_bytes(b"author".to_vec())) {
+        let author = author.to_int();
+        if author != int(&field(&comment, "user_id"))
+            && author != user as i64
+            && !(crate::can(ctx, b"moderate_comments", &[])?
+                && crate::user_api::is_user_member_of_blog(ctx, &Value::Int(author))?)
+        {
+            return Ok(Err(RestErrorResponse {
+                code: "rest_comment_invalid_author",
+                message: "Sorry, you are not allowed to edit 'author' for comments.",
+                status: crate::auth_required_code(ctx),
+            }));
+        }
+    }
     if !delete && let Some(target) = args.get(&wprs_php::Key::from_bytes(b"post".to_vec())) {
         let target = match target {
             Value::Int(n) => *n,
@@ -796,8 +812,15 @@ pub(crate) fn create_permission_for_get<C: RestContext>(
             .is_some()
     };
     let moderator = crate::can(ctx, b"moderate_comments", &[])?;
-    if has("author") && !moderator {
-        // get_current_user_id() !== an ID list.
+    let author = q
+        .raw
+        .get(&wprs_php::Key::from_bytes(b"author".to_vec()))
+        .map_or(0, Value::to_int);
+    // get_current_user_id() !== an ID list; since WordPress 7.1.5 a moderator also
+    // needs is_user_member_of_blog( (int) $author ).
+    if has("author")
+        && !(moderator && crate::user_api::is_user_member_of_blog(ctx, &Value::Int(author))?)
+    {
         return Ok(Err(RestErrorResponse {
             code: "rest_comment_invalid_author",
             message: "Sorry, you are not allowed to edit 'author' for comments.",

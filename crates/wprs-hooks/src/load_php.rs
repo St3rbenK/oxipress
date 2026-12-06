@@ -1,6 +1,6 @@
 //! Hook-dispatching ports of `wp-includes/load.php` runtime helpers.
 //!
-//! Matches WordPress 7.1.4 `wp-includes/load.php` behaviour and hook names.
+//! Matches WordPress 7.1.5 `wp-includes/load.php` behaviour and hook names.
 
 use crate::{HookContext, apply_filters, do_action};
 use wprs_php::{Key, PhpArray, Value};

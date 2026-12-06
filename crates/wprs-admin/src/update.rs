@@ -1,6 +1,6 @@
 //! `wp-admin/includes/update.php` local update API and hooks.
 //!
-//! Ported from pinned WordPress 7.1.4 (offline/local DB/transient/HTML logic;
+//! Ported from pinned WordPress 7.1.5 (offline/local DB/transient/HTML logic;
 //! external wordpress.org HTTP calls are not performed).
 
 use crate::upgrade_helpers::{__get_option, UpgradeDbContext};
@@ -10,8 +10,8 @@ use wprs_model::ModelError;
 use wprs_options::site_transients;
 use wprs_php::{Key, PhpArray, Value};
 
-/// Pinned WordPress 7.1.4 `wp-includes/version.php::$wp_version`.
-pub const WP_VERSION: &str = "7.1.4";
+/// Pinned WordPress 7.1.5 `wp-includes/version.php::$wp_version`.
+pub const WP_VERSION: &str = "7.1.5";
 
 fn key(s: &str) -> Key {
     Key::from_bytes(s.as_bytes().to_vec())

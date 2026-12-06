@@ -1,6 +1,6 @@
 //! `wp-admin/includes/class-wp-internal-pointers.php` — `WP_Internal_Pointers`.
 //!
-//! Ported from pinned WordPress 7.1.4.
+//! Ported from pinned WordPress 7.1.5.
 
 use wprs_php::{Key, PhpArray, Value};
 
@@ -75,7 +75,7 @@ pub struct WpInternalPointers;
 
 impl WpInternalPointers {
     /// `WP_Internal_Pointers::enqueue_scripts()`.
-    /// `$registered_pointers` is empty in WordPress 7.1.4, so this always returns immediately.
+    /// `$registered_pointers` is empty in WordPress 7.1.5, so this always returns immediately.
     pub fn enqueue_scripts(_hook_suffix: &str) {}
 
     /// `WP_Internal_Pointers::print_js()`.
