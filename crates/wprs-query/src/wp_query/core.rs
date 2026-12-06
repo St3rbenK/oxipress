@@ -2810,24 +2810,36 @@ fn search_matches(s: &[u8]) -> Vec<Vec<u8>> {
     out
 }
 
-/// WP_Query::parse_search_terms with the pinned English stopwords.
-fn parse_search_terms<C: QueryContext>(ctx: &mut C, terms: &[Vec<u8>]) -> Vec<Vec<u8>> {
+/// `WP_Query::get_search_stopwords()`: the translated comma-separated list (the
+/// pinned English one), trimmed, empty words dropped, through `wp_search_stopwords`.
+pub fn get_search_stopwords<C: QueryContext>(ctx: &mut C) -> Vec<Vec<u8>> {
     let words = "about,an,are,as,at,be,by,com,for,from,how,in,is,it,of,on,or,that,the,this,to,was,what,when,where,who,will,with,www";
     let mut list = PhpArray::new();
-    for (i, w) in words.split(',').enumerate() {
-        list.insert(Key::Int(i as i64), text(w.as_bytes()));
+    let mut i = 0;
+    for w in words.split(',') {
+        let w = w.trim_matches(['\r', '\n', '\t', ' ']);
+        // `if ( $word )`: '' and '0' are falsy.
+        if w.is_empty() || w == "0" {
+            continue;
+        }
+        list.insert(Key::Int(i), text(w.as_bytes()));
+        i += 1;
     }
-    let stopwords: Vec<Vec<u8>> =
-        match apply_filters(ctx, "wp_search_stopwords", Value::Array(list), &[]) {
-            Value::Array(list) => list
-                .iter()
-                .filter_map(|(_, v)| match v {
-                    Value::String(s) => Some(s.clone()),
-                    _ => None,
-                })
-                .collect(),
-            _ => Vec::new(),
-        };
+    match apply_filters(ctx, "wp_search_stopwords", Value::Array(list), &[]) {
+        Value::Array(list) => list
+            .iter()
+            .filter_map(|(_, v)| match v {
+                Value::String(s) => Some(s.clone()),
+                _ => None,
+            })
+            .collect(),
+        _ => Vec::new(),
+    }
+}
+
+/// WP_Query::parse_search_terms with the pinned English stopwords.
+fn parse_search_terms<C: QueryContext>(ctx: &mut C, terms: &[Vec<u8>]) -> Vec<Vec<u8>> {
+    let stopwords = get_search_stopwords(ctx);
     let mut checked = Vec::new();
     for term in terms {
         let quoted = term.len() >= 3 && term.first() == Some(&b'"') && term.last() == Some(&b'"');

@@ -329,6 +329,43 @@ pub fn is_singular<C: QueryContext>(
         .any(|w| matches!(w, Value::String(s) if *s == post_type)))
 }
 
+macro_rules! flag_readers {
+    ($($name:ident),* $(,)?) => {
+        $(
+            #[doc = concat!("`WP_Query::", stringify!($name), "()`: `(bool) $this->", stringify!($name), "`.")]
+            pub fn $name(query: &WpQuery) -> bool {
+                query.flags.$name
+            }
+        )*
+    };
+}
+flag_readers!(
+    is_archive,
+    is_comment_feed,
+    is_date,
+    is_day,
+    is_embed,
+    is_favicon,
+    is_month,
+    is_robots,
+    is_sitemap,
+    is_time,
+    is_year,
+);
+
+/// `WP_Query::is_privacy_policy()`: the `wp_page_for_privacy_policy` option is set
+/// and `is_page()` matches it.
+pub fn is_privacy_policy<C: QueryContext>(
+    ctx: &mut C,
+    query: &WpQuery,
+) -> Result<bool, QueryError> {
+    let page = wprs_options::get(ctx, "wp_page_for_privacy_policy", None)?;
+    if !page.to_bool() {
+        return Ok(false);
+    }
+    is_page(ctx, query, &page)
+}
+
 /// `WP_Query::is_feed( $feeds = '' )`.
 pub fn is_feed(query: &WpQuery, feeds: &Value) -> bool {
     if empty(feeds) || !query.flags.is_feed {
@@ -595,4 +632,23 @@ pub fn generate_cache_key(
         .map_err(|_| QueryError::Unsupported("serializing query arguments"))?;
     data.extend_from_slice(sql);
     Ok(format!("wp_query:{}", wprs_php::functions::md5_hex(&data)))
+}
+
+#[cfg(test)]
+mod flag_reader_tests {
+    use super::*;
+
+    #[test]
+    fn flag_readers_return_the_parsed_flags() {
+        let mut query = WpQuery::default();
+        assert!(!is_archive(&query) && !is_date(&query) && !is_sitemap(&query));
+        query.flags.is_archive = true;
+        query.flags.is_date = true;
+        query.flags.is_month = true;
+        query.flags.is_sitemap = true;
+        assert!(is_archive(&query) && is_date(&query) && is_month(&query) && is_sitemap(&query));
+        assert!(!is_day(&query) && !is_year(&query) && !is_time(&query));
+        assert!(!is_embed(&query) && !is_favicon(&query) && !is_robots(&query));
+        assert!(!is_comment_feed(&query));
+    }
 }

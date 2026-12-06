@@ -38,6 +38,34 @@ fn require_unhooked<C: ThemeContext>(ctx: &mut C, hook: &str) -> Result<(), Them
     Ok(())
 }
 
+/// `wp_reset_postdata()`: `$wp_query->reset_postdata()`. When the main query has a
+/// post (`$wp_query->post`: the one current before the custom loop, else its
+/// first), it becomes the global post again and is set up.
+pub fn wp_reset_postdata<C: ThemeContext>(
+    ctx: &mut C,
+    main: &wprs_query::wp_query::WpQuery,
+    current: Option<Row>,
+) {
+    if main.posts.is_empty() {
+        return;
+    }
+    let Some(post) = current.or_else(|| main.posts.first().cloned()) else {
+        return;
+    };
+    ctx.feed_state().post = Some(post.clone());
+    content::setup_postdata(ctx, main, &post);
+}
+
+/// `wp_reset_query()`: `$wp_query = $wp_the_query`, then `wp_reset_postdata()`.
+/// query_posts() is not ported, so `$wp_query` is always the main query.
+pub fn wp_reset_query<C: ThemeContext>(ctx: &mut C, current: Option<Row>) {
+    let main = match ctx.theme_state().main.clone() {
+        Some(main) => main,
+        None => return,
+    };
+    wp_reset_postdata(ctx, &main, current);
+}
+
 fn main_query<C: ThemeContext>(ctx: &mut C) -> Result<wprs_query::wp_query::WpQuery, ThemeError> {
     // REST requests end in parse_request, before WP::query_posts, so the
     // global $wp_query stays the fresh WP_Query from wp-settings.php.
@@ -632,18 +660,11 @@ pub fn post_template<C: ThemeContext>(ctx: &mut C, block: &Block) -> Result<Vec<
     })();
     ctx.render_state().context = saved_context;
     ctx.feed_state().media.in_the_loop = saved_in_loop;
-    // wp_reset_postdata restores the main query's current post; without one,
-    // the loop's last post stays global.
-    ctx.feed_state().post = if main.posts.is_empty() {
-        query.posts.last().cloned()
-    } else {
-        saved_post.or_else(|| main.posts.first().cloned())
-    };
-    if !main.posts.is_empty()
-        && let Some(post) = ctx.feed_state().post.clone()
-    {
-        content::setup_postdata(ctx, &main, &post);
+    // Without a main-query post, the loop's last post stays global.
+    if main.posts.is_empty() {
+        ctx.feed_state().post = query.posts.last().cloned();
     }
+    wp_reset_postdata(ctx, &main, saved_post);
     let content = result?;
     Ok([b"<ul ".as_slice(), &attributes, b">", &content, b"</ul>"].concat())
 }

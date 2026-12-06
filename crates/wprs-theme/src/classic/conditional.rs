@@ -79,3 +79,33 @@ pub fn is_single<C: ThemeContext>(ctx: &mut C) -> Result<bool, ThemeError> {
 pub fn is_page<C: ThemeContext>(ctx: &mut C) -> Result<bool, ThemeError> {
     Ok(main_query(ctx)?.flags.is_page)
 }
+
+macro_rules! main_flag_tags {
+    ($($name:ident),* $(,)?) => {
+        $(
+            #[doc = concat!("query.php `", stringify!($name), "()`: `$wp_query->", stringify!($name), "()`.")]
+            pub fn $name<C: ThemeContext>(ctx: &mut C) -> Result<bool, ThemeError> {
+                Ok(wprs_query::query_tags::$name(&main_query(ctx)?))
+            }
+        )*
+    };
+}
+main_flag_tags!(
+    is_archive,
+    is_comment_feed,
+    is_date,
+    is_day,
+    is_embed,
+    is_favicon,
+    is_month,
+    is_robots,
+    is_sitemap,
+    is_time,
+    is_year,
+);
+
+/// query.php `is_privacy_policy()`.
+pub fn is_privacy_policy<C: ThemeContext>(ctx: &mut C) -> Result<bool, ThemeError> {
+    let main = main_query(ctx)?;
+    Ok(wprs_query::query_tags::is_privacy_policy(ctx, &main)?)
+}
