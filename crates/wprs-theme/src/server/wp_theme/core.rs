@@ -945,7 +945,7 @@ impl WpTheme {
                 allowed.remove(&Key::from_bytes(stylesheet.to_string_bytes()));
             }
         }
-        wprs_options::site::update(ctx, "allowedthemes", allowed_themes)
+        wprs_options::site::update_site_option(ctx, "allowedthemes", allowed_themes)
             .map_err(|e| e.to_string())?;
         Ok(())
     }
