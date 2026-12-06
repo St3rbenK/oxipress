@@ -30,6 +30,28 @@ pub struct WpNetwork {
 }
 
 impl WpNetwork {
+    /// `$network->id` as an integer.
+    pub fn id(&self) -> i64 {
+        self.id
+    }
+
+    /// A network with only its `id`, `domain` and `path` set, for a network
+    /// whose row and options cannot be read (e.g. while multisite is not
+    /// installed yet).
+    pub fn bare(id: i64, domain: &str, path: &str) -> Self {
+        let mut this = Self {
+            id,
+            domain: domain.to_string(),
+            path: path.to_string(),
+            blog_id: "0".to_string(),
+            cookie_domain: String::new(),
+            site_name: String::new(),
+            extra: PhpArray::new(),
+        };
+        this._set_cookie_domain();
+        this
+    }
+
     /// `WP_Network::__construct( $network )`.
     pub fn new<C: QueryContext>(ctx: &mut C, network: &PhpArray) -> Result<Self, QueryError> {
         let mut this = Self {
@@ -48,8 +70,8 @@ impl WpNetwork {
             };
             this.set_prop(&name, v.clone());
         }
-        this.set_site_name(ctx)?;
-        this.set_cookie_domain();
+        this._set_site_name(ctx)?;
+        this._set_cookie_domain();
         Ok(this)
     }
 
@@ -183,7 +205,7 @@ impl WpNetwork {
     }
 
     /// `WP_Network::_set_site_name()`.
-    pub fn set_site_name<C: QueryContext>(&mut self, ctx: &mut C) -> Result<(), QueryError> {
+    fn _set_site_name<C: QueryContext>(&mut self, ctx: &mut C) -> Result<(), QueryError> {
         if !self.site_name.is_empty() {
             return Ok(());
         }
@@ -199,7 +221,7 @@ impl WpNetwork {
     }
 
     /// `WP_Network::_set_cookie_domain()`.
-    pub fn set_cookie_domain(&mut self) {
+    fn _set_cookie_domain(&mut self) {
         if !self.cookie_domain.is_empty() {
             return;
         }

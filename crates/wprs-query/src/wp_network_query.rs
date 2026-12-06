@@ -195,6 +195,10 @@ impl NetworkQuery {
             return Ok(Value::Array(out));
         }
 
+        if get(&self.query_vars, "update_network_cache").is_some_and(Value::to_bool) {
+            crate::ms_site::_prime_network_caches(ctx, &ids)?;
+        }
+
         let site_table = format!("{}site", ctx.base_prefix());
         let mut networks = PhpArray::new();
         let mut idx = 0i64;

@@ -250,6 +250,10 @@ impl SiteQuery {
             SiteIdsResult::Count(_) => Vec::new(),
         };
 
+        if get(&self.query_vars, "update_site_meta_cache").is_some_and(Value::to_bool) {
+            crate::ms_site::wp_lazyload_site_meta(ctx, &ids)?;
+        }
+
         if str_val(get(&self.query_vars, "fields")) == "ids" {
             let mut out = PhpArray::new();
             for (i, id) in ids.into_iter().enumerate() {
@@ -257,6 +261,11 @@ impl SiteQuery {
             }
             self.sites = Value::Array(out.clone());
             return Ok(Value::Array(out));
+        }
+
+        // Prime site network caches.
+        if get(&self.query_vars, "update_site_cache").is_some_and(Value::to_bool) {
+            crate::ms_site::_prime_site_caches(ctx, &ids, false)?;
         }
 
         let mut sites = PhpArray::new();

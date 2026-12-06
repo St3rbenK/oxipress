@@ -15,6 +15,9 @@ pub enum MetaType {
     Term,
     /// Comment meta. Its object subtype is 'comment'.
     Comment,
+    /// Site (blog) meta in the global `blogmeta` table (multisite). It has no
+    /// object subtype.
+    Blog,
 }
 impl MetaType {
     fn name(self) -> &'static str {
@@ -23,6 +26,7 @@ impl MetaType {
             Self::Post => "post",
             Self::Term => "term",
             Self::Comment => "comment",
+            Self::Blog => "blog",
         }
     }
     fn table(self) -> &'static str {
@@ -31,6 +35,7 @@ impl MetaType {
             Self::Post => "postmeta",
             Self::Term => "termmeta",
             Self::Comment => "commentmeta",
+            Self::Blog => "blogmeta",
         }
     }
     fn object_column(self) -> &'static str {
@@ -39,12 +44,13 @@ impl MetaType {
             Self::Post => "post_id",
             Self::Term => "term_id",
             Self::Comment => "comment_id",
+            Self::Blog => "blog_id",
         }
     }
     fn id_column(self) -> &'static str {
         match self {
             Self::User => "umeta_id",
-            Self::Post | Self::Term | Self::Comment => "meta_id",
+            Self::Post | Self::Term | Self::Comment | Self::Blog => "meta_id",
         }
     }
 }
@@ -70,6 +76,7 @@ fn subtype<C: RowContext>(
             .next()
             .unwrap_or_default(),
         MetaType::Comment => b"comment".to_vec(),
+        MetaType::Blog => Vec::new(),
         MetaType::Term => ctx
             .select_column(
                 "term_taxonomy",

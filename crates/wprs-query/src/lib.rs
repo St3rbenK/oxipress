@@ -13,6 +13,7 @@ pub mod loop_state;
 #[path = "wp_meta_query.rs"]
 pub mod meta_query;
 pub mod ms_load;
+pub mod ms_site;
 #[path = "post.rs"]
 pub mod post_functions;
 pub mod post_template;
