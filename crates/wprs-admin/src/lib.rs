@@ -13,6 +13,7 @@ pub mod deprecated;
 pub mod install;
 pub mod menu;
 pub mod meta_boxes;
+pub mod custom_image_header;
 pub mod misc;
 pub mod ms_admin;
 pub mod ms_list_tables;

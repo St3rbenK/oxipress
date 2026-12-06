@@ -13,13 +13,13 @@ use crate::{Ctx, login};
 use serde_json::{Map, Value as Json, json};
 use std::time::{SystemTime, UNIX_EPOCH};
 use wprs_feeds::Response;
+use wprs_model::customize::templates::TemplateVars;
 use wprs_php::{Key, PhpArray, Value};
 use wprs_query::{QueryContext as _, Row};
 use wprs_theme::ThemeContext as _;
 
 pub const SCREENS: &[Screen] = &[Screen::get_post("customize.php", serve)];
 
-const CUSTOMIZE_TEMPLATES: &str = include_str!("templates/customize_templates.html");
 const THEMES_DETAILS_TEMPLATE: &str = include_str!("templates/customize_themes_details.html");
 const UPDATE_NOTICES_TEMPLATE: &str = include_str!("templates/update_notices.html");
 const CODE_EDITOR_JSON: &str = include_str!("templates/code_editor.json");
@@ -1499,83 +1499,55 @@ fn localize_nav_menus(
 fn render_available_menu_items(
     ctx: &mut Ctx,
     admin: &mut Admin,
+    nav_menus: &wprs_model::customize::nav_menus::CustomizeNavMenus,
     has_post_formats: bool,
 ) -> Result<String> {
-    let can_publish_pages = admin.can(ctx, "publish_pages")?;
-    let can_publish_posts = admin.can(ctx, "publish_posts")?;
-    let mut out = String::from(
-        "\t\t\t\t<div id=\"available-menu-items\" class=\"accordion-container\">\n\t\t\t<div class=\"customize-section-title\">\n\t\t\t\t<button type=\"button\" class=\"customize-section-back\" tabindex=\"-1\">\n\t\t\t\t\t<span class=\"screen-reader-text\">\n\t\t\t\t\t\tBack\t\t\t\t\t</span>\n\t\t\t\t</button>\n\t\t\t\t<h3>\n\t\t\t\t\t<span class=\"customize-action\">\n\t\t\t\t\t\tCustomizing &#9656; Menus\t\t\t\t\t</span>\n\t\t\t\t\tAdd Menu Items\t\t\t\t</h3>\n\t\t\t</div>\n\t\t\t<div id=\"available-menu-items-search\" class=\"accordion-section cannot-expand\">\n\t\t\t\t<div class=\"accordion-section-title\">\n\t\t\t\t\t<label for=\"menu-items-search\">Search Menu Items</label>\n\t\t\t\t\t<input type=\"text\" id=\"menu-items-search\" aria-describedby=\"menu-items-search-desc\" />\n\t\t\t\t\t<p class=\"screen-reader-text\" id=\"menu-items-search-desc\">\n\t\t\t\t\t\tThe search results will be updated as you type.\t\t\t\t\t</p>\n\t\t\t\t\t<span class=\"spinner\"></span>\n\t\t\t\t\t<div class=\"search-icon\" aria-hidden=\"true\"></div>\n\t\t\t\t\t<button type=\"button\" class=\"clear-results\"><span class=\"screen-reader-text\">\n\t\t\t\t\t\tClear Results\t\t\t\t\t</span></button>\n\t\t\t\t</div>\n\t\t\t\t<ul class=\"accordion-section-content available-menu-items-list\" data-type=\"search\"></ul>\n\t\t\t</div>\n\t\t\t\t\t<div id=\"new-custom-menu-item\" class=\"accordion-section\">\n\t\t\t<h4 class=\"accordion-section-title\">\n\t\t\t\t<button type=\"button\" class=\"accordion-trigger\" aria-expanded=\"false\" aria-controls=\"new-custom-menu-item-content\">\n\t\t\t\t\tCustom Links\t\t\t\t\t<span class=\"toggle-indicator\" aria-hidden=\"true\"></span>\n\t\t\t\t</button>\n\t\t\t</h4>\n\t\t\t<div class=\"accordion-section-content customlinkdiv\" id=\"new-custom-menu-item-content\">\n\t\t\t\t<input type=\"hidden\" value=\"custom\" id=\"custom-menu-item-type\" name=\"menu-item[-1][menu-item-type]\" />\n\t\t\t\t<p id=\"menu-item-url-wrap\" class=\"wp-clearfix\">\n\t\t\t\t\t<label class=\"howto\" for=\"custom-menu-item-url\">URL</label>\n\t\t\t\t\t<input id=\"custom-menu-item-url\" name=\"menu-item[-1][menu-item-url]\" type=\"text\" class=\"code menu-item-textbox\" placeholder=\"https://\">\n\t\t\t\t\t<span id=\"custom-url-error\" class=\"error-message\" style=\"display: none;\">Please provide a valid link.</span>\n\t\t\t\t</p>\n\t\t\t\t<p id=\"menu-item-name-wrap\" class=\"wp-clearfix\">\n\t\t\t\t\t<label class=\"howto\" for=\"custom-menu-item-name\">Link Text</label>\n\t\t\t\t\t<input id=\"custom-menu-item-name\" name=\"menu-item[-1][menu-item-title]\" type=\"text\" class=\"regular-text menu-item-textbox\">\n\t\t\t\t\t<span id=\"custom-name-error\" class=\"error-message\" style=\"display: none;\">The link text cannot be empty.</span>\n\t\t\t\t</p>\n\t\t\t\t<p class=\"button-controls\">\n\t\t\t\t\t<span class=\"add-to-menu\">\n\t\t\t\t\t\t<input type=\"submit\" class=\"button submit-add-to-menu right\" value=\"Add to Menu\" name=\"add-custom-menu-item\" id=\"custom-menu-item-submit\">\n\t\t\t\t\t\t<span class=\"spinner\"></span>\n\t\t\t\t\t</span>\n\t\t\t\t</p>\n\t\t\t</div>\n\t\t</div>\n",
-    );
-    struct AvailableMenuSection {
-        kind: &'static str,
-        object: &'static str,
-        title: &'static str,
-        type_label: &'static str,
-        add_label: Option<(&'static str, bool)>,
+    use wprs_model::customize::nav_menus::CustomizeNavMenus;
+    fn object(name: &str, plural: &str, singular: &str) -> Value {
+        let mut labels = PhpArray::new();
+        labels.insert(Key::from_bytes("name".as_bytes().to_vec()), Value::String(plural.as_bytes().to_vec()));
+        labels.insert(Key::from_bytes("singular_name".as_bytes().to_vec()), Value::String(singular.as_bytes().to_vec()));
+        let mut object = PhpArray::new();
+        object.insert(Key::from_bytes("name".as_bytes().to_vec()), Value::String(name.as_bytes().to_vec()));
+        object.insert(Key::from_bytes("labels".as_bytes().to_vec()), Value::Array(labels));
+        Value::Array(object)
     }
-    let mut sections = vec![
-        AvailableMenuSection {
-            kind: "post_type",
-            object: "page",
-            title: "Pages",
-            type_label: "Page",
-            add_label: Some(("Add Page", can_publish_pages)),
-        },
-        AvailableMenuSection {
-            kind: "post_type",
-            object: "post",
-            title: "Posts",
-            type_label: "Post",
-            add_label: Some(("Add Post", can_publish_posts)),
-        },
-        AvailableMenuSection {
-            kind: "taxonomy",
-            object: "category",
-            title: "Categories",
-            type_label: "Category",
-            add_label: None,
-        },
-        AvailableMenuSection {
-            kind: "taxonomy",
-            object: "post_tag",
-            title: "Tags",
-            type_label: "Tag",
-            add_label: None,
-        },
+    let post_types = [object("post", "Posts", "Post"), object("page", "Pages", "Page")];
+    let mut taxonomies = vec![
+        object("category", "Categories", "Category"),
+        object("post_tag", "Tags", "Tag"),
     ];
     if has_post_formats {
-        sections.push(AvailableMenuSection {
-            kind: "taxonomy",
-            object: "post_format",
-            title: "Formats",
-            type_label: "Format",
-            add_label: None,
-        });
+        taxonomies.push(object("post_format", "Formats", "Format"));
     }
-    for AvailableMenuSection {
-        kind,
-        object,
-        title,
-        type_label,
-        add_label,
-    } in sections
-    {
-        let id = format!("available-menu-items-{kind}-{object}");
-        out.push_str(&format!(
-            "\t\t\t\t<div id=\"{id}\" class=\"accordion-section\">\n\t\t\t<h4 class=\"accordion-section-title\">\n\t\t\t\t<button type=\"button\" class=\"accordion-trigger\" aria-expanded=\"false\" aria-controls=\"{id}-content\">\n\t\t\t\t\t{title}\t\t\t\t\t<span class=\"spinner\"></span>\n\t\t\t\t\t<span class=\"no-items\">No items</span>\n\t\t\t\t\t<span class=\"toggle-indicator\" aria-hidden=\"true\"></span>\n\t\t\t\t</button>\n\t\t\t</h4>\n\t\t\t<div class=\"accordion-section-content\" id=\"{id}-content\">\n"
-        ));
-        if let Some((label, true)) = add_label {
-            out.push_str(&format!(
-                "\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t<div class=\"new-content-item-wrapper\">\n\t\t\t\t\t\t\t<label for=\"create-item-input-{object}\">{label}</label>\n\t\t\t\t\t\t\t<div class=\"new-content-item\">\n\t\t\t\t\t\t\t\t<input type=\"text\" id=\"create-item-input-{object}\" class=\"create-item-input form-required\">\n\t\t\t\t\t\t\t\t<button type=\"button\" class=\"button add-content\">Add</button>\n\t\t\t\t\t\t\t</div>\n\t\t\t\t\t\t\t<span id=\"create-input-{object}-error\" class=\"create-item-error error-message\" style=\"display: none;\">Please enter an item title</span>\n\n\t\t\t\t\t\t</div>\n\t\t\t\t\t\t\t\t\t\t\t\t\t"
-            ));
-        } else {
-            out.push_str("\t\t\t\t\t\t\t\t");
-        }
-        out.push_str(&format!(
-            "<ul class=\"available-menu-items-list\" data-type=\"{kind}\" data-object=\"{object}\" data-type_label=\"{type_label}\"></ul>\n\t\t\t</div>\n\t\t</div>\n"
-        ));
+    // WP_Customize_Nav_Menus::available_items_template()
+    let mut out = String::from(
+        "\t\t<div id=\"available-menu-items\" class=\"accordion-container\">\n\t\t\t<div class=\"customize-section-title\">\n\t\t\t\t<button type=\"button\" class=\"customize-section-back\" tabindex=\"-1\">\n\t\t\t\t\t<span class=\"screen-reader-text\">\n\t\t\t\t\t\tBack\t\t\t\t\t</span>\n\t\t\t\t</button>\n\t\t\t\t<h3>\n\t\t\t\t\t<span class=\"customize-action\">\n\t\t\t\t\t\tCustomizing &#9656; Menus\t\t\t\t\t</span>\n\t\t\t\t\tAdd Menu Items\t\t\t\t</h3>\n\t\t\t</div>\n\t\t\t<div id=\"available-menu-items-search\" class=\"accordion-section cannot-expand\">\n\t\t\t\t<div class=\"accordion-section-title\">\n\t\t\t\t\t<label for=\"menu-items-search\">Search Menu Items</label>\n\t\t\t\t\t<input type=\"text\" id=\"menu-items-search\" aria-describedby=\"menu-items-search-desc\" />\n\t\t\t\t\t<p class=\"screen-reader-text\" id=\"menu-items-search-desc\">\n\t\t\t\t\t\tThe search results will be updated as you type.\t\t\t\t\t</p>\n\t\t\t\t\t<span class=\"spinner\"></span>\n\t\t\t\t\t<div class=\"search-icon\" aria-hidden=\"true\"></div>\n\t\t\t\t\t<button type=\"button\" class=\"clear-results\"><span class=\"screen-reader-text\">\n\t\t\t\t\t\tClear Results\t\t\t\t\t</span></button>\n\t\t\t\t</div>\n\t\t\t\t<ul class=\"accordion-section-content available-menu-items-list\" data-type=\"search\"></ul>\n\t\t\t</div>\n\t\t\t",
+    );
+    out.push_str(&nav_menus.print_custom_links_available_menu_item());
+    let item_types = CustomizeNavMenus::available_item_types(ctx, &post_types, &taxonomies);
+    for (_, item_type) in item_types.iter() {
+        let Value::Array(item_type) = item_type else {
+            continue;
+        };
+        let object = item_type
+            .get_bytes(b"object")
+            .map(|v| lossy(&v.to_string_bytes()))
+            .unwrap_or_default();
+        let is_post_type =
+            item_type.get_bytes(b"type").map(Value::to_string_bytes).as_deref() == Some(b"post_type".as_slice());
+        let new_item = match object.as_str() {
+            "page" if is_post_type && admin.can(ctx, "edit_pages")? && admin.can(ctx, "publish_pages")? => {
+                Some("Add Page")
+            }
+            "post" if is_post_type && admin.can(ctx, "edit_posts")? && admin.can(ctx, "publish_posts")? => {
+                Some("Add Post")
+            }
+            _ => None,
+        };
+        out.push_str(&nav_menus.print_post_type_container(ctx, item_type, new_item));
     }
-    out.push_str("\t\t\t\t</div><!-- #available-menu-items -->\n");
+    out.push_str("\t\t</div><!-- #available-menu-items -->\n");
     Ok(out)
 }
 
@@ -1864,8 +1836,17 @@ fn serve(ctx: &mut Ctx, pagenow: &'static str, query: &str) -> Result<Response> 
     wprs_scripts::wp_print_head_scripts(ctx, &mut admin.scripts, &concat_settings, &mut head_buf)
         .map_err(|e| e.to_string())?;
     out.push_str(&lossy(&head_buf));
-    // customize_controls_head: wp_admin_viewport_meta()
-    out.push_str("\t<meta name=\"viewport\" content=\"width=device-width,initial-scale=1.0\">\n");
+    // customize_controls_head: wp_admin_viewport_meta(), filtered by
+    // _customizer_mobile_viewport_meta() when wp_is_mobile().
+    let viewport = if ctx.theme_state().mobile {
+        wprs_admin::misc::_customizer_mobile_viewport_meta("width=device-width,initial-scale=1.0")
+    } else {
+        "width=device-width,initial-scale=1.0".to_owned()
+    };
+    out.push_str(&format!(
+        "\t<meta name=\"viewport\" content=\"{}\">\n",
+        esc_attr(ctx, viewport.as_bytes())?
+    ));
     out.push_str("</head>\n");
 
     let mut body_class = String::from("wp-core-ui wp-customizer js");
@@ -1904,21 +1885,6 @@ fn serve(ctx: &mut Ctx, pagenow: &'static str, query: &str) -> Result<Response> 
     // 1. Panel, section, control, and nav-menu JS templates.
     let update_core_raw = login::admin_url(ctx, "update-core.php", "admin")?;
     let update_core_url = esc_url(ctx, &update_core_raw)?;
-    let locked_allow = if manager.branching {
-        "{{ data.lockUser.name }} is already customizing this changeset. Do you want to take over?"
-    } else {
-        "{{ data.lockUser.name }} is already customizing this site. Do you want to take over?"
-    };
-    let locked = if manager.branching {
-        "{{ data.lockUser.name }} is already customizing this changeset. Please wait until they are done to try customizing. Your latest changes have been autosaved."
-    } else {
-        "{{ data.lockUser.name }} is already customizing this site. Please wait until they are done to try customizing. Your latest changes have been autosaved."
-    };
-    let theme_action_label = if manager.is_theme_active() {
-        "Active theme"
-    } else {
-        "Previewing theme"
-    };
     let screen_option_nonce = nonce(ctx, "screen-options-nonce")?;
     let date_fields = render_date_time_fields(&option_bytes(ctx, "date_format")?)?;
     let timezone_info = WpCustomizeDateTimeControl::get_timezone_info(ctx)?;
@@ -1926,21 +1892,94 @@ fn serve(ctx: &mut Ctx, pagenow: &'static str, query: &str) -> Result<Response> 
         .get_bytes(b"description")
         .map(Value::to_string_bytes)
         .unwrap_or_default();
-    out.push_str(
-        &CUSTOMIZE_TEMPLATES
-            .replace("{UPDATE_CORE_URL}", &update_core_url)
-            .replace("{THEME_ACTION_LABEL}", theme_action_label)
-            .replace("{LOCKED_ALLOW_OVERRIDE}", locked_allow)
-            .replace("{LOCKED}", locked)
-            .replace("{SCREEN_OPTION_NONCE}", &screen_option_nonce)
-            .replace("{DATE_TIME_FIELDS}", &date_fields)
-            .replace("{DATE_TIME_TIMEZONE}", &lossy(&timezone_description)),
+    let blogname = lossy(&option_bytes(ctx, "blogname")?);
+    let site_title_js = page::esc_js(ctx, &blogname)?;
+    let key_string = |k: &Key| match k {
+        Key::Int(i) => i.to_string(),
+        Key::String(s) => lossy(s),
+    };
+    let mut theme_feature_list = Vec::new();
+    for (group, features) in wprs_admin::theme::get_theme_feature_list(ctx, false)
+        .map_err(|e| e.to_string())?
+        .iter()
+    {
+        let mut list = Vec::new();
+        if let Value::Array(features) = features {
+            for (feature, label) in features.iter() {
+                list.push((key_string(feature), lossy(&label.to_string_bytes())));
+            }
+        }
+        theme_feature_list.push((key_string(group), list));
+    }
+    let supports_menus =
+        wprs_theme::theme_info::current_theme_supports(ctx, "menus").map_err(|e| e.to_string())?;
+    let registered_nav_menus = ctx.theme_state().classic.nav_menus.clone();
+    let vars = TemplateVars {
+        update_core_url: update_core_url.clone(),
+        screen_option_nonce,
+        date_time_fields: date_fields,
+        date_time_timezone: lossy(&timezone_description),
+        site_title_js,
+        is_theme_active: manager.is_theme_active(),
+        branching: manager.branching,
+        can_switch_themes: admin.can(ctx, "switch_themes")?,
+        can_install_themes: admin.can(ctx, "install_themes")?,
+        is_multisite: false,
+        supports_menus,
+        registered_nav_menus,
+        theme_feature_list,
+    };
+    // WP_Customize_Manager::wp_loaded() and WP_Customize_Nav_Menus::customize_register()
+    // register these panel, section and control types.
+    let mut wp_customize = wprs_model::customize::manager::CustomizeManager::new(
+        &manager.stylesheet,
+        &manager.stylesheet,
+        &manager.theme_name,
     );
+    wp_customize.original_stylesheet = manager.original_stylesheet.clone();
+    wp_customize.branching = manager.branching;
+    for panel in ["WP_Customize_Panel", "WP_Customize_Themes_Panel", "WP_Customize_Nav_Menus_Panel"] {
+        wp_customize.register_panel_type(panel);
+    }
+    for section in [
+        "WP_Customize_Section",
+        "WP_Customize_Sidebar_Section",
+        "WP_Customize_Themes_Section",
+    ] {
+        wp_customize.register_section_type(section);
+    }
+    for control in [
+        "WP_Customize_Color_Control",
+        "WP_Customize_Media_Control",
+        "WP_Customize_Upload_Control",
+        "WP_Customize_Image_Control",
+        "WP_Customize_Background_Image_Control",
+        "WP_Customize_Background_Position_Control",
+        "WP_Customize_Cropped_Image_Control",
+        "WP_Customize_Site_Icon_Control",
+        "WP_Customize_Theme_Control",
+        "WP_Customize_Code_Editor_Control",
+        "WP_Customize_Date_Time_Control",
+        "WP_Customize_Nav_Menu_Control",
+        "WP_Customize_Nav_Menu_Name_Control",
+        "WP_Customize_Nav_Menu_Locations_Control",
+        "WP_Customize_Nav_Menu_Auto_Add_Control",
+        "WP_Customize_Nav_Menu_Item_Control",
+    ] {
+        wp_customize.register_control_type(control);
+    }
+    let nav_menus = wprs_model::customize::nav_menus::CustomizeNavMenus::default();
+    out.push('\t');
+    out.push_str(&wp_customize.render_panel_templates(ctx, &vars));
+    out.push_str(&wp_customize.render_section_templates(ctx, &vars));
+    out.push_str(&wp_customize.render_control_templates(ctx, &vars));
+    out.push_str(&nav_menus.print_templates());
 
     // 2. #available-menu-items markup (WP_Customize_Nav_Menus::available_items_template)
     out.push_str(&render_available_menu_items(
         ctx,
         &mut admin,
+        &nav_menus,
         has_post_formats,
     )?);
 

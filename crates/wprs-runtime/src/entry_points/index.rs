@@ -281,9 +281,7 @@ fn setup_customize_preview(
 
     // WP_Customize_Selective_Refresh::handle_render_partials_request()
     // (wp-includes/customize/class-wp-customize-selective-refresh.php).
-    if let Some(render_var) = post_str(b"wp_customize_render_partials")
-        && render_var != "0"
-    {
+    if wprs_model::customize::selective_refresh::CustomizeSelectiveRefresh::is_render_partials_request(&post) {
         return Ok(Some(handle_render_partials_request(&post)));
     }
 

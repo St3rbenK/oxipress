@@ -36,6 +36,71 @@ fn esc_attr_str<C: EscapeContext>(ctx: &mut C, s: &str) -> String {
         .unwrap_or_else(|_| s.to_owned())
 }
 
+/// `WP_Customize_Media_Control` (`wp-includes/customize/class-wp-customize-media-control.php`).
+#[derive(Debug, Clone, Default)]
+pub struct MediaControl {
+    /// `$mime_type`.
+    pub mime_type: String,
+}
+
+impl MediaControl {
+    /// `WP_Customize_Media_Control::get_default_button_labels()`: labels for the media type
+    /// (the part of `$mime_type` before any `/`).
+    pub fn get_default_button_labels(&self) -> PhpArray {
+        let trimmed = self.mime_type.trim_start_matches('/');
+        let mime_type = if self.mime_type.is_empty() || self.mime_type == "0" {
+            "default"
+        } else {
+            // strtok( ltrim( $mime_type, '/' ), '/' ).
+            trimmed.split('/').find(|t| !t.is_empty()).unwrap_or("")
+        };
+        let labels: &[(&str, &str)] = match mime_type {
+            "video" => &[
+                ("select", "Select video"),
+                ("change", "Change video"),
+                ("default", "Default"),
+                ("remove", "Remove"),
+                ("placeholder", "No video selected"),
+                ("frame_title", "Select video"),
+                ("frame_button", "Choose video"),
+            ],
+            "audio" => &[
+                ("select", "Select audio"),
+                ("change", "Change audio"),
+                ("default", "Default"),
+                ("remove", "Remove"),
+                ("placeholder", "No audio selected"),
+                ("frame_title", "Select audio"),
+                ("frame_button", "Choose audio"),
+            ],
+            "image" => &[
+                ("select", "Select image"),
+                ("site_icon", "Select Site Icon"),
+                ("change", "Change image"),
+                ("default", "Default"),
+                ("remove", "Remove"),
+                ("placeholder", "No image selected"),
+                ("frame_title", "Select image"),
+                ("frame_button", "Choose image"),
+            ],
+            _ => &[
+                ("select", "Select file"),
+                ("change", "Change file"),
+                ("default", "Default"),
+                ("remove", "Remove"),
+                ("placeholder", "No file selected"),
+                ("frame_title", "Select file"),
+                ("frame_button", "Choose file"),
+            ],
+        };
+        let mut out = PhpArray::new();
+        for (name, label) in labels {
+            out.insert(key(name), text(label));
+        }
+        out
+    }
+}
+
 /// `WP_Customize_Date_Time_Control` (`wp-includes/customize/class-wp-customize-date-time-control.php`).
 #[derive(Debug, Clone)]
 pub struct DateTimeControl {
@@ -502,4 +567,40 @@ pub fn nav_menus_panel_manage_columns<C: EscapeContext>(ctx: &mut C) -> PhpArray
     cols.insert(key("xfn"), text("Link Relationship (XFN)"));
     cols.insert(key("description"), text("Description"));
     cols
+}
+
+#[cfg(test)]
+mod media_control_tests {
+    use super::*;
+
+    fn labels(mime_type: &str) -> Vec<(String, String)> {
+        MediaControl {
+            mime_type: mime_type.to_owned(),
+        }
+        .get_default_button_labels()
+        .iter()
+        .map(|(k, v)| {
+            let k = match k {
+                Key::Int(i) => i.to_string(),
+                Key::String(s) => String::from_utf8_lossy(s).into_owned(),
+            };
+            (k, String::from_utf8_lossy(&v.to_string_bytes()).into_owned())
+        })
+        .collect()
+    }
+
+    #[test]
+    fn button_labels_follow_the_media_type() {
+        let image = labels("/image/png");
+        assert_eq!(image[0], ("select".into(), "Select image".into()));
+        assert_eq!(image[1], ("site_icon".into(), "Select Site Icon".into()));
+        assert_eq!(image.len(), 8);
+        assert_eq!(labels("video")[6], ("frame_button".into(), "Choose video".into()));
+        assert_eq!(labels("audio/mpeg")[4], ("placeholder".into(), "No audio selected".into()));
+        for other in ["", "application/pdf", "//"] {
+            let l = labels(other);
+            assert_eq!(l[0], ("select".into(), "Select file".into()));
+            assert_eq!(l.len(), 7);
+        }
+    }
 }

@@ -601,10 +601,8 @@ pub fn render<C: ThemeContext>(ctx: &mut C, main: &WpQuery) -> Result<Vec<u8>, T
         customize.class = "hide-if-no-customize".into();
         top.push(customize);
         // add_action( 'wp_before_admin_bar_render', 'wp_customize_support_script' ).
-        let script = format!(
-            "{}\n//# sourceURL=wp_customize_support_script",
-            include_str!("../customize_support.js")
-        );
+        let home = option(ctx, "home")?;
+        let script = crate::customize_preview::wp_customize_support_script(&admin, &home)?;
         customize_support = wprs_scripts::wp_get_inline_script_tag(ctx, &script, Vec::new())
             .map_err(|e| ThemeError::Unsupported(e.to_string()))?;
     }

@@ -230,6 +230,20 @@ impl CustomizeSelectiveRefresh {
         s
     }
 
+    /// `WP_Customize_Selective_Refresh::is_render_partials_request()`:
+    /// `! empty( $_POST[ self::RENDER_QUERY_VAR ] )`.
+    pub fn is_render_partials_request(post: &PhpArray) -> bool {
+        match post.get_bytes(Self::RENDER_QUERY_VAR.as_bytes()) {
+            None | Some(Value::Null) => false,
+            Some(Value::Bool(b)) => *b,
+            Some(Value::Int(i)) => *i != 0,
+            Some(Value::Float(f)) => *f != 0.0,
+            Some(Value::String(s)) => !s.is_empty() && s != b"0",
+            Some(Value::Array(a)) => a.iter().next().is_some(),
+            Some(Value::Object { .. }) => true,
+        }
+    }
+
     /// `WP_Customize_Selective_Refresh::partials()`.
     pub fn partials(&self) -> Vec<&CustomizePartial> {
         self.partial_order
@@ -369,5 +383,29 @@ impl CustomizeSelectiveRefresh {
             error_line: errline,
         });
         true
+    }
+}
+
+#[cfg(test)]
+mod render_partials_request_tests {
+    use super::*;
+
+    #[test]
+    fn render_partials_request_uses_php_empty() {
+        let post = |v: Option<Value>| {
+            let mut a = PhpArray::new();
+            if let Some(v) = v {
+                a.insert(
+                    wprs_php::Key::from_bytes(b"wp_customize_render_partials".to_vec()),
+                    v,
+                );
+            }
+            CustomizeSelectiveRefresh::is_render_partials_request(&a)
+        };
+        assert!(!post(None));
+        assert!(!post(Some(Value::String(b"0".to_vec()))));
+        assert!(!post(Some(Value::String(Vec::new()))));
+        assert!(post(Some(Value::String(b"1".to_vec()))));
+        assert!(post(Some(Value::String(b"0.0".to_vec()))));
     }
 }

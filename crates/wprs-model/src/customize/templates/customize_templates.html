@@ -58,7 +58,7 @@
 		<script type="text/html" id="tmpl-customize-panel-themes">
 					<li id="accordion-section-{{ data.id }}" class="accordion-section control-panel-themes">
 			<h3 class="accordion-section-title">
-				<span class="customize-action">{THEME_ACTION_LABEL}</span> {{ data.title }}									<button type="button" class="button change-theme" aria-label="Change theme">Change</button>
+				<span class="customize-action">Active theme</span> {{ data.title }}									<button type="button" class="button change-theme" aria-label="Change theme">Change</button>
 							</h3>
 			<ul class="accordion-sub-container control-panel-content"></ul>
 		</li>
@@ -815,7 +815,7 @@
 												data.attachment.filename
 											)
 									}}" />
-									<div class="site-icon-preview-site-title" aria-hidden="true"><# print( 'WPRS' ) #></div>
+									<div class="site-icon-preview-site-title" aria-hidden="true"><# print( '{SITE_TITLE_JS}' ) #></div>
 										<svg role="img" aria-hidden="true" fill="none" xmlns="http://www.w3.org/2000/svg" class="close-button">
 											<path d="M12 13.0607L15.7123 16.773L16.773 15.7123L13.0607 12L16.773 8.28772L15.7123 7.22706L12 10.9394L8.28771 7.22705L7.22705 8.28771L10.9394 12L7.22706 15.7123L8.28772 16.773L12 13.0607Z" />
 										</svg>

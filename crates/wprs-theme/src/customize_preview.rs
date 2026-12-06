@@ -355,3 +355,58 @@ pub fn preview_settings_script<C: ThemeContext>(ctx: &mut C) -> Result<Vec<u8>, 
     );
     Ok(out.into_bytes())
 }
+
+/// `wp_customize_support_script()` (`wp-includes/theme.php`): the script contents passed to
+/// `wp_print_inline_script_tag()`. It toggles the `customize-support` body class, requiring
+/// CORS support when the admin and the front end are on different hosts.
+pub fn wp_customize_support_script(admin_url: &str, home_url: &str) -> Result<String, ThemeError> {
+    let host = |url: &str| match wprs_formatting::url_parse::wp_parse_url(url.as_bytes(), -1) {
+        Value::Array(parts) => parts
+            .get_bytes(b"host")
+            .map(|h| String::from_utf8_lossy(&h.to_string_bytes()).to_lowercase())
+            .unwrap_or_default(),
+        _ => String::new(),
+    };
+    let cross_domain = host(admin_url) != host(home_url);
+    let request = if cross_domain {
+        "\t\t\trequest = (function(){ var xhr = new XMLHttpRequest(); return ('withCredentials' in xhr); })();\n\t"
+    } else {
+        "\t\t\trequest = true;\n\t"
+    };
+    let buffered = format!(
+        "\t<script>\n\t\t(function() {{\n\t\t\tvar request, b = document.body, c = 'className', cs = 'customize-support', rcs = new RegExp('(^|\\\\s+)(no-)?'+cs+'(\\\\s+|$)');\n\n\t{request}\n\t\t\tb[c] = b[c].replace( rcs, ' ' );\n\t\t\t// The customizer requires postMessage and CORS (if the site is cross domain).\n\t\t\tb[c] += ( window.postMessage && request ? ' ' : ' no-' ) + cs;\n\t\t}}());\n\t</script>\n\t"
+    );
+    let contents = wprs_scripts::wp_remove_surrounding_empty_script_tags(&buffered)
+        .map_err(|e| ThemeError::Unsupported(e.to_string()))?;
+    Ok(format!("{contents}\n//# sourceURL=wp_customize_support_script"))
+}
+
+#[cfg(test)]
+mod customize_support_script_tests {
+    use super::wp_customize_support_script;
+
+    #[test]
+    fn same_domain_matches_wordpress() {
+        let expected = include_str!("customize_support.js");
+        assert_eq!(
+            wp_customize_support_script("http://example.com/wp-admin/", "http://EXAMPLE.com")
+                .unwrap(),
+            format!("{expected}\n//# sourceURL=wp_customize_support_script")
+        );
+    }
+
+    #[test]
+    fn cross_domain_matches_wordpress() {
+        // php -n: wp_customize_support_script() with admin_url() on example.com and
+        // home_url() on Other.example.org.
+        let expected = "\n\t\t(function() {\n\t\t\tvar request, b = document.body, c = 'className', cs = 'customize-support', rcs = new RegExp('(^|\\\\s+)(no-)?'+cs+'(\\\\s+|$)');\n\n\t\t\t\trequest = (function(){ var xhr = new XMLHttpRequest(); return ('withCredentials' in xhr); })();\n\t\n\t\t\tb[c] = b[c].replace( rcs, ' ' );\n\t\t\t// The customizer requires postMessage and CORS (if the site is cross domain).\n\t\t\tb[c] += ( window.postMessage && request ? ' ' : ' no-' ) + cs;\n\t\t}());\n\t\n//# sourceURL=wp_customize_support_script";
+        assert_eq!(
+            wp_customize_support_script(
+                "http://example.com/wp-admin/",
+                "http://Other.example.org"
+            )
+            .unwrap(),
+            expected
+        );
+    }
+}

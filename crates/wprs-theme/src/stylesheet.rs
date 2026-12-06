@@ -2806,6 +2806,12 @@ pub fn get_element_class_name(element: &str) -> String {
         .to_owned()
 }
 
+/// `wp_theme_get_element_class_name( $element )` (`wp-includes/theme.php`): the class name
+/// `WP_Theme_JSON` assigns to an element such as `button`, or `''`.
+pub fn wp_theme_get_element_class_name(element: &str) -> String {
+    get_element_class_name(element)
+}
+
 /// WP_Theme_JSON::get_custom_css() (deprecated in 6.7, still part of public API).
 pub fn get_custom_css(tree: &Value) -> Result<String, ThemeError> {
     let mut stylesheet = tree
