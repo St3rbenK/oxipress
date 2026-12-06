@@ -127,6 +127,16 @@ pub fn get_registered(name: &[u8]) -> Option<&'static BlockType> {
     });
     index.get(name).copied()
 }
+/// blocks.php::get_dynamic_block_names(): registered block types with a
+/// render callback, in registration order.
+pub fn get_dynamic_block_names() -> Vec<&'static str> {
+    registry()
+        .iter()
+        .filter(|block_type| block_type.dynamic)
+        .map(|block_type| block_type.name)
+        .collect()
+}
+
 pub fn all() -> &'static [BlockType] {
     registry()
 }

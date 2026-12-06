@@ -215,7 +215,7 @@ impl WpXmlrpcServer {
             "system.multicall" => self.multi_call(ctx, args),
 
             // Demo methods.
-            "demo.sayHello" => CallOutcome::Value(text("Hello!")),
+            "demo.sayHello" => self.sayHello(),
             "demo.addTwoNumbers" => self.add_two_numbers(&args),
 
             // MovableType discovery methods.
@@ -526,6 +526,12 @@ impl WpXmlrpcServer {
             Err(LoginFailure::Fault(_)) => Ok(false),
             Err(LoginFailure::Unsupported(e)) => Err(e),
         }
+    }
+
+    /// `wp_xmlrpc_server::sayHello()`.
+    #[allow(non_snake_case)]
+    fn sayHello(&self) -> CallOutcome {
+        CallOutcome::Value(text("Hello!"))
     }
 
     /// `wp_xmlrpc_server::addTwoNumbers( $args )`.

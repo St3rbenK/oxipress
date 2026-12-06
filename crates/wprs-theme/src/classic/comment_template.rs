@@ -43,7 +43,7 @@ pub fn comments_template<C: ThemeContext + 'static>(ctx: &mut C) -> Result<(), T
     if !(main.flags.is_single || main.flags.is_page) {
         return Ok(());
     }
-    let vars = c::build_query_vars(ctx, Some(&post))?;
+    let vars = c::build_comment_query_vars_from_block(ctx, Some(&post))?;
     let mut top_level_args = PhpArray::new();
     top_level_args.insert(Key::from_bytes(b"count".to_vec()), Value::Bool(true));
     top_level_args.insert(Key::from_bytes(b"orderby".to_vec()), Value::Bool(false));

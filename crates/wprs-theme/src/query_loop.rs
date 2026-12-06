@@ -116,7 +116,7 @@ fn int_list(value: &Value, what: &str) -> Result<Vec<i64>, ThemeError> {
 }
 
 /// blocks.php::build_query_vars_from_query_block.
-fn build_query_vars<C: ThemeContext>(ctx: &mut C, page: i64) -> Result<PhpArray, ThemeError> {
+fn build_comment_query_vars_from_block<C: ThemeContext>(ctx: &mut C, page: i64) -> Result<PhpArray, ThemeError> {
     let mut query = PhpArray::new();
     query.insert(key("post_type"), Value::String(b"post".to_vec()));
     query.insert(key("order"), Value::String(b"DESC".to_vec()));
@@ -273,7 +273,7 @@ pub fn build_query_vars_from_query_block<C: ThemeContext>(
     ctx: &mut C,
     page: i64,
 ) -> Result<PhpArray, ThemeError> {
-    build_query_vars(ctx, page)
+    build_comment_query_vars_from_block(ctx, page)
 }
 
 /// `new WP_Query( build_query_vars_from_query_block( $block, $page ) )`.
@@ -281,7 +281,7 @@ fn custom_query<C: ThemeContext>(
     ctx: &mut C,
     page: i64,
 ) -> Result<wprs_query::wp_query::WpQuery, ThemeError> {
-    let vars = build_query_vars(ctx, page)?;
+    let vars = build_comment_query_vars_from_block(ctx, page)?;
     let mut query = wprs_query::wp_query::WpQuery::default();
     query.query(ctx, vars)?;
     // update_post_caches() for the block query's posts.
@@ -866,7 +866,7 @@ fn decode_esc_url(url: &[u8]) -> Result<Vec<u8>, ThemeError> {
 }
 
 /// get_query_pagination_arrow.
-fn arrow<C: ThemeContext>(ctx: &mut C, next: bool) -> Option<Vec<u8>> {
+fn get_query_pagination_arrow<C: ThemeContext>(ctx: &mut C, next: bool) -> Option<Vec<u8>> {
     let kind = match context(ctx, "paginationArrow") {
         Some(Value::String(s)) => s,
         _ => return None,
@@ -1259,7 +1259,7 @@ pub fn pagination_link<C: ThemeContext>(ctx: &mut C, block: &Block) -> Result<Ve
     if label.is_empty() {
         attributes.extend([b" aria-label=\"".as_slice(), &label_text, b"\""].concat());
     }
-    if let Some(arrow) = arrow(ctx, next) {
+    if let Some(arrow) = get_query_pagination_arrow(ctx, next) {
         label = if next {
             [label, arrow].concat()
         } else {

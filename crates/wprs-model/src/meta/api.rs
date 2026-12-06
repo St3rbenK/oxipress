@@ -1625,6 +1625,25 @@ pub fn add_metadata<C: MetaApiContext>(
     Value::Int(mid)
 }
 
+/// wp-includes/comment.php::update_comment_meta( $comment_id, $meta_key, $meta_value,
+/// $prev_value ): update_metadata( 'comment', ... ).
+pub fn update_comment_meta<C: MetaApiContext>(
+    ctx: &mut C,
+    comment_id: &Value,
+    meta_key: &Value,
+    meta_value: Value,
+    prev_value: Value,
+) -> Value {
+    update_metadata(
+        ctx,
+        &Value::String(b"comment".to_vec()),
+        comment_id,
+        meta_key,
+        meta_value,
+        prev_value,
+    )
+}
+
 /// wp-includes/meta.php::update_metadata.
 pub fn update_metadata<C: MetaApiContext>(
     ctx: &mut C,

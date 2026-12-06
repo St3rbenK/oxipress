@@ -1568,6 +1568,16 @@ pub fn wp_get_script_tag<C: ScriptsContext>(
     Ok(html)
 }
 
+/// wp_print_script_tag( $attributes ): echo wp_get_script_tag( $attributes ) into `out`.
+pub fn wp_print_script_tag<C: ScriptsContext>(
+    ctx: &mut C,
+    attributes: Vec<(String, Value)>,
+    out: &mut Vec<u8>,
+) -> Result<(), ScriptError> {
+    out.extend(wp_get_script_tag(ctx, attributes)?);
+    Ok(())
+}
+
 /// wp_get_inline_script_tag( $data, $attributes ): the text goes in through
 /// WP_HTML_Tag_Processor::set_modifiable_text(), which applies the script
 /// type's escaping (and refuses data it cannot hold).

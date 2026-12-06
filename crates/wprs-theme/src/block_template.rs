@@ -51,7 +51,7 @@ fn autoembed(content: &[u8]) -> Result<(), ThemeError> {
 }
 
 /// _block_template_add_skip_link.
-fn add_skip_link<C: ThemeContext>(ctx: &mut C, html: Vec<u8>) -> Result<Vec<u8>, ThemeError> {
+fn _block_template_add_skip_link<C: ThemeContext>(ctx: &mut C, html: Vec<u8>) -> Result<Vec<u8>, ThemeError> {
     use wprs_html::tag_processor::{Attribute, AttributeValue, Query, TagProcessor};
     // The skip link is inserted at the start of the wp-site-blocks DIV tag.
     let insertion = html
@@ -158,5 +158,5 @@ pub fn template_html<C: ThemeContext>(ctx: &mut C, main: &WpQuery) -> Result<Vec
         b"</div>",
     ]
     .concat();
-    add_skip_link(ctx, html)
+    _block_template_add_skip_link(ctx, html)
 }

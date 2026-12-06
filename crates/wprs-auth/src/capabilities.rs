@@ -1820,6 +1820,34 @@ fn grant(allcaps: &mut PhpArray, cap: &[u8]) {
 fn granted(allcaps: &PhpArray, cap: &[u8]) -> bool {
     allcaps.get(&key(cap)).is_some_and(Value::to_bool)
 }
+/// capabilities.php::wp_maybe_grant_install_languages_cap( $allcaps ).
+pub fn wp_maybe_grant_install_languages_cap(allcaps: &mut PhpArray) {
+    if granted(allcaps, b"update_core")
+        || granted(allcaps, b"install_plugins")
+        || granted(allcaps, b"install_themes")
+    {
+        grant(allcaps, b"install_languages");
+    }
+}
+
+/// capabilities.php::wp_maybe_grant_resume_extensions_caps( $allcaps ).
+pub fn wp_maybe_grant_resume_extensions_caps(allcaps: &mut PhpArray) {
+    if granted(allcaps, b"activate_plugins") {
+        grant(allcaps, b"resume_plugins");
+    }
+    if granted(allcaps, b"switch_themes") {
+        grant(allcaps, b"resume_themes");
+    }
+}
+
+/// capabilities.php::wp_maybe_grant_site_health_caps( $allcaps, ... ) on a single
+/// site (multisite would also require a super admin).
+pub fn wp_maybe_grant_site_health_caps(allcaps: &mut PhpArray) {
+    if granted(allcaps, b"install_plugins") {
+        grant(allcaps, b"view_site_health_checks");
+    }
+}
+
 fn allcaps_callback<C: CapabilityContext + 'static>(
     accepted_args: i64,
     body: fn(&mut PhpArray),
@@ -1860,37 +1888,19 @@ pub fn register_defaults<C: CapabilityContext + 'static>(
         "user_has_cap",
         "wp_maybe_grant_install_languages_cap",
         1,
-        allcaps_callback(1, |allcaps| {
-            if granted(allcaps, b"update_core")
-                || granted(allcaps, b"install_plugins")
-                || granted(allcaps, b"install_themes")
-            {
-                grant(allcaps, b"install_languages");
-            }
-        }),
+        allcaps_callback(1, wp_maybe_grant_install_languages_cap),
     );
     registry.add(
         "user_has_cap",
         "wp_maybe_grant_resume_extensions_caps",
         1,
-        allcaps_callback(1, |allcaps| {
-            if granted(allcaps, b"activate_plugins") {
-                grant(allcaps, b"resume_plugins");
-            }
-            if granted(allcaps, b"switch_themes") {
-                grant(allcaps, b"resume_themes");
-            }
-        }),
+        allcaps_callback(1, wp_maybe_grant_resume_extensions_caps),
     );
     registry.add(
         "user_has_cap",
         "wp_maybe_grant_site_health_caps",
         1,
-        allcaps_callback(4, |allcaps| {
-            if granted(allcaps, b"install_plugins") {
-                grant(allcaps, b"view_site_health_checks");
-            }
-        }),
+        allcaps_callback(4, wp_maybe_grant_site_health_caps),
     );
     registry.add(
         "auth_post_meta_wp_pattern_sync_status_for_wp_block",

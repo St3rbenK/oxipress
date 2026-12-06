@@ -227,15 +227,18 @@ impl WpWidget {
         Value::Array(out)
     }
 
-    pub fn get_display_callback(&self) -> Value {
+    /// `WP_Widget::_get_display_callback()`: `array( $this, "display_callback" )`.
+    pub fn _get_display_callback(&self) -> Value {
         self.callback("display_callback")
     }
 
-    pub fn get_update_callback(&self) -> Value {
+    /// `WP_Widget::_get_update_callback()`: `array( $this, "update_callback" )`.
+    pub fn _get_update_callback(&self) -> Value {
         self.callback("update_callback")
     }
 
-    pub fn get_form_callback(&self) -> Value {
+    /// `WP_Widget::_get_form_callback()`: `array( $this, "form_callback" )`.
+    pub fn _get_form_callback(&self) -> Value {
         self.callback("form_callback")
     }
 
@@ -319,7 +322,7 @@ impl WpWidget {
             &self.id.to_string_bytes(),
             WidgetArgs {
                 name: &self.name,
-                callback: &self.get_display_callback(),
+                callback: &self._get_display_callback(),
                 options: &self.widget_options,
                 params: &[params(number.clone())],
             },
@@ -332,7 +335,7 @@ impl WpWidget {
         register_widget_update_callback(
             registry,
             &self.id_base,
-            &self.get_update_callback(),
+            &self._get_update_callback(),
             &control,
             &[params(Value::Int(-1))],
         );
@@ -341,7 +344,7 @@ impl WpWidget {
             registry,
             &self.id.to_string_bytes(),
             &self.name,
-            &self.get_form_callback(),
+            &self._get_form_callback(),
             &self.control_options,
             &[params(number.clone())],
         );

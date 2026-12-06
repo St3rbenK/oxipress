@@ -2297,6 +2297,11 @@ pub fn has_blocks(content: &[u8]) -> bool {
     wprs_php::contains_bytes(content, b"<!-- wp:")
 }
 
+/// blocks.php::block_version( $content ): 1 when the content holds blocks, else 0.
+pub fn block_version(content: &[u8]) -> i64 {
+    i64::from(has_blocks(content))
+}
+
 type Hook<C> = fn(&mut C, &[Value]) -> Result<Value, RenderError>;
 fn add<C: RenderContext + 'static>(
     registry: &mut Registry<C>,
@@ -3184,13 +3189,7 @@ pub fn register_defaults<C: RenderContext + 'static>(registry: &mut Registry<C>)
             let Some(Value::Array(c)) = a.first() else {
                 return Ok(Value::Array(PhpArray::new()));
             };
-            if matches!(c.get_bytes(b"postType"), Some(Value::String(t)) if t == b"wp_template") {
-                let mut context = c.clone();
-                context.remove_bytes(b"postId");
-                context.remove_bytes(b"postType");
-                return Ok(Value::Array(context));
-            }
-            Ok(Value::Array(c.clone()))
+            Ok(Value::Array(_block_template_render_without_post_block_context(c)))
         },
     );
     add(
@@ -3497,4 +3496,15 @@ mod fast_hooks_tests {
         );
         assert!(!FastHooks::detect(&mut ctx).all_default);
     }
+}
+
+/// block-template.php::_block_template_render_without_post_block_context( $context ):
+/// blocks inside a `wp_template` render without its `postId` and `postType`.
+pub fn _block_template_render_without_post_block_context(context: &PhpArray) -> PhpArray {
+    let mut context = context.clone();
+    if matches!(context.get_bytes(b"postType"), Some(Value::String(t)) if t == b"wp_template") {
+        context.remove_bytes(b"postId");
+        context.remove_bytes(b"postType");
+    }
+    context
 }

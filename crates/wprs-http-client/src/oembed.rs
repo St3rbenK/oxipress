@@ -535,7 +535,7 @@ impl WpOEmbed {
                     .first()
                     .map(|v| String::from_utf8_lossy(&v.to_string_bytes()).into_owned())
                     .unwrap_or_default();
-                match parse_xml_oembed(&body) {
+                match _parse_xml_body(&body) {
                     Some(data) => oembed_data_to_php(&data),
                     None => Value::Bool(false),
                 }
@@ -730,7 +730,7 @@ impl WpOEmbed {
         let body_str = String::from_utf8_lossy(body);
         Ok(match format {
             "json" => parse_json_oembed(&body_str),
-            "xml" => parse_xml_oembed(&body_str),
+            "xml" => _parse_xml_body(&body_str),
             _ => None,
         })
     }
@@ -921,7 +921,7 @@ pub fn parse_json_oembed(body: &str) -> Option<OEmbedData> {
 }
 
 /// `WP_oEmbed::_parse_xml` / `_parse_xml_body`: flat `<oembed>` XML without DOCTYPE.
-pub fn parse_xml_oembed(body: &str) -> Option<OEmbedData> {
+pub fn _parse_xml_body(body: &str) -> Option<OEmbedData> {
     let trimmed = body.trim();
     if trimmed.is_empty() || trimmed.to_ascii_uppercase().contains("<!DOCTYPE") {
         return None;
@@ -1394,13 +1394,13 @@ mod tests {
     #[test]
     fn test_parse_xml_oembed_rejects_doctype() {
         let xml = "<!DOCTYPE foo><oembed><type>photo</type></oembed>";
-        assert!(parse_xml_oembed(xml).is_none());
+        assert!(_parse_xml_body(xml).is_none());
     }
 
     #[test]
     fn test_parse_xml_oembed_cdata_and_entities() {
         let xml = "<oembed><type>rich</type><title>A &amp; B</title><html><![CDATA[<b>hi</b>]]></html></oembed>";
-        let parsed = parse_xml_oembed(xml).expect("valid xml");
+        let parsed = _parse_xml_body(xml).expect("valid xml");
         assert_eq!(parsed.get("type").and_then(Json::as_str), Some("rich"));
         assert_eq!(parsed.get("title").and_then(Json::as_str), Some("A & B"));
         assert_eq!(parsed.get("html").and_then(Json::as_str), Some("<b>hi</b>"));

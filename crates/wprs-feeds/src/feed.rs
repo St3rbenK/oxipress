@@ -900,15 +900,7 @@ fn trim_excerpt_direct<C: FeedContext>(
         let mut content = get_the_content_with(ctx, Some(b""), false, post, true)?;
         content = shortcodes::strip_shortcodes(ctx, &content)?;
         content = excerpt_remove_blocks(ctx, &content)?;
-        if wprs_php::contains_bytes(&content, b"data-fn=") {
-            content = pcre::preg_replace(
-                b"_<sup data-fn=\"[^\"]+\" class=\"[^\"]+\">\\s*<a href=\"[^\"]+\" id=\"[^\"]+\">\\d+</a>\\s*</sup>_",
-                b"",
-                &content,
-                None,
-            )?
-            .0;
-        }
+        content = excerpt_remove_footnotes(&content)?;
         let filtered = the_content_default_fast(ctx, content, false)?;
         let text_value = replace(&filtered, b"]]>", b"]]&gt;");
         let length = if !ctx.hooks().observes_filter("excerpt_length") {
@@ -2050,6 +2042,20 @@ pub fn _oembed_filter_feed_content(content: &[u8]) -> Vec<u8> {
     p.get_updated_html()
 }
 
+/// blocks.php::excerpt_remove_footnotes( $content ): strips footnote markers.
+pub fn excerpt_remove_footnotes(content: &[u8]) -> Result<Vec<u8>, pcre::PcreError> {
+    if !wprs_php::contains_bytes(content, b"data-fn=") {
+        return Ok(content.to_vec());
+    }
+    Ok(pcre::preg_replace(
+        b"_<sup data-fn=\"[^\"]+\" class=\"[^\"]+\">\\s*<a href=\"[^\"]+\" id=\"[^\"]+\">\\d+</a>\\s*</sup>_",
+        b"",
+        content,
+        None,
+    )?
+    .0)
+}
+
 /// formatting.php::wp_trim_excerpt for an empty raw excerpt.
 fn trim_excerpt_cb<C: FeedContext + 'static>(ctx: &mut C, a: &[Value]) -> Result<Value, FeedError> {
     let raw = arg(a);
@@ -2086,9 +2092,7 @@ fn trim_excerpt_cb<C: FeedContext + 'static>(ctx: &mut C, a: &[Value]) -> Result
         let mut content = get_the_content_with(ctx, Some(b""), false, &post, true)?;
         content = shortcodes::strip_shortcodes(ctx, &content)?;
         content = excerpt_remove_blocks(ctx, &content)?;
-        if wprs_php::contains_bytes(&content, b"data-fn=") {
-            content = pcre::preg_replace(b"_<sup data-fn=\"[^\"]+\" class=\"[^\"]+\">\\s*<a href=\"[^\"]+\" id=\"[^\"]+\">\\d+</a>\\s*</sup>_", b"", &content, None)?.0;
-        }
+        content = excerpt_remove_footnotes(&content)?;
         let filtered = if the_content_is_default(ctx) {
             the_content_default_fast(ctx, content, false)?
         } else {

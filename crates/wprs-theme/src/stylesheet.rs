@@ -1717,6 +1717,16 @@ struct VariationNode {
     selector: String,
 }
 
+/// script-loader.php::wp_filter_out_block_nodes( $nodes ): drops the nodes whose
+/// path goes through `blocks` (the `wp_theme_json_get_style_nodes` filter
+/// wp_enqueue_global_styles() adds when blocks load their styles separately).
+fn wp_filter_out_block_nodes(nodes: Vec<StyleNode>) -> Vec<StyleNode> {
+    nodes
+        .into_iter()
+        .filter(|node| !node.path.iter().any(|p| p == "blocks"))
+        .collect()
+}
+
 fn style_nodes(data: &Value) -> Result<Vec<StyleNode>, ThemeError> {
     style_nodes_with(data, false)
 }
@@ -2125,10 +2135,7 @@ pub fn global_base(data: &Value) -> Result<String, ThemeError> {
     if data.get("styles").is_some() {
         css.push_str(&root_layout(data)?);
         css.push_str(&body(data)?);
-        for node in style_nodes(data)? {
-            if node.path.iter().any(|p| p == "blocks") {
-                continue;
-            }
+        for node in wp_filter_out_block_nodes(style_nodes(data)?) {
             css.push_str(&styles_for_node(&node, data)?);
         }
     }
@@ -2148,10 +2155,7 @@ pub fn classic_global(data: &Value) -> Result<String, ThemeError> {
     if data.get("styles").is_some() {
         css.push_str(&root_layout_with(data, true)?);
         css.push_str(&body(data)?);
-        for node in style_nodes(data)? {
-            if node.path.iter().any(|p| p == "blocks") {
-                continue;
-            }
+        for node in wp_filter_out_block_nodes(style_nodes(data)?) {
             css.push_str(&styles_for_node(&node, data)?);
         }
     }

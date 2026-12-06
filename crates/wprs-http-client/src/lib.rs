@@ -528,6 +528,16 @@ fn apply_filtered_request_args(resolved: &mut ResolvedArgs, filtered: &Value) {
     }
 }
 
+/// `WP_Http::validate_redirects( $location )`: a redirect target must pass
+/// wp_http_validate_url(); the Requests exception becomes WP_Http's
+/// `http_request_failed` error.
+pub fn validate_redirects<C: HttpContext>(ctx: &mut C, location: &str) -> Result<(), HttpError> {
+    if wp_http_validate_url(ctx, location).is_none() {
+        return Err(HttpError::new("http_request_failed", "A valid URL was not provided."));
+    }
+    Ok(())
+}
+
 /// Port of `WP_Http::_get_first_available_transport( $args, $url = null )`.
 pub fn get_first_available_transport<C: HttpContext>(
     ctx: &mut C,
@@ -748,6 +758,10 @@ fn execute_request<C: HttpContext>(
         resolved.redirection -= 1;
 
         let redirect_location = make_absolute_url(loc_val.as_str(), &url);
+        // `requests.before_redirect`: WP_Http::validate_redirects when unsafe URLs are rejected.
+        if resolved.reject_unsafe_urls {
+            validate_redirects(ctx, &redirect_location)?;
+        }
         if resolved.method == "POST" && matches!(response.response.code, 302 | 303) {
             resolved.method = "GET".to_string();
             resolved.body = None;

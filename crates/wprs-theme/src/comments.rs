@@ -761,7 +761,8 @@ pub(crate) fn max_num_pages<C: ThemeContext>(
     })
 }
 
-pub(crate) fn build_query_vars<C: ThemeContext>(
+/// blocks.php::build_comment_query_vars_from_block( $block ) for an anonymous visitor.
+pub(crate) fn build_comment_query_vars_from_block<C: ThemeContext>(
     ctx: &mut C,
     post: Option<&Row>,
 ) -> Result<QueryVars, ThemeError> {
@@ -806,6 +807,32 @@ fn ids(rows: &[Row]) -> String {
         .join(",")
 }
 
+/// `WP_Comment_Query::fill_descendants( $comments )`: one query per level of the
+/// tree (the top-level query `base` without its parent clause), cached in
+/// 'comment-queries' and priming the 'comment' object cache; returns the
+/// top-level rows followed by each level's children.
+fn fill_descendants<C: ThemeContext>(
+    ctx: &mut C,
+    base: &str,
+    prefix: &str,
+    top: Vec<Row>,
+) -> Result<Vec<Row>, ThemeError> {
+    let mut all = top.clone();
+    let mut level = top;
+    while !level.is_empty() {
+        let child_sql = format!(
+            "{base} AND comment_parent IN ({}) {}",
+            ids(&level),
+            order(prefix)
+        );
+        let child_key = format!("query_comments_desc:{child_sql}");
+        let children = wprs_query::cache::cached_comment_rows(ctx, &child_key, &child_sql)?;
+        all.extend(children.iter().cloned());
+        level = children;
+    }
+    Ok(all)
+}
+
 /// WP_Comment_Query::get_comments with fill_descendants for 'threaded'.
 pub(crate) fn query_comments<C: ThemeContext>(
     ctx: &mut C,
@@ -843,21 +870,7 @@ pub(crate) fn query_comments<C: ThemeContext>(
             })
             .collect());
     }
-    // fill_descendants: one query per level of the tree, cached in
-    // 'comment-queries' and priming the 'comment' object cache.
-    let mut all = top.clone();
-    let mut level = top.clone();
-    while !level.is_empty() {
-        let child_sql = format!(
-            "{base} AND comment_parent IN ({}) {}",
-            ids(&level),
-            order(&prefix)
-        );
-        let child_key = format!("query_comments_desc:{child_sql}");
-        let children = wprs_query::cache::cached_comment_rows(ctx, &child_key, &child_sql)?;
-        all.extend(children.iter().cloned());
-        level = children;
-    }
+    let all = fill_descendants(ctx, &base, &prefix, top.clone())?;
     // Build the tree in the order the flat list was assembled.
     fn insert(threads: &mut [Thread], parent: &[u8], comment: &Row) -> bool {
         for thread in threads.iter_mut() {
@@ -1053,7 +1066,7 @@ pub fn template<C: ThemeContext>(ctx: &mut C, block: &Block) -> Result<Vec<u8>, 
     if content::post_password_required(ctx, &post) {
         return Ok(Vec::new());
     }
-    let vars = build_query_vars(ctx, Some(&post))?;
+    let vars = build_comment_query_vars_from_block(ctx, Some(&post))?;
     let mut threads = query_comments(ctx, &vars)?;
     if threads.is_empty() {
         return Ok(Vec::new());
@@ -2207,7 +2220,7 @@ pub fn pagination<C: ThemeContext>(
 }
 
 /// get_comments_pagination_arrow.
-fn arrow<C: ThemeContext>(ctx: &mut C, next: bool) -> Option<Vec<u8>> {
+fn get_comments_pagination_arrow<C: ThemeContext>(ctx: &mut C, next: bool) -> Option<Vec<u8>> {
     let kind = match context(ctx, "comments/paginationArrow") {
         Some(Value::String(s)) => s,
         _ => return None,
@@ -2400,12 +2413,12 @@ pub fn get_next_comments_link<C: ThemeContext>(
 pub fn previous<C: ThemeContext>(ctx: &mut C, block: &Block) -> Result<Vec<u8>, ThemeError> {
     let default_older = wprs_feeds::i18n::translate(ctx, "Older Comments")?;
     let mut label = label(ctx, block, default_older.as_bytes())?;
-    if let Some(arrow) = arrow(ctx, false) {
+    if let Some(arrow) = get_comments_pagination_arrow(ctx, false) {
         label = [arrow, label].concat();
     }
     require_unhooked(ctx, &["previous_comments_link_attributes"])?;
     let post = context_post(ctx);
-    let vars = build_query_vars(ctx, post.as_ref())?;
+    let vars = build_comment_query_vars_from_block(ctx, post.as_ref())?;
     if !is_singular(ctx) {
         return Ok(Vec::new());
     }
@@ -2436,11 +2449,11 @@ pub fn next<C: ThemeContext>(ctx: &mut C, block: &Block) -> Result<Vec<u8>, Them
     let Some(post) = context_post(ctx) else {
         return Ok(Vec::new());
     };
-    let vars = build_query_vars(ctx, Some(&post))?;
+    let vars = build_comment_query_vars_from_block(ctx, Some(&post))?;
     let max_page = max_num_pages(ctx, &vars)?;
     let default_newer = wprs_feeds::i18n::translate(ctx, "Newer Comments")?;
     let mut label = label(ctx, block, default_newer.as_bytes())?;
-    if let Some(arrow) = arrow(ctx, true) {
+    if let Some(arrow) = get_comments_pagination_arrow(ctx, true) {
         label.extend(arrow);
     }
     require_unhooked(ctx, &["next_comments_link_attributes"])?;
@@ -2500,7 +2513,7 @@ pub fn numbers<C: ThemeContext>(ctx: &mut C, block: &Block) -> Result<Vec<u8>, T
     let Some(post) = context_post(ctx) else {
         return Ok(Vec::new());
     };
-    let vars = build_query_vars(ctx, Some(&post))?;
+    let vars = build_comment_query_vars_from_block(ctx, Some(&post))?;
     let total = max_num_pages(ctx, &vars)?;
     let current = vars.paged.unwrap_or(0);
     if !is_singular(ctx) {
