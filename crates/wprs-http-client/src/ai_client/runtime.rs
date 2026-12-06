@@ -728,15 +728,7 @@ impl AbstractApiBasedModelMetadataDirectoryRuntime {
                 return Ok(out);
             }
         }
-        self.list_calls += 1;
-        if self.fail_on_list {
-            return Err(AiRuntimeError::generic("list models failed"));
-        }
-        let map: Vec<(String, RuntimeModelMeta)> = self
-            .models
-            .iter()
-            .map(|m| (m.id.clone(), m.clone()))
-            .collect();
+        let map = self.send_list_models_request()?;
         let serialized = serde_json::Value::Array(
             map.iter()
                 .map(|(_, m)| {
@@ -751,6 +743,23 @@ impl AbstractApiBasedModelMetadataDirectoryRuntime {
         self.cache
             .set_cache(Self::MODELS_CACHE_KEY, serialized, Some(86400), psr_cache);
         Ok(map)
+    }
+
+    /// `AbstractApiBasedModelMetadataDirectory::sendListModelsRequest()`: fetches the provider's
+    /// model list (map of model ID to metadata). The runtime directory serves its configured
+    /// model list instead of calling a provider API; `fail_on_list` simulates a failed request.
+    fn send_list_models_request(
+        &mut self,
+    ) -> Result<Vec<(String, RuntimeModelMeta)>, AiRuntimeError> {
+        self.list_calls += 1;
+        if self.fail_on_list {
+            return Err(AiRuntimeError::generic("list models failed"));
+        }
+        Ok(self
+            .models
+            .iter()
+            .map(|m| (m.id.clone(), m.clone()))
+            .collect())
     }
 
     /// `AbstractApiBasedModelMetadataDirectory::listModelMetadata()`.
@@ -839,11 +848,37 @@ impl AbstractApiProviderRuntime {
         }
     }
 
+    /// `AbstractProvider::createProviderMetadata()`.
+    fn create_provider_metadata(&mut self) -> RuntimeProviderMeta {
+        self.metadata_create_count += 1;
+        self.meta.clone()
+    }
+
+    /// `AbstractProvider::createProviderAvailability()`; returns how many availability
+    /// instances this provider has created.
+    fn create_provider_availability(&mut self) -> usize {
+        self.availability_create_count += 1;
+        self.availability_create_count
+    }
+
+    /// `AbstractProvider::createModelMetadataDirectory()`.
+    fn create_model_metadata_directory(&mut self) {
+        self.directory_create_count += 1;
+    }
+
+    /// `AbstractProvider::createModel( ModelMetadata $modelMetadata, ProviderMetadata $providerMetadata )`.
+    fn create_model(
+        model_meta: RuntimeModelMeta,
+        prov_meta: RuntimeProviderMeta,
+    ) -> AbstractApiBasedModelRuntime {
+        AbstractApiBasedModelRuntime::new(model_meta, prov_meta)
+    }
+
     /// `AbstractProvider::metadata()` (cached per provider class).
     pub fn metadata(&mut self) -> RuntimeProviderMeta {
         if !self.metadata_cached {
-            self.metadata_create_count += 1;
             self.metadata_cached = true;
+            return self.create_provider_metadata();
         }
         self.meta.clone()
     }
@@ -851,8 +886,8 @@ impl AbstractApiProviderRuntime {
     /// `AbstractProvider::availability()` (cached per provider class).
     pub fn availability_cached(&mut self) -> usize {
         if !self.availability_cached {
-            self.availability_create_count += 1;
             self.availability_cached = true;
+            return self.create_provider_availability();
         }
         self.availability_create_count
     }
@@ -862,10 +897,20 @@ impl AbstractApiProviderRuntime {
         &mut self,
     ) -> &mut AbstractApiBasedModelMetadataDirectoryRuntime {
         if !self.directory_cached {
-            self.directory_create_count += 1;
             self.directory_cached = true;
+            self.create_model_metadata_directory();
         }
         &mut self.directory
+    }
+
+    /// `ProviderRegistry::setHttpTransporterForProvider()`: hooks the transporter into the
+    /// provider's instances that use `WithHttpTransporterTrait`. Of those, the runtime provider
+    /// keeps state only on its model metadata directory (its availability is a counter and it
+    /// has no operations handler).
+    pub fn set_http_transporter_for_provider(&mut self, transporter_id: impl Into<String>) {
+        self.model_metadata_directory()
+            .transporter
+            .set_http_transporter(transporter_id);
     }
 
     /// `AbstractProvider::model( string $modelId, ?ModelConfig $modelConfig = null )`.
@@ -879,7 +924,7 @@ impl AbstractApiProviderRuntime {
         let model_meta = self
             .model_metadata_directory()
             .get_model_metadata(model_id, psr_cache)?;
-        let mut model = AbstractApiBasedModelRuntime::new(model_meta, prov_meta);
+        let mut model = Self::create_model(model_meta, prov_meta);
         if max_tokens.is_some() {
             model.set_config(max_tokens, None);
         }
@@ -1369,5 +1414,67 @@ impl PromptBuilderRuntime {
             self.candidate_count = Some(c);
         }
         Ok(self.generate_video_result()?.1)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn provider() -> AbstractApiProviderRuntime {
+        let model = RuntimeModelMeta {
+            id: "m1".into(),
+            name: "Model 1".into(),
+            capabilities: vec!["text_generation".into()],
+        };
+        AbstractApiProviderRuntime::new(
+            RuntimeProviderMeta {
+                id: "p".into(),
+                name: "P".into(),
+                base_url: "https://example.invalid/v1".into(),
+            },
+            AbstractApiBasedModelMetadataDirectoryRuntime::new("PDir", vec![model]),
+        )
+    }
+
+    #[test]
+    fn provider_instances_are_created_once() {
+        let mut p = provider();
+        p.metadata();
+        p.metadata();
+        assert_eq!(p.metadata_create_count, 1);
+        assert_eq!(p.availability_cached(), 1);
+        assert_eq!(p.availability_cached(), 1);
+        p.model_metadata_directory();
+        p.model_metadata_directory();
+        assert_eq!(p.directory_create_count, 1);
+    }
+
+    #[test]
+    fn model_uses_listed_metadata_and_caches_list_request() {
+        let mut p = provider();
+        let mut cache = SimpleCache::default();
+        let m = p.model("m1", Some(5), Some(&mut cache)).unwrap();
+        assert_eq!(m.metadata().id, "m1");
+        assert_eq!(m.provider_metadata().id, "p");
+        assert_eq!(m.get_config_max_tokens(), Some(5));
+        p.model("m1", None, Some(&mut cache)).unwrap();
+        assert_eq!(p.directory.list_calls, 1);
+        let err = p.model("nope", None, Some(&mut cache)).unwrap_err();
+        assert_eq!(
+            err.message,
+            "No model with ID nope was found in the provider"
+        );
+    }
+
+    #[test]
+    fn http_transporter_is_hooked_into_directory() {
+        let mut p = provider();
+        assert!(p.directory.transporter.get_http_transporter().is_err());
+        p.set_http_transporter_for_provider("t1");
+        assert_eq!(
+            p.directory.transporter.get_http_transporter().unwrap(),
+            "t1"
+        );
     }
 }

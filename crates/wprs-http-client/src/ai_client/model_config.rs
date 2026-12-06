@@ -323,7 +323,7 @@ impl ModelConfig {
         self.top_logprobs.map_or(Value::Null, Value::Int)
     }
 
-    pub fn set_function_declarations_raw(
+    pub fn set_function_declarations(
         &mut self,
         is_list: bool,
         decls: Vec<FunctionDeclaration>,
@@ -860,7 +860,7 @@ impl ModelConfig {
             for (_, item) in items.iter() {
                 decls.push(FunctionDeclaration::from_array(item)?);
             }
-            cfg.set_function_declarations_raw(is_list, decls)?;
+            cfg.set_function_declarations(is_list, decls)?;
         }
         if let Some(v) = get(b"webSearch") {
             cfg.set_web_search(WebSearch::from_array(v)?);

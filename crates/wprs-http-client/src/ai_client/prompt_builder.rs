@@ -403,7 +403,7 @@ impl PromptBuilder {
                 )
             })?);
         }
-        self.model_config.set_function_declarations_raw(true, decls)
+        self.model_config.set_function_declarations(true, decls)
     }
 
     pub fn using_presence_penalty(&mut self, args: &[Value]) -> Result<(), Thrown> {
