@@ -1047,8 +1047,16 @@ fn render(
     ));
     out.push_str("\t\t<input type=\"hidden\" name=\"orderby\" value=\"\" />\n\t\t<input type=\"hidden\" name=\"order\" value=\"\" />\n\t</form>\n\n\t<form method=\"post\">\n\t\t");
     out.push_str(&display(ctx, rows, total, per_page, hidden, k)?);
+    out.push_str(embed_scripts());
     out.push_str("\t</form>\n</div>\n\n");
     Ok(out)
+}
+
+/// `WP_Privacy_Requests_Table::embed_scripts()`: the export and erase
+/// screens call it after `display()`; since 5.1 the table prints nothing
+/// there (privacy-tools.js is enqueued instead).
+fn embed_scripts() -> &'static str {
+    ""
 }
 
 fn display(

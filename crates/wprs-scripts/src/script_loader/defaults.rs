@@ -34,16 +34,18 @@ pub struct ScriptData {
     pub secure: bool,
 }
 
-/// wp_default_scripts / wp_default_packages_scripts after `init`.
-pub fn scripts(data: &ScriptData) -> Result<Dependencies, ScriptError> {
-    let mut s = Dependencies::new(
-        Kind::Scripts,
-        &data.base_url,
-        &data.version,
-        &["/wp-admin/js/", "/wp-includes/js/"],
-    );
+/// `wp_default_packages( $scripts )` for the login and installer registry:
+/// only `wp_default_packages_scripts()`. The vendor, development and TinyMCE
+/// scripts are not part of these screens' dependency closures, and the
+/// inline scripts need `init`, which has not fired there.
+fn wp_default_packages(s: &mut Dependencies) {
+    wp_default_packages_scripts(s);
+}
+
+/// `wp_default_packages_scripts( $scripts )`: the `wp-*` package scripts
+/// (from script-loader-packages.php) these screens load.
+fn wp_default_packages_scripts(s: &mut Dependencies) {
     let v = |version: &str| Ver::Text(version.into());
-    // wp_default_packages_scripts.
     s.add(Dependency::new(
         "wp-a11y",
         Some("/wp-includes/js/dist/a11y.min.js"),
@@ -79,6 +81,18 @@ pub fn scripts(data: &ScriptData) -> Result<Dependencies, ScriptError> {
         "wp.i18n.setLocaleData( { 'text direction\\u0004ltr': [ 'ltr' ] } );",
         true,
     );
+}
+
+/// wp_default_scripts / wp_default_packages_scripts after `init`.
+pub fn scripts(data: &ScriptData) -> Result<Dependencies, ScriptError> {
+    let mut s = Dependencies::new(
+        Kind::Scripts,
+        &data.base_url,
+        &data.version,
+        &["/wp-admin/js/", "/wp-includes/js/"],
+    );
+    let v = |version: &str| Ver::Text(version.into());
+    wp_default_packages(&mut s);
     // wp_default_scripts.
     s.add(Dependency::new(
         "clipboard",

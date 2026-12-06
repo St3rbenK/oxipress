@@ -239,7 +239,7 @@ pub(crate) fn discussion_prepare(
         "<p>This screen provides many options for controlling the management and display of comments and links to your posts/pages. So many, in fact, they will not all fit here! :) Use the documentation links to get information on what each discussion setting does.</p><p>You must click the Save Changes button at the bottom of the screen for new settings to take effect.</p>".into(),
     ));
     // options_discussion_add_js on admin_print_footer_scripts.
-    admin.footer_scripts.push_str("\t<script>\n\t(function($){\n\t\tvar parent = $( '#show_avatars' ),\n\t\t\tchildren = $( '.avatar-settings' );\n\t\tparent.on( 'change', function(){\n\t\t\tchildren.toggleClass( 'hide-if-js', ! this.checked );\n\t\t});\n\t})(jQuery);\n\t</script>\n\t");
+    admin.footer_scripts.push_str(options_discussion_add_js());
     Ok(Ok(()))
 }
 
@@ -621,4 +621,10 @@ pub(crate) fn writing_render(ctx: &mut Ctx) -> Result<String> {
     }
     out.push_str("\n\n<p class=\"submit\"><input type=\"submit\" name=\"submit\" id=\"submit\" class=\"button button-primary\" value=\"Save Changes\"  /></p>\n</form>\n</div>\n\n");
     Ok(out)
+}
+
+/// options.php::options_discussion_add_js(): toggles the avatar settings
+/// rows with the "Show Avatars" checkbox.
+fn options_discussion_add_js() -> &'static str {
+    "\t<script>\n\t(function($){\n\t\tvar parent = $( '#show_avatars' ),\n\t\t\tchildren = $( '.avatar-settings' );\n\t\tparent.on( 'change', function(){\n\t\t\tchildren.toggleClass( 'hide-if-js', ! this.checked );\n\t\t});\n\t})(jQuery);\n\t</script>\n\t"
 }

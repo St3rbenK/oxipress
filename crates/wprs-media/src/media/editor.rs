@@ -1025,15 +1025,22 @@ impl Editor {
         if self.width() == max_w && self.height() == max_h {
             return Ok(());
         }
+        self.image = self._resize(max_w, max_h, crop)?;
+        self.update_size(None, None);
+        Ok(())
+    }
+
+    /// `WP_Image_Editor_GD::_resize( $max_w, $max_h, $crop )`: the resized
+    /// copy of the image, or the `error_getting_dimensions` error when
+    /// image_resize_dimensions() finds no valid target size.
+    fn _resize(&self, max_w: i64, max_h: i64, crop: Crop) -> Result<::image::DynamicImage, MediaError> {
         let Some(dims) = resize_dimensions_crop(self.width(), self.height(), max_w, max_h, crop)
         else {
             return Err(MediaError::Io(
                 "Could not calculate resized image dimensions".into(),
             ));
         };
-        self.image = self.resized(dims);
-        self.update_size(None, None);
-        Ok(())
+        Ok(self.resized(dims))
     }
 
     /// WP_Image_Editor::rotate( $angle ): counter-clockwise by `$angle` degrees.

@@ -2906,14 +2906,7 @@ pub(crate) fn wp_get_missing_image_subsizes(ctx: &mut Ctx, attachment_id: i64) -
     let raw_meta = wprs_theme::attachment::wp_get_attachment_metadata(ctx, attachment_id)
         .ok()
         .flatten();
-    let registered: Vec<(&str, i64, i64, bool)> = vec![
-        ("thumbnail", 150, 150, true),
-        ("medium", 300, 300, false),
-        ("medium_large", 768, 0, false),
-        ("large", 1024, 1024, false),
-        ("1536x1536", 1536, 1536, false),
-        ("2048x2048", 2048, 2048, false),
-    ];
+    let registered = core_image_sizes();
     let make_size_arr = |w: i64, h: i64, crop: bool| -> Value {
         let mut a = PhpArray::new();
         a.insert(key("width"), Value::Int(w));
@@ -3014,14 +3007,7 @@ pub(crate) fn wp_generate_attachment_metadata(
                 &[Value::Array(imgsize), text(file), Value::Int(attachment_id)],
             );
             let mut new_sizes = PhpArray::new();
-            for (name, w, h, crop) in [
-                ("thumbnail", 150, 150, true),
-                ("medium", 300, 300, false),
-                ("medium_large", 768, 0, false),
-                ("large", 1024, 1024, false),
-                ("1536x1536", 1536, 1536, false),
-                ("2048x2048", 2048, 2048, false),
-            ] {
+            for (name, w, h, crop) in core_image_sizes() {
                 let mut s = PhpArray::new();
                 s.insert(key("width"), Value::Int(w));
                 s.insert(key("height"), Value::Int(h));
@@ -3186,4 +3172,26 @@ pub(crate) fn image_resource_op(op: &str, args: &[serde_json::Value]) -> Value {
     res.insert(key("h"), Value::Int(oh as i64));
     res.insert(key("pixels"), Value::Array(pixels));
     Value::Array(res)
+}
+
+/// `_wp_add_additional_image_sizes()`: the 2x medium_large and 2x large
+/// sizes core registers with add_image_size() on `init`.
+fn _wp_add_additional_image_sizes(sizes: &mut Vec<(&'static str, i64, i64, bool)>) {
+    // 2x medium_large size.
+    sizes.push(("1536x1536", 1536, 1536, false));
+    // 2x large size.
+    sizes.push(("2048x2048", 2048, 2048, false));
+}
+
+/// wp_get_registered_image_subsizes() with the default size options: the
+/// four option-backed sizes, then the additional sizes.
+fn core_image_sizes() -> Vec<(&'static str, i64, i64, bool)> {
+    let mut sizes = vec![
+        ("thumbnail", 150, 150, true),
+        ("medium", 300, 300, false),
+        ("medium_large", 768, 0, false),
+        ("large", 1024, 1024, false),
+    ];
+    _wp_add_additional_image_sizes(&mut sizes);
+    sizes
 }
