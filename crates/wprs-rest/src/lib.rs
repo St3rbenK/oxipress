@@ -347,6 +347,32 @@ pub trait RestContext:
     fn generic_ping(&mut self) -> Result<(), String> {
         Err("the generic_ping cron callback".into())
     }
+    /// The multisite core callbacks on `transition_post_status`
+    /// (`_update_blog_date_on_post_publish`,
+    /// `_update_posts_count_on_transition_post_status`); none on single site.
+    fn ms_transition_post_status(&mut self, new_status: &[u8], old_status: &[u8], post_type: &[u8]) {
+        let _ = (new_status, old_status, post_type);
+    }
+    /// The multisite core callback on `delete_post`
+    /// (`_update_blog_date_on_post_delete`); none on single site.
+    fn ms_delete_post(&mut self, post_id: i64) {
+        let _ = post_id;
+    }
+    /// The multisite core callback on `after_delete_post`
+    /// (`_update_posts_count_on_delete`); none on single site.
+    fn ms_after_delete_post(&mut self, post_status: &[u8], post_type: &[u8]) {
+        let _ = (post_status, post_type);
+    }
+    /// The multisite core callback on `deleted_user`
+    /// (`wp_delete_signup_on_user_delete`); none on single site.
+    fn ms_deleted_user(&mut self, user_login: &[u8]) {
+        let _ = user_login;
+    }
+    /// `wp_update_network_counts()` for the multisite `update_network_counts`
+    /// cron event.
+    fn update_network_counts(&mut self) -> Result<(), String> {
+        Err("the update_network_counts cron event".into())
+    }
     /// l10n.php::get_available_languages() (WP_LANG_DIR `.mo` files).
     fn available_languages(&mut self) -> Result<Vec<Vec<u8>>, String> {
         Err("get_available_languages".into())

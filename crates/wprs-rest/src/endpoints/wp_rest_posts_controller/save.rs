@@ -1733,6 +1733,7 @@ fn transition_post_status<C: RestContext>(
     // _transition_post_status: GUID reset, private_to_published, the
     // lastpost* and post-count caches, and the future-post cron hook.
     crate::post_api_writes::_transition_post_status(ctx, new, old, id)?;
+    ctx.ms_transition_post_status(new, old, ty.name.as_bytes());
     // _update_term_count_on_transition_post_status.
     if new != old && (new == b"publish") != (old == b"publish") {
         for (taxonomy, _) in ty.taxonomies {

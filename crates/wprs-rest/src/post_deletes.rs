@@ -291,6 +291,7 @@ pub(crate) fn trash<C: RestContext>(
             crate::post_save::update_term_count(ctx, &tt_ids, taxonomy)?;
         }
     }
+    ctx.ms_transition_post_status(b"trash", &previous, ty.name.as_bytes());
     // wp_insert_post(): a post without categories gets the default one
     // (an auto-draft had none; the trashed post is no longer one).
     for hook in [
@@ -720,6 +721,13 @@ pub(crate) fn delete_rows<C: RestContext>(ctx: &mut C, id: i64) -> Result<(), Re
         _ => Vec::new(),
     };
     let post_type = String::from_utf8_lossy(&post_type).into_owned();
+    let post_status = match &post_value {
+        Value::Object { properties, .. } => properties
+            .get(&wprs_php::Key::from_bytes(b"post_status".to_vec()))
+            .map(Value::to_string_bytes)
+            .unwrap_or_default(),
+        _ => Vec::new(),
+    };
     // Each revision goes through wp_delete_post() too, firing these hooks
     // for the revision first; only the post's own firing is ported.
     if !ctx
@@ -826,6 +834,7 @@ pub(crate) fn delete_rows<C: RestContext>(ctx: &mut C, id: i64) -> Result<(), Re
                 "DELETE FROM {prefix}postmeta WHERE post_id = {id}"
             ))?;
             crate::term_writes::delete_post_menu_items(ctx, id)?;
+            ctx.ms_delete_post(id);
             wprs_hooks::do_action(ctx, "delete_post", &both(id, &post_value));
             wprs_hooks::do_action(
                 ctx,
@@ -849,6 +858,7 @@ pub(crate) fn delete_rows<C: RestContext>(ctx: &mut C, id: i64) -> Result<(), Re
             );
         }
     }
+    ctx.ms_after_delete_post(&post_status, post_type.as_bytes());
     wprs_hooks::do_action(ctx, "after_delete_post", &both(post, &post_value));
     Ok(())
 }

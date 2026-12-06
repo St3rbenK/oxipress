@@ -162,8 +162,15 @@ pub fn wp_delete_user<C: RestContext>(
             "DELETE FROM `{p}usermeta` WHERE `umeta_id` = {mid}"
         ))?;
     }
+    let user_login = ctx
+        .query_column(&format!("SELECT user_login FROM `{p}users` WHERE `ID` = {id}"))?
+        .into_iter()
+        .next()
+        .unwrap_or_default();
     ctx.query_rows(&format!("DELETE FROM `{p}users` WHERE `ID` = {id}"))?;
-    // deleted_user: wp_maybe_update_user_counts (10).
+    // deleted_user: wp_maybe_update_user_counts (10), and on multisite
+    // wp_delete_signup_on_user_delete (10).
     wprs_model::user::maybe_update_user_counts(ctx).map_err(crate::users_create::format_error)?;
+    ctx.ms_deleted_user(&user_login);
     Ok(true)
 }

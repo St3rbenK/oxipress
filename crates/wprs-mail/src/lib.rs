@@ -56,6 +56,11 @@ pub trait MailContext: HookContext {
     fn mail_time(&mut self) -> i64;
     /// `$_SERVER['SERVER_NAME']`, for the Message-ID host.
     fn server_name(&self) -> Vec<u8>;
+    /// The `$phpmailer->Hostname` core's `phpmailer_init` callbacks set
+    /// (multisite's `fix_phpmailer_messageid()`); none on single site.
+    fn phpmailer_hostname(&mut self) -> Option<Vec<u8>> {
+        None
+    }
 }
 
 fn key(name: &str) -> Key {
@@ -470,7 +475,7 @@ pub fn wp_mail<C: MailContext>(
     let mut random = [0u8; 32];
     getrandom::fill(&mut random).map_err(|_| MailError::Context("random source".into()))?;
     let unique_id = phpmailer::generate_id(&random);
-    let host = ctx.server_name();
+    let host = ctx.phpmailer_hostname().unwrap_or_else(|| ctx.server_name());
     let host = if host.is_empty() {
         b"localhost.localdomain".to_vec()
     } else {

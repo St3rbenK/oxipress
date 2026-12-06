@@ -345,6 +345,7 @@ const PORTED_HOOKS: &[&str] = &[
     "wp_update_comment_type_batch",
     "wp_split_shared_term_batch",
     "wp_update_user_counts",
+    "update_network_counts",
     "do_pings",
     "importer_scheduled_cleanup",
     "upgrader_scheduled_cleanup",
@@ -1015,6 +1016,9 @@ fn run_event<C: RestContext + wprs_options::transients::TransientCleanupContext>
                 "wp_update_user_counts",
                 &Value::Array(PhpArray::new()),
             )?;
+        }
+        "update_network_counts" => {
+            ctx.update_network_counts().map_err(RestError::Unsupported)?;
         }
         "do_pings" => {
             do_all_pingbacks_and_enclosures(ctx)?;
