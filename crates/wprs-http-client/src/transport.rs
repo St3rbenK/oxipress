@@ -333,7 +333,12 @@ fn send_over_tcp<C: HttpContext>(
     }
     if !args.cookies.is_empty()
         && !has_header("cookie")
-        && let Some(cookie_hdr) = build_cookie_header(&args.cookies, url)
+        && let Some(cookie_hdr) = build_cookie_header(
+            &crate::class_wp_http_compat::WpHttpCompat::normalize_cookies(
+                args.cookies.iter().cloned().map(crate::class_wp_http_compat::CookieArg::Cookie),
+            ),
+            url,
+        )
     {
         req_buf.push_str(&format!("Cookie: {cookie_hdr}\r\n"));
     }

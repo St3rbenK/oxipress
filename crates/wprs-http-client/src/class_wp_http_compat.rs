@@ -18,10 +18,42 @@ pub struct ProcessedHeaders {
     pub cookies: Vec<WpHttpCookie>,
 }
 
+/// One entry of a request's `cookies` argument: a `WP_Http_Cookie` object, or a
+/// scalar value keyed by the cookie name.
+#[derive(Debug, Clone)]
+pub enum CookieArg {
+    Cookie(WpHttpCookie),
+    Scalar { name: String, value: String },
+}
+
 /// Rust port of the remaining `WP_Http` helper methods.
 pub struct WpHttpCompat;
 
 impl WpHttpCompat {
+    /// `WP_Http::normalize_cookies( $cookies )`: the cookies as a Requests
+    /// cookie jar, keyed by name. A later cookie with the same name replaces an
+    /// earlier one in place (PHP array assignment); a scalar becomes a
+    /// host-only cookie with no attributes (the `WpOrg\Requests\Cookie` defaults).
+    pub fn normalize_cookies(cookies: impl IntoIterator<Item = CookieArg>) -> Vec<WpHttpCookie> {
+        let mut jar: Vec<WpHttpCookie> = Vec::new();
+        for cookie in cookies {
+            let cookie = match cookie {
+                CookieArg::Cookie(cookie) => cookie,
+                CookieArg::Scalar { name, value } => WpHttpCookie {
+                    name,
+                    value,
+                    host_only: true,
+                    ..WpHttpCookie::default()
+                },
+            };
+            match jar.iter_mut().find(|c| c.name == cookie.name) {
+                Some(slot) => *slot = cookie,
+                None => jar.push(cookie),
+            }
+        }
+        jar
+    }
+
     /// `WP_Http::processResponse( $response )`
     pub fn process_response(response: &str) -> (String, String) {
         match response.split_once("\r\n\r\n") {
@@ -210,5 +242,29 @@ impl WpHttpCompat {
             ));
         }
         wp_remote_request(ctx, url, args)
+    }
+}
+
+#[cfg(test)]
+mod normalize_cookies_tests {
+    use super::*;
+
+    #[test]
+    fn later_names_replace_in_place_and_scalars_are_host_only() {
+        let first = WpHttpCookie {
+            name: "a".into(),
+            value: "1".into(),
+            path: Some("/x".into()),
+            ..WpHttpCookie::default()
+        };
+        let jar = WpHttpCompat::normalize_cookies([
+            CookieArg::Cookie(first),
+            CookieArg::Scalar { name: "b".into(), value: "2".into() },
+            CookieArg::Scalar { name: "a".into(), value: "3".into() },
+        ]);
+        assert_eq!(jar.len(), 2);
+        assert_eq!((jar[0].name.as_str(), jar[0].value.as_str()), ("a", "3"));
+        assert!(jar[0].host_only && jar[0].path.is_none());
+        assert_eq!((jar[1].name.as_str(), jar[1].value.as_str()), ("b", "2"));
     }
 }
