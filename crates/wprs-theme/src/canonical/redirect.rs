@@ -647,7 +647,9 @@ pub fn redirect_canonical<C: ThemeContext>(
     if host.is_empty() {
         return unsupported("canonical request without Host");
     }
-    let requested = [b"http://".as_slice(), &host, &ctx.request_uri()].concat();
+    // canonical.php: $requested_url = is_ssl() ? 'https://' : 'http://';
+    let scheme: &[u8] = if ctx.request_is_ssl() { b"https://" } else { b"http://" };
+    let requested = [scheme, &host, &ctx.request_uri()].concat();
     let mut immediate = None;
     let target = canonical_url(ctx, main, &requested, &mut immediate)?;
     // An old feed file redirects at once: wp_redirect( ..., 301 ); die().

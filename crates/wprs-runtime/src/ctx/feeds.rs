@@ -13,6 +13,9 @@ impl wprs_feeds::FeedContext for Ctx {
     fn request_uri(&self) -> Vec<u8> {
         self.request_uri.clone()
     }
+    fn request_is_ssl(&self) -> bool {
+        Ctx::is_ssl(self)
+    }
     fn request_host(&self) -> Vec<u8> {
         self.request_host.clone()
     }

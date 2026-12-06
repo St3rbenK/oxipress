@@ -444,12 +444,12 @@ fn wp_logo(admin: &str) -> Item {
             Item::new(
                 "support-forums",
                 "GitHub",
-                "https://github.com/cullenwebber/wprs",
+                "https://github.com/oxipress/oxipress",
             ),
             Item::new(
                 "feedback",
                 "Issues",
-                "https://github.com/cullenwebber/wprs/issues",
+                "https://github.com/oxipress/oxipress/issues",
             ),
         ],
     )

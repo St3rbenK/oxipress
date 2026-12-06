@@ -43,7 +43,7 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry \
     mkdir -p /srv/bin /srv/stage/wp-content; \
     used_prebuilt=0; \
     if [ "${BUILD_FROM_SOURCE}" != "1" ] && [ -n "${WPRS_PREBUILT_VERSION}" ] && [ -n "${rel_arch}" ]; then \
-      url="https://github.com/cullenwebber/wprs/releases/download/v${WPRS_PREBUILT_VERSION}/wprs-${WPRS_PREBUILT_VERSION}-linux-${rel_arch}.tar.gz"; \
+      url="https://github.com/oxipress/oxipress/releases/download/v${WPRS_PREBUILT_VERSION}/wprs-${WPRS_PREBUILT_VERSION}-linux-${rel_arch}.tar.gz"; \
       if curl -fsSL --retry 2 --max-time 60 "${url}" -o /tmp/wprs-prebuilt.tar.gz 2>/dev/null; then \
         mkdir -p /tmp/wprs-prebuilt \
         && tar -xzf /tmp/wprs-prebuilt.tar.gz --strip-components=1 -C /tmp/wprs-prebuilt \

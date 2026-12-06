@@ -810,22 +810,47 @@ fn resource_hints<C: ThemeContext>(ctx: &mut C) -> Result<(), ThemeError> {
     // ported queues, and that host is never hinted.
     let site = page::option(ctx, "siteurl")?;
     let state = assets(ctx);
-    let external = state
+    // wp_dependencies_unique_hosts(): external hosts of the enqueued assets
+    // become <link rel='dns-prefetch'>, as in PHP's wp_resource_hints().
+    let srcs: Vec<Vec<u8>> = state
         .styles
         .registered
         .iter()
         .filter(|s| state.styles.queue.contains(&s.handle))
-        .filter_map(|s| s.src.as_ref())
+        .filter_map(|s| s.src.clone())
         .chain(
             state
                 .scripts
                 .iter()
                 .filter(|s| state.script_queue.contains(&s.handle))
-                .filter_map(|s| s.src.as_ref()),
+                .filter_map(|s| s.src.clone()),
         )
-        .any(|src| src.starts_with(b"http") && !src.starts_with(&site));
-    if external {
-        return unsupported("resource hints for external hosts");
+        .collect();
+    let mut hosts: Vec<Vec<u8>> = Vec::new();
+    for src in srcs {
+        if !src.starts_with(b"http") || src.starts_with(&site) {
+            continue;
+        }
+        let Some(start) = src.windows(2).position(|w| w == b"//").map(|i| i + 2) else {
+            continue;
+        };
+        let host: Vec<u8> = src[start..]
+            .iter()
+            .take_while(|&&b| b != b'/' && b != b'?' && b != b'#')
+            .copied()
+            .collect();
+        if !host.is_empty() && !hosts.contains(&host) {
+            hosts.push(host);
+        }
+    }
+    let mut out = Vec::new();
+    for host in hosts {
+        out.extend_from_slice(b"<link rel='dns-prefetch' href='//");
+        out.extend_from_slice(&host);
+        out.extend_from_slice(b"' />\n");
+    }
+    if !out.is_empty() {
+        echo(ctx, out);
     }
     Ok(())
 }
@@ -942,7 +967,17 @@ fn shortlink_wp_head<C: ThemeContext>(ctx: &mut C) -> Result<(), ThemeError> {
         .has("wp_head", Some("rel_canonical"), None)
         .to_bool()
     {
-        return unsupported("wp_head without rel_canonical");
+        // A SEO plugin removed rel_canonical (remove_action); the shortlink
+        // is still printed on its own, as in WordPress.
+        let main = main_query(ctx)?;
+        let queried = queried(ctx, &main)?;
+        let links = page::canonical_and_shortlink(ctx, &main, &queried)?;
+        let links = String::from_utf8_lossy(&links).into_owned();
+        let shortlink: String = links
+            .split_inclusive('\n')
+            .filter(|l| l.contains("shortlink"))
+            .collect();
+        echo(ctx, shortlink);
     }
     Ok(())
 }

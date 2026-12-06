@@ -523,11 +523,20 @@ fn attachment_metadata<C: FeedContext>(
         attachment_id,
         b"_wp_attachment_metadata",
     )?;
-    let value = stored.map_or(Value::Bool(false), |v| wprs_php::storage::decode_stored(&v));
+    // WPRS stores JSON; rows copied from a PHP WordPress keep serialize().
+    let value = stored.map_or(Value::Bool(false), |v| match wprs_php::storage::decode_stored(&v) {
+        Value::String(raw) => wprs_php::storage::maybe_unserialize_php(&raw),
+        decoded => decoded,
+    });
     match value {
         Value::Array(meta) if !meta.is_empty() => Ok(Some(meta)),
         value if !value.to_bool() => Ok(None),
-        _ => unsupported("non-array attachment metadata"),
+        // WordPress itself only reads a non-array as "no metadata"; failing
+        // the whole page here broke every template that lists the image.
+        _ => {
+            eprintln!("wprs: [media] attachment {attachment_id} metadata is not an array; ignoring it");
+            Ok(None)
+        }
     }
 }
 

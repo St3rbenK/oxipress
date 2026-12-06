@@ -1,13 +1,41 @@
-<p align="center"><img src="docs/logo.png" width="440" alt="WPRS Logo"></p>
+<h1 align="center">Oxipress</h1>
+<p align="center"><b>WordPress, rewritten in Rust.</b> One native binary, no PHP, same database, same admin, same themes.</p>
+<p align="center">
+  <a href="https://oxipress.github.io/">Development status</a> ·
+  <a href="https://oxipress.github.io/#roadmap">Roadmap</a> ·
+  <a href="https://github.com/oxipress/oxipress-go">Go edition (experimental)</a>
+</p>
 
 ## About
 
-WPRS (`wprs`) is a standalone, native Rust CMS compiled into a single binary. No PHP or PHP-FPM required.
+Oxipress is a native Rust CMS that targets WordPress **7.1.5** (the code base
+currently matches 7.1.4; the 7.1.5 maintenance changes are being ported). It
+reads and writes a regular WordPress database, serves the same front end, REST API,
+XML-RPC and wp-admin, and runs as a single binary without PHP or PHP-FPM.
 
-- **Publishing & Admin**: full admin dashboard, Block Editor, Site Editor, Media Library, multisite, scheduled tasks (cron), RSS/Atom feeds, XML sitemaps, WXR import/export, and bundled themes (TT25, TT24, TT23, TT21).
-- **APIs & CLI**: 257 REST API routes, Application Passwords, 77 XML-RPC methods, and a built-in CLI (`wprs wp`).
-- **Storage**: MySQL, MariaDB, PostgreSQL/Neon, or embedded SQLite; media uploads to local disk, S3/R2, or Vercel Blob.
-- **Built-in speed & extensions**: in-memory DB and HTTP caches (auto-invalidated on writes), Brotli/Gzip, `wprs-sdk`, WPRS-CF (structured custom fields), and WPRS Security (custom login URL, XML-RPC block, brute-force lockouts).
+Oxipress started from [WPRS](https://github.com/oxipress/oxipress) by Cullen
+Webber and is developed as an independent project (see [NOTICE](NOTICE)). The
+live migration status (how much of WordPress PHP already has a Rust
+counterpart, what still answers `501 Not Implemented`, and what changed in
+WordPress since our baseline) is published at
+**<https://oxipress.github.io/>**, generated from this repository on every push.
+
+- **Publishing & Admin**: admin dashboard, Block Editor, Site Editor, Media Library, multisite, cron, RSS/Atom feeds, XML sitemaps, WXR import/export, and bundled themes (TT25, TT24, TT23, TT21).
+- **APIs & CLI**: REST API, Application Passwords, XML-RPC, and a built-in CLI (`wprs wp`).
+- **Storage**: MySQL, MariaDB, PostgreSQL/Neon, or embedded SQLite; uploads to local disk, S3/R2, or Vercel Blob.
+- **Speed & extensions**: in-memory DB and HTTP caches, Brotli/Gzip, a Rust SDK for themes and plugins, structured custom fields, and security hardening.
+
+> The binary and crates still use the `wprs` name while the rename is in
+> progress (tracked on the roadmap).
+
+### What Oxipress adds on top of WPRS
+
+- `is_ssl()`-aware canonical redirects (no redirect loop behind HTTPS proxies).
+- Login with legacy phpass (`$P$`) hashes from WordPress < 6.8, rehashed to bcrypt.
+- Attachment metadata imported from PHP WordPress (`serialize()`d) is read; invalid metadata no longer breaks the page.
+- `dns-prefetch` resource hints for external asset hosts; `body_class` on routes without a post.
+- Shortlink still printed when a SEO plugin removes `rel_canonical`.
+- SMTP password from the `WPRS_MAIL_PASSWORD` environment variable.
 
 ## Benchmarks
 
@@ -52,8 +80,8 @@ Apple M1 Pro (10 cores, 16 GiB RAM), 10,000 posts, 50,000 comments, MySQL 8.0, T
 Requires stable Rust (uses embedded SQLite by default, no database server needed):
 
 ```bash
-git clone https://github.com/cullenwebber/wprs.git
-cd wprs
+git clone https://github.com/oxipress/oxipress.git
+cd oxipress
 cargo build --release --locked -p wprs --bin wprs
 
 cp deploy/wprs.toml.sqlite.example wprs.toml
@@ -91,14 +119,14 @@ See [Deployment](docs/DEPLOY.md) for GitHub Actions deploys (no local Docker) an
 
 Click below to auto-provision Neon Postgres and Vercel Blob with zero manual environment variables.
 
-[![Deploy with Vercel](https://vercel.com/button)](https://vercel.com/new/clone?repository-url=https%3A%2F%2Fgithub.com%2Fcullenwebber%2Fwprs&stores=%5B%7B%22type%22%3A%22blob%22%2C%22access%22%3A%22public%22%7D%2C%7B%22type%22%3A%22integration%22%2C%22integrationSlug%22%3A%22neon%22%2C%22productSlug%22%3A%22neon%22%2C%22protocol%22%3A%22storage%22%7D%5D)
+[![Deploy with Vercel](https://vercel.com/button)](https://vercel.com/new/clone?repository-url=https%3A%2F%2Fgithub.com%2Foxipress%2Foxipress&stores=%5B%7B%22type%22%3A%22blob%22%2C%22access%22%3A%22public%22%7D%2C%7B%22type%22%3A%22integration%22%2C%22integrationSlug%22%3A%22neon%22%2C%22productSlug%22%3A%22neon%22%2C%22protocol%22%3A%22storage%22%7D%5D)
 
 ## Linux VPS
 
 Installs `wprs`, `systemd`, and automatic HTTPS via Caddy (swap `--sqlite` for `--install-mariadb` or `--postgres-url`):
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/cullenwebber/wprs/main/deploy/install.sh \
+curl -fsSL https://raw.githubusercontent.com/oxipress/oxipress/main/deploy/install.sh \
   | sudo bash -s -- --domain example.com --email you@example.com --sqlite --enable-caddy
 ```
 
@@ -130,4 +158,4 @@ bundle_admin_scripts = true
 
 ## License
 
-GPL-2.0-or-later. See [LICENSE](LICENSE) and [NOTICE](NOTICE) for license terms and upstream open-source attributions.
+GPL-2.0-or-later, like WordPress and WPRS. See [LICENSE](LICENSE) and [NOTICE](NOTICE) for license terms and upstream attributions.

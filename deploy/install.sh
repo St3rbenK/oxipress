@@ -9,13 +9,13 @@
 # Examples:
 #   sudo ./deploy/install.sh --tarball ./dist/wprs-0.1.0-linux-x86_64.tar.gz \
 #       --domain example.com --db-pass 's3cr3t' --enable-caddy
-#   curl -fsSL https://raw.githubusercontent.com/cullenwebber/wprs/main/deploy/install.sh \
+#   curl -fsSL https://raw.githubusercontent.com/oxipress/oxipress/main/deploy/install.sh \
 #       | sudo bash -s -- --domain example.com --db-pass 's3cr3t' --enable-caddy
 #   ./deploy/install.sh --dry-run --domain example.com --db-pass testpass
 
 set -euo pipefail
 
-REPO="${WPRS_REPO:-cullenwebber/wprs}"
+REPO="${WPRS_REPO:-oxipress/oxipress}"
 VERSION="latest"
 TARBALL=""
 CHECKSUM_FILE=""
@@ -67,7 +67,7 @@ Source options:
   --checksum <path>      SHA-256 checksum file for --tarball (auto-detected if <tarball>.sha256 exists)
   --skip-checksum        Skip SHA-256 verification for a local tarball
   --version <ver>        GitHub Release tag to download (default: latest)
-  --repo <owner/repo>    GitHub repository for releases (default: cullenwebber/wprs)
+  --repo <owner/repo>    GitHub repository for releases (default: oxipress/oxipress)
 
 Site & database options:
   --domain <host>        Public site domain (e.g. example.com)

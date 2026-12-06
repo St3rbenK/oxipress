@@ -36,7 +36,7 @@ Works out of the box on Ubuntu, Debian, Rocky/AlmaLinux, Alpine, and macOS—no 
 Pass `--install-mariadb` to let `install.sh` automatically install & start MariaDB, generate a strong random database password (unless you pass `--db-pass`), create the UTF8MB4 database & user, write `/srv/wprs/wprs.toml` (`0600`), initialize WPRS, enable `systemd`, and configure Caddy auto-HTTPS in one command:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/cullenwebber/wprs/main/deploy/install.sh \
+curl -fsSL https://raw.githubusercontent.com/oxipress/oxipress/main/deploy/install.sh \
   | sudo bash -s -- \
       --domain example.com \
       --email you@example.com \
@@ -60,7 +60,7 @@ FLUSH PRIVILEGES;
 **From the latest GitHub Release (SHA-256 verified automatically):**
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/cullenwebber/wprs/main/deploy/install.sh \
+curl -fsSL https://raw.githubusercontent.com/oxipress/oxipress/main/deploy/install.sh \
   | sudo bash -s -- \
       --domain example.com \
       --email you@example.com \

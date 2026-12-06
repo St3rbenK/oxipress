@@ -52,8 +52,10 @@ pub fn hash_password(password: &[u8]) -> Result<Vec<u8>, PasswordError> {
     Ok(format!("$wp{}", parts.format_for_version(bcrypt::Version::TwoY)).into_bytes())
 }
 
-/// pluggable.php::wp_check_password for `$wp`-prefixed bcrypt and vanilla
-/// bcrypt hashes. Other legacy formats are rejected.
+/// pluggable.php::wp_check_password for `$wp`-prefixed bcrypt, vanilla
+/// bcrypt and legacy phpass (`$P$`) hashes, which WordPress before 6.8 wrote
+/// and still accepts (they are rehashed on the next login). Other legacy
+/// formats are rejected.
 pub fn check_password(password: &[u8], hash: &[u8]) -> bool {
     if password.len() > 4096 {
         return false;
@@ -65,6 +67,9 @@ pub fn check_password(password: &[u8], hash: &[u8]) -> bool {
         bcrypt.starts_with("$2y$") && bcrypt::verify(prehash(password), bcrypt).unwrap_or(false)
     } else if hash.starts_with("$2y$") {
         bcrypt::verify(password, hash).unwrap_or(false)
+    } else if hash.starts_with("$P$") {
+        // wp_check_password: $wp_hasher = new PasswordHash( 8, true ).
+        crate::class_phpass::PasswordHash::new(8, true).check_password(password, hash)
     } else {
         false
     }
@@ -439,6 +444,14 @@ mod tests {
         let php = b"$wp$2y$10$nf5mzq9attxZFviae17Ksu3n5P5f1BJKOXo8PSh9JRh02iPaHdMWO";
         assert!(check_password(b"x", php));
         assert!(!check_password(b"y", php));
+    }
+
+    #[test]
+    fn verifies_a_legacy_phpass_hash() {
+        let hash = crate::class_phpass::PasswordHash::new(8, true).hash_password(b"x");
+        assert!(hash.starts_with("$P$"));
+        assert!(check_password(b"x", hash.as_bytes()));
+        assert!(!check_password(b"y", hash.as_bytes()));
     }
 
     #[test]

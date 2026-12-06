@@ -80,6 +80,24 @@ impl std::fmt::Debug for MailConfig {
 impl MailConfig {
     /// Check the settings a transport needs; resolve the log path.
     pub fn validate(mut self, config_dir: &std::path::Path) -> Result<Self, String> {
+        // The SMTP password may come from the environment (WPRS_MAIL_PASSWORD)
+        // so it does not have to live in wprs.toml.
+        if self.password.as_deref().is_none_or(str::is_empty)
+            && let Ok(pass) = std::env::var("WPRS_MAIL_PASSWORD")
+            && !pass.is_empty()
+        {
+            self.password = Some(pass);
+        }
+        // SMTP with a username but no password yet: fall back to the log
+        // transport instead of refusing to start the server.
+        if self.transport == TransportKind::Smtp
+            && self.username.is_some()
+            && self.password.as_deref().is_none_or(str::is_empty)
+        {
+            eprintln!("wprs: [mail] SMTP has no password (WPRS_MAIL_PASSWORD is empty): mail goes to the log");
+            self.transport = TransportKind::Log;
+            self.password = None;
+        }
         match self.transport {
             TransportKind::Log => {
                 let path = self

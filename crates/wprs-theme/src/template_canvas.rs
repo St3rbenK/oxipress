@@ -1396,7 +1396,9 @@ pub(crate) fn body_classes<C: ThemeContext>(
     if f.is_404 {
         classes.push(b"error404".to_vec());
     }
-    if f.is_singular {
+    // No post (a route served by a theme filter such as pre_handle_404):
+    // PHP only raises notices here, so keep the remaining classes.
+    if f.is_singular && matches!(queried, Some(QueriedObject::Post(_))) {
         let Some(QueriedObject::Post(post)) = queried else {
             return unsupported("singular body classes without a post");
         };

@@ -10,7 +10,7 @@ Requirements:
 - SQLite works out of the box (bundled via `rusqlite`); MySQL 8.0+ or PostgreSQL 14+ are optional for live database testing.
 
 ```bash
-git clone https://github.com/cullenwebber/wprs.git
+git clone https://github.com/oxipress/oxipress.git
 cd wprs
 cargo test --workspace
 ```

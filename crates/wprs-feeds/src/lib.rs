@@ -137,6 +137,10 @@ pub trait FeedContext:
     fn request_uri(&self) -> Vec<u8>;
     /// The HTTP Host header, used as the requested authority in canonical URLs.
     fn request_host(&self) -> Vec<u8>;
+    /// is_ssl() for the current request (including `X-Forwarded-Proto: https`).
+    fn request_is_ssl(&self) -> bool {
+        false
+    }
     /// wp_is_block_theme() for the active theme.
     fn is_block_theme(&self) -> bool;
     /// current_theme_supports( 'html5', $kind ); None when it cannot be
