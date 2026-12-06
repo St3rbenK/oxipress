@@ -168,7 +168,9 @@ impl<'a> Cursor<'a> {
     }
 }
 
-fn read_be(bytes: &[u8]) -> u32 {
+/// class-avif-info.php::read_big_endian( $input, $num_bytes ): the bytes (1 to 4 of
+/// them, as the callers slice) as an unsigned big-endian integer.
+fn read_big_endian(bytes: &[u8]) -> u32 {
     bytes.iter().fold(0u32, |acc, &b| (acc << 8) | u32::from(b))
 }
 
@@ -193,7 +195,7 @@ impl IsoBox {
         let Some(data) = cursor.read(8) else {
             return Err(Status::Truncated);
         };
-        let mut size = u64::from(read_be(&data[0..4]));
+        let mut size = u64::from(read_big_endian(&data[0..4]));
         let mut kind = [data[4], data[5], data[6], data[7]];
         if size == 1 {
             header_size += 8;
@@ -203,10 +205,10 @@ impl IsoBox {
             let Some(ext) = cursor.read(8) else {
                 return Err(Status::Truncated);
             };
-            if read_be(&ext[0..4]) != 0 {
+            if read_big_endian(&ext[0..4]) != 0 {
                 return Err(Status::Aborted);
             }
-            size = u64::from(read_be(&ext[4..8]));
+            size = u64::from(read_big_endian(&ext[4..8]));
         } else if size == 0 {
             size = num_remaining_bytes;
         }
@@ -235,7 +237,7 @@ impl IsoBox {
                 return Err(Status::Truncated);
             };
             version = vf[0];
-            flags = read_be(&vf[1..4]);
+            flags = read_big_endian(&vf[1..4]);
             let is_parsable = match &kind {
                 b"meta" | b"ispe" | b"pixi" | b"auxC" => version == 0,
                 b"pitm" | b"ipma" | b"iref" => version <= 1,
@@ -291,8 +293,8 @@ impl<'a> Parser<'a> {
                     let Some(data) = self.cursor.read(8) else {
                         return Status::Truncated;
                     };
-                    let width = read_be(&data[0..4]);
-                    let height = read_be(&data[4..8]);
+                    let width = read_big_endian(&data[0..4]);
+                    let height = read_big_endian(&data[4..8]);
                     if width == 0 || height == 0 {
                         return Status::Invalid;
                     }
@@ -445,7 +447,7 @@ impl<'a> Parser<'a> {
                     let Some(data) = self.cursor.read(4) else {
                         return Status::Truncated;
                     };
-                    let entry_count = read_be(data);
+                    let entry_count = read_big_endian(data);
                     let id_num_bytes: usize = if b.version < 1 { 2 } else { 4 };
                     let index_num_bytes: usize = if (b.flags & 1) != 0 { 2 } else { 1 };
                     let essential_bit_mask: u32 = if (b.flags & 1) != 0 { 0x8000 } else { 0x80 };
@@ -461,7 +463,7 @@ impl<'a> Parser<'a> {
                         let Some(item_hdr) = self.cursor.read(id_num_bytes + 1) else {
                             return Status::Truncated;
                         };
-                        let item_id = read_be(&item_hdr[..id_num_bytes]);
+                        let item_id = read_big_endian(&item_hdr[..id_num_bytes]);
                         let association_count = u32::from(item_hdr[id_num_bytes]);
                         let mut prop_i = 0u32;
                         while prop_i < association_count {
@@ -478,7 +480,7 @@ impl<'a> Parser<'a> {
                             let Some(idx_bytes) = self.cursor.read(index_num_bytes) else {
                                 return Status::Truncated;
                             };
-                            let value = read_be(idx_bytes);
+                            let value = read_big_endian(idx_bytes);
                             let property_index = value & !essential_bit_mask;
                             if property_index <= MAX_VALUE && item_id <= MAX_VALUE {
                                 self.features.props.push(Prop {
@@ -535,8 +537,8 @@ impl<'a> Parser<'a> {
                 let Some(data) = self.cursor.read(num_bytes_per_id + 2) else {
                     return Status::Truncated;
                 };
-                let from_item_id = read_be(&data[..num_bytes_per_id]);
-                let reference_count = read_be(&data[num_bytes_per_id..num_bytes_per_id + 2]);
+                let from_item_id = read_big_endian(&data[..num_bytes_per_id]);
+                let reference_count = read_big_endian(&data[num_bytes_per_id..num_bytes_per_id + 2]);
                 for i in 0..reference_count {
                     if (i as usize) >= MAX_TILES {
                         self.data_was_skipped = true;
@@ -549,7 +551,7 @@ impl<'a> Parser<'a> {
                     let Some(to_bytes) = self.cursor.read(num_bytes_per_id) else {
                         return Status::Truncated;
                     };
-                    let to_item_id = read_be(to_bytes);
+                    let to_item_id = read_big_endian(to_bytes);
                     if from_item_id <= MAX_VALUE
                         && to_item_id <= MAX_VALUE
                         && self.features.tiles.len() < MAX_TILES
@@ -596,7 +598,7 @@ impl<'a> Parser<'a> {
                     let Some(data) = self.cursor.read(num_bytes_per_id) else {
                         return Status::Truncated;
                     };
-                    let primary_item_id = read_be(data);
+                    let primary_item_id = read_big_endian(data);
                     if primary_item_id > MAX_VALUE {
                         return Status::Aborted;
                     }

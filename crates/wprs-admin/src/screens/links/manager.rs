@@ -501,60 +501,85 @@ fn render_row(ctx: &mut Ctx, out: &mut String, table: &LinksTable, row: &Row) ->
         )
         .unwrap();
         match key {
-            "url" => {
-                let url = field(row, "link_url");
-                let stripped = lossy(url)
-                    .replace("https://", "")
-                    .replace("http://", "")
-                    .replace("www.", "");
-                let short = stripped.trim_end_matches(['/', '\\']).as_bytes();
-                let short = if short.len() > 35 {
-                    format!("{}&hellip;", esc_html(ctx, &short[..32])?)
-                } else {
-                    esc_html(ctx, short)?
-                };
-                write!(out, "<a href=\"{}\">{short}</a>", page::esc_url(ctx, url)?).unwrap();
-            }
-            "categories" => {
-                if let Some(categories) = table.link_categories.get(&link) {
-                    for (index, row) in categories.iter().enumerate() {
-                        if index != 0 {
-                            out.push_str(", ");
-                        }
-                        let category = id(row, "term_id");
-                        let name = lossy(&terms::display_name(ctx, field(row, "name"))?);
-                        if category as u64 == table.category {
-                            out.push_str(&name);
-                        } else {
-                            write!(
-                                out,
-                                "<a href=\"link-manager.php?cat_id={category}\">{name}</a>"
-                            )
-                            .unwrap();
-                        }
-                    }
-                }
-            }
-            "rel" => {
-                let rel = display_text(ctx, "link_rel", field(row, "link_rel"))?;
-                if rel.is_empty() || rel == b"0" {
-                    out.push_str("<br />");
-                } else {
-                    out.push_str(&lossy(&rel));
-                }
-            }
-            "visible" => out.push_str(if field(row, "link_visible") == b"Y" {
-                "Yes"
-            } else {
-                "No"
-            }),
-            "rating" => write!(out, "{}", id(row, "link_rating")).unwrap(),
+            "url" => column_url(ctx, out, row)?,
+            "categories" => column_categories(ctx, out, table, row, link)?,
+            "rel" => column_rel(ctx, out, row)?,
+            "visible" => column_visible(out, row),
+            "rating" => column_rating(out, row),
             _ => column_default(ctx, link, key),
         }
         out.push_str("</td>");
     }
     out.push_str("</tr>");
     Ok(())
+}
+
+/// `WP_Links_List_Table::column_url( $link )`: the URL without scheme or `www.`,
+/// shortened past 35 characters.
+fn column_url(ctx: &mut Ctx, out: &mut String, row: &Row) -> Result<()> {
+        let url = field(row, "link_url");
+        let stripped = lossy(url)
+            .replace("https://", "")
+            .replace("http://", "")
+            .replace("www.", "");
+        let short = stripped.trim_end_matches(['/', '\\']).as_bytes();
+        let short = if short.len() > 35 {
+            format!("{}&hellip;", esc_html(ctx, &short[..32])?)
+        } else {
+            esc_html(ctx, short)?
+        };
+        write!(out, "<a href=\"{}\">{short}</a>", page::esc_url(ctx, url)?).unwrap();
+    Ok(())
+}
+
+/// `WP_Links_List_Table::column_categories( $link )`.
+fn column_categories(
+    ctx: &mut Ctx,
+    out: &mut String,
+    table: &LinksTable,
+    _row: &Row,
+    link: i64,
+) -> Result<()> {
+        if let Some(categories) = table.link_categories.get(&link) {
+            for (index, row) in categories.iter().enumerate() {
+                if index != 0 {
+                    out.push_str(", ");
+                }
+                let category = id(row, "term_id");
+                let name = lossy(&terms::display_name(ctx, field(row, "name"))?);
+                if category as u64 == table.category {
+                    out.push_str(&name);
+                } else {
+                    write!(
+                        out,
+                        "<a href=\"link-manager.php?cat_id={category}\">{name}</a>"
+                    )
+                    .unwrap();
+                }
+            }
+        }
+    Ok(())
+}
+
+/// `WP_Links_List_Table::column_rel( $link )`.
+fn column_rel(ctx: &mut Ctx, out: &mut String, row: &Row) -> Result<()> {
+        let rel = display_text(ctx, "link_rel", field(row, "link_rel"))?;
+        if rel.is_empty() || rel == b"0" {
+            out.push_str("<br />");
+        } else {
+            out.push_str(&lossy(&rel));
+        }
+    Ok(())
+}
+
+/// `WP_Links_List_Table::column_visible( $link )`.
+fn column_visible(out: &mut String, row: &Row) {
+    out.push_str(if field(row, "link_visible") == b"Y" { "Yes" } else { "No" });
+}
+
+/// `WP_Links_List_Table::column_rating( $link )`.
+fn column_rating(out: &mut String, row: &Row) {
+    write!(out, "{}", id(row, "link_rating")).unwrap();
 }
 
 /// Port of `WP_Links_List_Table::column_default( $item, $column_name )`

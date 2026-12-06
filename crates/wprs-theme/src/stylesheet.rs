@@ -2171,10 +2171,23 @@ pub fn block_node_styles(data: &Value) -> Result<Vec<(String, String)>, ThemeErr
         if node.path.len() < 3 || node.path[1] != "blocks" {
             continue;
         }
-        let name = node.path[2].clone();
+        let name = wp_get_block_name_from_theme_json_path(&node.path);
         out.push((name, styles_for_node(&node, data)?));
     }
     Ok(out)
+}
+
+/// global-styles-and-settings.php::wp_get_block_name_from_theme_json_path( $path ):
+/// the third item after `styles` and `blocks` when it holds a `/`, else the
+/// first item naming a `core/` block, else ''.
+pub fn wp_get_block_name_from_theme_json_path(path: &[String]) -> String {
+    if path.len() >= 3 && path[0] == "styles" && path[1] == "blocks" && path[2].contains('/') {
+        return path[2].clone();
+    }
+    path.iter()
+        .find(|item| item.contains("core/"))
+        .cloned()
+        .unwrap_or_default()
 }
 
 /// WP_Theme_JSON::get_block_style_variation_selector.
@@ -3769,5 +3782,27 @@ mod kebab_tests {
             super::remove_insecure_properties(doc, "custom", &[], &serde_json::Value::Null, true)
                 .unwrap();
         assert_eq!(with_css["styles"]["css"], "body { color: red; }");
+    }
+}
+
+#[cfg(test)]
+mod block_name_from_path_tests {
+    use super::wp_get_block_name_from_theme_json_path;
+
+    fn path(items: &[&str]) -> Vec<String> {
+        items.iter().map(|s| s.to_string()).collect()
+    }
+
+    #[test]
+    fn follows_wordpress() {
+        assert_eq!(
+            wp_get_block_name_from_theme_json_path(&path(&["styles", "blocks", "core/paragraph", "elements"])),
+            "core/paragraph"
+        );
+        assert_eq!(
+            wp_get_block_name_from_theme_json_path(&path(&["styles", "elements", "core/button"])),
+            "core/button"
+        );
+        assert_eq!(wp_get_block_name_from_theme_json_path(&path(&["styles", "blocks", "x"])), "");
     }
 }

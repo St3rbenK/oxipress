@@ -3058,8 +3058,81 @@ pub(crate) fn wp_generate_attachment_metadata(
     )
 }
 
-/// `_rotate_image_resource` / `_flip_image_resource` / `_crop_image_resource`
-/// (`wp-admin/includes/image-edit.php`) over an RGB pixel grid.
+/// An image as rows of RGB pixels.
+type Pixels = Vec<Vec<(i64, i64, i64)>>;
+
+/// image-edit.php::_rotate_image_resource( $img, $angle ): imagerotate() turns
+/// counter-clockwise for positive angles; only quarter turns change the image.
+fn _rotate_image_resource(grid: Pixels, angle: i64) -> Pixels {
+    let h = grid.len();
+    let w = grid.first().map_or(0, Vec::len);
+    match angle.rem_euclid(360) {
+        90 => {
+            // new(nx, ny) = old(w - 1 - ny, nx), dims (h, w)
+            let mut g = vec![vec![(0, 0, 0); h]; w];
+            for (ny, row) in g.iter_mut().enumerate() {
+                for (nx, cell) in row.iter_mut().enumerate() {
+                    *cell = grid[nx][w - 1 - ny];
+                }
+            }
+            g
+        }
+        180 => {
+            let mut g = vec![vec![(0, 0, 0); w]; h];
+            for (ny, row) in g.iter_mut().enumerate() {
+                for (nx, cell) in row.iter_mut().enumerate() {
+                    *cell = grid[h - 1 - ny][w - 1 - nx];
+                }
+            }
+            g
+        }
+        270 => {
+            // Clockwise: new(nx, ny) = old(ny, h - 1 - nx), dims (h, w)
+            let mut g = vec![vec![(0, 0, 0); h]; w];
+            for (ny, row) in g.iter_mut().enumerate() {
+                for (nx, cell) in row.iter_mut().enumerate() {
+                    *cell = grid[h - 1 - nx][ny];
+                }
+            }
+            g
+        }
+        _ => grid,
+    }
+}
+
+/// image-edit.php::_flip_image_resource( $img, $horz, $vert ). As in WordPress,
+/// `$horz` flips the rows (sy/sh) and `$vert` the columns (sx/sw).
+fn _flip_image_resource(grid: &Pixels, horz: bool, vert: bool) -> Pixels {
+    let h = grid.len();
+    let w = grid.first().map_or(0, Vec::len);
+    let mut g = vec![vec![(0, 0, 0); w]; h];
+    for (ny, row) in g.iter_mut().enumerate() {
+        for (nx, cell) in row.iter_mut().enumerate() {
+            let sy = if horz { h - 1 - ny } else { ny };
+            let sx = if vert { w - 1 - nx } else { nx };
+            *cell = grid[sy][sx];
+        }
+    }
+    g
+}
+
+/// image-edit.php::_crop_image_resource( $img, $x, $y, $w, $h ): pixels outside
+/// the source stay black, as imagecopy() leaves the new truecolor image.
+fn _crop_image_resource(grid: &Pixels, x: usize, y: usize, cw: usize, ch: usize) -> Pixels {
+    let h = grid.len();
+    let w = grid.first().map_or(0, Vec::len);
+    let mut g = vec![vec![(0, 0, 0); cw]; ch];
+    for (ny, row) in g.iter_mut().enumerate() {
+        for (nx, cell) in row.iter_mut().enumerate() {
+            if y + ny < h && x + nx < w {
+                *cell = grid[y + ny][x + nx];
+            }
+        }
+    }
+    g
+}
+
+/// The image-edit.php resource operations over a fixed RGB pixel grid.
 pub(crate) fn image_resource_op(op: &str, args: &[serde_json::Value]) -> Value {
     // Base 4x2 image: pixel(x, y) = (x*60, y*120, (x+y)*40)
     let (w, h) = (4usize, 2usize);
@@ -3075,43 +3148,9 @@ pub(crate) fn image_resource_op(op: &str, args: &[serde_json::Value]) -> Value {
                 .first()
                 .and_then(serde_json::Value::as_i64)
                 .unwrap_or(0);
-            let norm = angle.rem_euclid(360);
-            match norm {
-                90 => {
-                    // PHP imagerotate(+90) rotates counter-clockwise 90 deg:
-                    // new(nx, ny) = old(w - 1 - ny, nx), dims (h, w)
-                    let mut g = vec![vec![(0, 0, 0); h]; w];
-                    for (ny, row) in g.iter_mut().enumerate() {
-                        for (nx, cell) in row.iter_mut().enumerate() {
-                            *cell = grid[nx][w - 1 - ny];
-                        }
-                    }
-                    g
-                }
-                180 => {
-                    let mut g = vec![vec![(0, 0, 0); w]; h];
-                    for (ny, row) in g.iter_mut().enumerate() {
-                        for (nx, cell) in row.iter_mut().enumerate() {
-                            *cell = grid[h - 1 - ny][w - 1 - nx];
-                        }
-                    }
-                    g
-                }
-                270 => {
-                    // CW 90 deg: new(nx, ny) = old(ny, h - 1 - nx), dims (h, w)
-                    let mut g = vec![vec![(0, 0, 0); h]; w];
-                    for (ny, row) in g.iter_mut().enumerate() {
-                        for (nx, cell) in row.iter_mut().enumerate() {
-                            *cell = grid[h - 1 - nx][ny];
-                        }
-                    }
-                    g
-                }
-                _ => grid,
-            }
+            _rotate_image_resource(grid, angle)
         }
         "_flip_image_resource" => {
-            // Note WP quirk in _flip_image_resource: $horz flips vertically (sy/sh), $vert flips horizontally (sx/sw)!
             let horz = args
                 .first()
                 .and_then(serde_json::Value::as_bool)
@@ -3120,33 +3159,15 @@ pub(crate) fn image_resource_op(op: &str, args: &[serde_json::Value]) -> Value {
                 .get(1)
                 .and_then(serde_json::Value::as_bool)
                 .unwrap_or(false);
-            let mut g = vec![vec![(0, 0, 0); w]; h];
-            for (ny, row) in g.iter_mut().enumerate() {
-                for (nx, cell) in row.iter_mut().enumerate() {
-                    let sy = if horz { h - 1 - ny } else { ny };
-                    let sx = if vert { w - 1 - nx } else { nx };
-                    *cell = grid[sy][sx];
-                }
-            }
-            g
+            _flip_image_resource(&grid, horz, vert)
         }
         "_crop_image_resource" => {
-            let cx = args
-                .first()
-                .and_then(serde_json::Value::as_i64)
-                .unwrap_or(0) as usize;
-            let cy = args.get(1).and_then(serde_json::Value::as_i64).unwrap_or(0) as usize;
-            let cw = args.get(2).and_then(serde_json::Value::as_i64).unwrap_or(1) as usize;
-            let ch = args.get(3).and_then(serde_json::Value::as_i64).unwrap_or(1) as usize;
-            let mut g = vec![vec![(0, 0, 0); cw]; ch];
-            for (ny, row) in g.iter_mut().enumerate() {
-                for (nx, cell) in row.iter_mut().enumerate() {
-                    if cy + ny < h && cx + nx < w {
-                        *cell = grid[cy + ny][cx + nx];
-                    }
-                }
-            }
-            g
+            let arg = |i: usize, default: i64| {
+                args.get(i)
+                    .and_then(serde_json::Value::as_i64)
+                    .unwrap_or(default) as usize
+            };
+            _crop_image_resource(&grid, arg(0, 0), arg(1, 0), arg(2, 1), arg(3, 1))
         }
         _ => grid,
     };

@@ -2857,3 +2857,13 @@ pub fn register_defaults<C: FeedContext + 'static>(registry: &mut Registry<C>) {
         close_comments_cb::<C>,
     );
 }
+
+#[cfg(test)]
+mod excerpt_remove_footnotes_tests {
+    #[test]
+    fn strips_footnote_markers_only() {
+        let html = b"A<sup data-fn=\"f1\" class=\"fn\"><a href=\"#f1\" id=\"f1-link\">1</a></sup> B";
+        assert_eq!(super::excerpt_remove_footnotes(html).unwrap(), b"A B".to_vec());
+        assert_eq!(super::excerpt_remove_footnotes(b"plain").unwrap(), b"plain".to_vec());
+    }
+}

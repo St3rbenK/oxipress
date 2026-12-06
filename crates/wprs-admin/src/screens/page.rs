@@ -2259,16 +2259,12 @@ pub fn response_headers(ctx: &mut Ctx, admin: &Admin) -> Result<Vec<(String, Str
             "no-cache, must-revalidate, max-age=0, no-store, private".into(),
         ),
         ("Referrer-Policy".into(), referrer_policy),
-        ("X-Frame-Options".into(), "SAMEORIGIN".into()),
-        (
-            "Content-Security-Policy".into(),
-            "frame-ancestors 'self';".into(),
-        ),
-        (
-            "Content-Type".into(),
-            format!("{html_type}; charset={charset}"),
-        ),
     ];
+    headers.extend(wprs_feeds::send_frame_options_header());
+    headers.push((
+        "Content-Type".into(),
+        format!("{html_type}; charset={charset}"),
+    ));
     headers.extend(admin.headers.iter().cloned());
     Ok(headers)
 }

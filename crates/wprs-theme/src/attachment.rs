@@ -686,6 +686,12 @@ fn numeric(value: &Value) -> Option<i64> {
     }
 }
 
+/// media.php::_wp_post_thumbnail_context_filter( $context ): the context
+/// get_the_post_thumbnail() gives wp_get_attachment_image().
+fn _wp_post_thumbnail_context_filter() -> &'static [u8] {
+    b"the_post_thumbnail"
+}
+
 /// media.php::_wp_post_thumbnail_class_filter( $attr ): appends ` wp-post-image`
 /// to a string `class`.
 fn _wp_post_thumbnail_class_filter(attrs: &mut PhpArray) {
@@ -1137,7 +1143,7 @@ fn image_tag<C: ThemeContext>(
         attrs.insert(key("height"), Value::Int(height));
     }
     let default_context = if post_thumbnail {
-        text(b"the_post_thumbnail")
+        text(_wp_post_thumbnail_context_filter())
     } else {
         text(b"wp_get_attachment_image")
     };

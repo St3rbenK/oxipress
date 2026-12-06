@@ -144,6 +144,16 @@ fn human_time_diff(from: i64, to: i64) -> String {
     }
 }
 
+/// WP_Privacy_Requests_Table::column_created_timestamp( $item ): the request's
+/// `post_date_gmt` through get_timestamp_as_date().
+fn column_created_timestamp(ctx: &mut Ctx, row: &Row) -> Result<String> {
+    let created = wprs_query::wp_query::post_field(row, "post_date_gmt")
+        .unwrap_or_default()
+        .to_vec();
+    let created = gmt_timestamp(&created)?;
+    timestamp_as_date(ctx, created)
+}
+
 /// get_timestamp_as_date(): "%s ago" within a day; "%1$s at %2$s" otherwise.
 fn timestamp_as_date(ctx: &mut Ctx, timestamp: i64) -> Result<String> {
     if timestamp == 0 {
@@ -847,13 +857,7 @@ fn row_html(ctx: &mut Ctx, row: &Row, hidden: &[String], k: Kind) -> Result<Stri
         let content = match column.key {
             "email" => column_email(ctx, row, &nonce, k)?,
             "status" => column_status(ctx, row)?,
-            "created_timestamp" => {
-                let created = wprs_query::wp_query::post_field(row, "post_date_gmt")
-                    .unwrap_or_default()
-                    .to_vec();
-                let created = gmt_timestamp(&created)?;
-                timestamp_as_date(ctx, created)?
-            }
+            "created_timestamp" => column_created_timestamp(ctx, row)?,
             _ => column_next_steps(ctx, row, &nonce, k)?,
         };
         if column.key == PRIMARY {

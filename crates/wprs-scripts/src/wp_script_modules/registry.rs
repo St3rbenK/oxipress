@@ -234,6 +234,20 @@ impl WpScriptModules {
         self.queue.clone()
     }
 
+    /// get_marked_for_enqueue(): `wp_array_slice_assoc( $this->registered, $this->queue )`,
+    /// the registered modules that are enqueued, in queue order.
+    pub fn get_marked_for_enqueue(&self) -> Vec<(&str, &RegisteredModule)> {
+        self.queue
+            .iter()
+            .filter_map(|id| {
+                self.registered
+                    .iter()
+                    .find(|(k, _)| k == id)
+                    .map(|(k, module)| (k.as_str(), module))
+            })
+            .collect()
+    }
+
     /// set_fetchpriority( $id, $priority )
     pub fn set_fetchpriority(&mut self, id: &str, priority: &str) -> bool {
         let Some(module) = self.get_mut(id) else {

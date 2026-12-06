@@ -103,11 +103,7 @@ pub fn serve(ctx: &mut Ctx, query: &str) -> Result<Response> {
         "Referrer-Policy".into(),
         "strict-origin-when-cross-origin".into(),
     ));
-    headers.push(("X-Frame-Options".into(), "SAMEORIGIN".into()));
-    headers.push((
-        "Content-Security-Policy".into(),
-        "frame-ancestors 'self';".into(),
-    ));
+    headers.extend(wprs_feeds::send_frame_options_header());
     if get.get(&key("legacy-widget-preview")).is_some() || get.get(&key("page")).is_some() {
         return unsupported("admin_init screen intercepts on admin-ajax.php");
     }

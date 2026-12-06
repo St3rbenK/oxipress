@@ -160,10 +160,16 @@ pub(crate) fn reading_render(ctx: &mut Ctx) -> Result<String> {
     out.push_str(&format!("<tr class=\"option-site-visibility\">\n<th scope=\"row\">Search engine visibility </th>\n<td><fieldset>\n\t<legend class=\"screen-reader-text\"><span>Search engine visibility</span></legend>\n\t<label for=\"blog_public\"><input name=\"blog_public\" type=\"checkbox\" id=\"blog_public\" value=\"0\" {} />\n\tDiscourage search engines from indexing this site</label>\n\t<p class=\"description\">It is up to search engines to honor this request.</p>\n</fieldset></td>\n</tr>\n\n", checked("0", &public)));
     if !utf8_charset {
         let escaped_charset = esc_attr(ctx, &charset)?;
-        out.push_str(&format!("<tr><th scope=\"row\"><label for=\"blog_charset\">Encoding for pages and feeds</label></th><td><input name=\"blog_charset\" type=\"text\" id=\"blog_charset\" value=\"{escaped_charset}\" class=\"regular-text\" /><p class=\"description\">The <a href=\"https://wprs.dev/\">character encoding</a> of your site (UTF-8 is recommended)</p></td></tr>"));
+        out.push_str(&format!("<tr><th scope=\"row\"><label for=\"blog_charset\">Encoding for pages and feeds</label></th><td>{}</td></tr>", options_reading_blog_charset(&escaped_charset)));
     }
     out.push_str("</table>\n\n\n<p class=\"submit\"><input type=\"submit\" name=\"submit\" id=\"submit\" class=\"button button-primary\" value=\"Save Changes\"  /></p></form>\n</div>\n");
     Ok(out)
+}
+
+/// options.php::options_reading_blog_charset(): the `blog_charset` settings field
+/// (the escaped option value in, the markup out).
+fn options_reading_blog_charset(escaped_charset: &str) -> String {
+    format!("<input name=\"blog_charset\" type=\"text\" id=\"blog_charset\" value=\"{escaped_charset}\" class=\"regular-text\" /><p class=\"description\">The <a href=\"https://wprs.dev/\">character encoding</a> of your site (UTF-8 is recommended)</p>")
 }
 
 /// The manage_options check every settings screen starts with, then its

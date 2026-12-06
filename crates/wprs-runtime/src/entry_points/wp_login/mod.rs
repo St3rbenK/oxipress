@@ -2538,11 +2538,7 @@ pub fn serve(ctx: &mut Ctx, query: &str) -> Result<Option<Response>> {
     }
     do_action(ctx, "login_init", &[]);
     // login_init: send_frame_options_header, wp_admin_headers.
-    headers.push(("X-Frame-Options".into(), "SAMEORIGIN".into()));
-    headers.push((
-        "Content-Security-Policy".into(),
-        "frame-ancestors 'self';".into(),
-    ));
+    headers.extend(wprs_feeds::send_frame_options_header());
     let policy = filter(
         ctx,
         "admin_referrer_policy",

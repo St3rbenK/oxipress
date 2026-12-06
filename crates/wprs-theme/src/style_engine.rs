@@ -651,6 +651,27 @@ fn classnames(value: &Value, definition: &Definition) -> Result<Vec<Vec<u8>>, Th
 }
 
 /// WP_Style_Engine::get_css_declarations.
+/// WP_Style_Engine::get_url_or_value_css_declaration( $style_value, $style_definition ):
+/// `url('...')` for a value with a `url`, else the string value itself.
+fn get_url_or_value_css_declaration(
+    value: &Value,
+    definition: &Definition,
+) -> Result<Declarations, ThemeError> {
+    let mut out = Declarations::default();
+    if !value.to_bool() {
+        return Ok(out);
+    }
+    if let Some(default) = definition.default {
+        if let Some(url) = array_get(value, &["url"]).filter(|url| url.to_bool()) {
+            let url = [b"url('".to_vec(), php_string(url)?, b"')".to_vec()].concat();
+            out.set(default.as_bytes().to_vec(), Value::String(url));
+        } else if let Value::String(_) = value {
+            out.set(default.as_bytes().to_vec(), value.clone());
+        }
+    }
+    Ok(out)
+}
+
 fn css_declarations(
     value: &Value,
     definition: &Definition,
@@ -662,18 +683,7 @@ fn css_declarations(
             return individual_declarations(value, definition, convert_vars);
         }
         Some(ValueFunc::UrlOrValue) => {
-            if !value.to_bool() {
-                return Ok(out);
-            }
-            if let Some(default) = definition.default {
-                if let Some(url) = array_get(value, &["url"]).filter(|url| url.to_bool()) {
-                    let url = [b"url('".to_vec(), php_string(url)?, b"')".to_vec()].concat();
-                    out.set(default.as_bytes().to_vec(), Value::String(url));
-                } else if let Value::String(_) = value {
-                    out.set(default.as_bytes().to_vec(), value.clone());
-                }
-            }
-            return Ok(out);
+            return get_url_or_value_css_declaration(value, definition);
         }
         None => {}
     }

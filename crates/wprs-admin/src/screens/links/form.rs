@@ -363,10 +363,10 @@ fn screen(
             require_unhooked(ctx, &format!("postbox_classes_link_{id}"))?;
             let content = match id {
                 "linksubmitdiv" => submit(ctx, request, link)?,
-                "linkcategorydiv" => categories(ctx, link.id)?,
-                "linktargetdiv" => target(link),
-                "linkxfndiv" => xfn(link),
-                "linkadvanceddiv" => advanced(link),
+                "linkcategorydiv" => link_categories_meta_box(ctx, link.id)?,
+                "linktargetdiv" => link_target_meta_box(link),
+                "linkxfndiv" => link_xfn_meta_box(link),
+                "linkadvanceddiv" => link_advanced_meta_box(link),
                 _ => unreachable!(),
             };
             out.push_str(&dashboard::postbox_markup(
@@ -475,7 +475,8 @@ fn submit(ctx: &mut Ctx, request: &Request, link: &Link) -> Result<String> {
     Ok(out)
 }
 
-fn categories(ctx: &mut Ctx, id: i64) -> Result<String> {
+/// meta-boxes.php::link_categories_meta_box( $link ).
+fn link_categories_meta_box(ctx: &mut Ctx, id: i64) -> Result<String> {
     let prefix = ctx.table_prefix();
     let mut selected = if id == 0 {
         Vec::new()
@@ -550,7 +551,8 @@ fn categories(ctx: &mut Ctx, id: i64) -> Result<String> {
     Ok(out)
 }
 
-fn target(link: &Link) -> String {
+/// meta-boxes.php::link_target_meta_box( $link ).
+fn link_target_meta_box(link: &Link) -> String {
     let mut out = String::from(
         "\n<fieldset><legend class=\"screen-reader-text\"><span>Target</span></legend>\n",
     );
@@ -575,7 +577,28 @@ fn target(link: &Link) -> String {
     out
 }
 
-fn xfn(link: &Link) -> String {
+/// meta-boxes.php::xfn_check( $xfn_relationship, $xfn_value ): the `checked`
+/// attribute when the link's rel holds the value, or, for the empty "none"
+/// value, when it holds none of the relationship's values.
+fn xfn_check(link_rel: &str, relationship: &str, value: &str) -> &'static str {
+    const CHECKED: &str = " checked=\"checked\"";
+    let rels: Vec<&str> = link_rel.split_ascii_whitespace().collect();
+    if !value.is_empty() {
+        return if rels.contains(&value) { CHECKED } else { "" };
+    }
+    let none_of = |values: &[&str]| !rels.iter().any(|rel| values.contains(rel));
+    let checked = match relationship {
+        "family" => none_of(&["child", "parent", "sibling", "spouse", "kin"]),
+        "friendship" => none_of(&["friend", "acquaintance", "contact"]),
+        "geographical" => none_of(&["co-resident", "neighbor"]),
+        "identity" => rels.contains(&"me"),
+        _ => false,
+    };
+    if checked { CHECKED } else { "" }
+}
+
+/// meta-boxes.php::link_xfn_meta_box( $link ).
+fn link_xfn_meta_box(link: &Link) -> String {
     let mut out = format!(
         r#"
 <table class="links-table">
@@ -594,11 +617,7 @@ fn xfn(link: &Link) -> String {
 	</tr>
 "#,
         link.rel,
-        if link.rel.split_ascii_whitespace().any(|rel| rel == "me") {
-            " checked=\"checked\""
-        } else {
-            ""
-        }
+        xfn_check(&link.rel, "identity", "me")
     );
     for (group, kind, values) in [
         (
@@ -636,15 +655,7 @@ fn xfn(link: &Link) -> String {
                 "sweetheart" => (group, val),
                 _ => (val, val),
             };
-            let checked = if val.is_empty() {
-                !link
-                    .rel
-                    .split_ascii_whitespace()
-                    .any(|rel| values.contains(&rel))
-            } else {
-                link.rel.split_ascii_whitespace().any(|rel| rel == val)
-            };
-            let checked = if checked { " checked=\"checked\"" } else { "" };
+            let checked = xfn_check(&link.rel, group, val);
             write!(out, "\t\t\t<label for=\"{id}\">\n\t\t\t<input class=\"valinp\" type=\"{kind}\" name=\"{group}\" value=\"{val}\" id=\"{id}\" {checked} />&nbsp;{label}\n\t\t\t</label>\n").unwrap();
         }
         out.push_str("\t\t</fieldset></td>\n\t</tr>\n");
@@ -653,7 +664,8 @@ fn xfn(link: &Link) -> String {
     out
 }
 
-fn advanced(link: &Link) -> String {
+/// meta-boxes.php::link_advanced_meta_box( $link ).
+fn link_advanced_meta_box(link: &Link) -> String {
     let mut out = format!(
         r#"
 <table class="links-table" cellpadding="0">

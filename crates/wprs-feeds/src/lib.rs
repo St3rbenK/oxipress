@@ -24,6 +24,17 @@ pub mod rss_magpie;
 pub mod sitemaps;
 pub mod terms;
 
+/// functions.php::send_frame_options_header(): the two headers it sends.
+pub fn send_frame_options_header() -> [(String, String); 2] {
+    [
+        ("X-Frame-Options".into(), "SAMEORIGIN".into()),
+        (
+            "Content-Security-Policy".into(),
+            "frame-ancestors 'self';".into(),
+        ),
+    ]
+}
+
 pub struct Response {
     pub status: u16,
     pub headers: Vec<(String, String)>,

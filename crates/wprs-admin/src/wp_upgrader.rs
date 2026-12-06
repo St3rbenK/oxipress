@@ -1113,6 +1113,29 @@ impl WpUpgrader {
     }
 }
 
+/// update.php::_wp_delete_all_temp_backups(): removes every entry of
+/// `wp-content/upgrade-temp-backup/` through the direct filesystem. The error is
+/// the message WordPress passes to wp_trigger_error().
+pub fn _wp_delete_all_temp_backups(wp_content_dir: &str) -> Result<(), String> {
+    if wp_content_dir.is_empty() || !Path::new(wp_content_dir).is_dir() {
+        return Err("Unable to locate WordPress content directory (wp-content).".into());
+    }
+    let temp_backup_dir = PathBuf::from(wp_content_dir).join("upgrade-temp-backup");
+    let Ok(entries) = std::fs::read_dir(&temp_backup_dir) else {
+        return Ok(());
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        // WP_Filesystem_Direct::delete( $file, true ).
+        let _ = if path.is_dir() {
+            std::fs::remove_dir_all(&path)
+        } else {
+            std::fs::remove_file(&path)
+        };
+    }
+    Ok(())
+}
+
 /// Port of `Core_Upgrader` (`wp-admin/includes/class-core-upgrader.php`).
 #[derive(Clone, Debug, Default)]
 pub struct CoreUpgrader {
@@ -2752,4 +2775,22 @@ pub fn theme_skin_complete_actions<C: UpgradeDbContext>(
         Value::Array(update_actions),
         &[str_val(theme)],
     )
+}
+
+#[cfg(test)]
+mod delete_all_temp_backups_tests {
+    use super::_wp_delete_all_temp_backups;
+
+    #[test]
+    fn empties_the_temp_backup_directory() {
+        let content = std::env::temp_dir().join(format!("oxi-temp-backups-{}", std::process::id()));
+        let backup = content.join("upgrade-temp-backup");
+        std::fs::create_dir_all(backup.join("plugins/akismet")).unwrap();
+        std::fs::write(backup.join("note.txt"), b"x").unwrap();
+        assert_eq!(_wp_delete_all_temp_backups(content.to_str().unwrap()), Ok(()));
+        assert!(backup.is_dir());
+        assert_eq!(std::fs::read_dir(&backup).unwrap().count(), 0);
+        std::fs::remove_dir_all(&content).unwrap();
+        assert!(_wp_delete_all_temp_backups(content.to_str().unwrap()).is_err());
+    }
 }
