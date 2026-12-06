@@ -1185,7 +1185,7 @@ fn sample_permalink<C: RestContext>(
 }
 
 /// wp_get_latest_revision_id_and_total_count.
-pub(crate) fn latest_revision<C: RestContext>(
+pub(crate) fn wp_get_latest_revision_id_and_total_count<C: RestContext>(
     ctx: &mut C,
     id: i64,
 ) -> Result<(i64, i64), RestError> {
@@ -1353,7 +1353,7 @@ fn prepare_links_with_revision<C: RestContext>(
     } else if let Some(pair) = preloaded_revision {
         pair
     } else {
-        latest_revision(ctx, id)?
+        wp_get_latest_revision_id_and_total_count(ctx, id)?
     };
     if revisions {
         let history = rest_url(ctx, format!("{base}/{id}/revisions").as_bytes())?;

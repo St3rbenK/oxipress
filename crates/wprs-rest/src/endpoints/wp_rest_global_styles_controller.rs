@@ -2,7 +2,7 @@
 //! (`/wp/v2/global-styles/themes/<stylesheet>`), its style variations
 //! (`.../variations`) and a user global styles post
 //! (`/wp/v2/global-styles/<id>`), for the bundled block themes.
-use crate::posts::{get_post, latest_revision};
+use crate::posts::{get_post, wp_get_latest_revision_id_and_total_count};
 use crate::url::rest_url;
 use crate::{
     Links, Matched, Outcome, RestContext, RestError, RestErrorResponse, RestResponse, add_link,
@@ -446,7 +446,7 @@ pub(crate) fn get_item<C: RestContext + 'static>(
         let about = rest_url(ctx, b"wp/v2/types/wp_global_styles")?;
         add_link(&mut links, "about", about, Vec::new());
         // post_type_supports( 'wp_global_styles', 'revisions' ).
-        let (_, count) = latest_revision(ctx, id)?;
+        let (_, count) = wp_get_latest_revision_id_and_total_count(ctx, id)?;
         let history = rest_url(
             ctx,
             format!("/wp/v2/global-styles/{id}/revisions").as_bytes(),

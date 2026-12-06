@@ -50,8 +50,16 @@ fn is_autosave(revision: &Row) -> bool {
         .any(|w| w == marker.as_bytes())
 }
 
-/// wp_revisions_enabled() for revision-supporting post types.
+/// wp_revisions_enabled(): `wp_revisions_to_keep( $post ) !== 0`.
 fn revisions_enabled(ctx: &mut Ctx, post: &Row) -> Result<bool> {
+    Ok(wp_revisions_to_keep(ctx, post)? != 0)
+}
+
+/// `wp_revisions_to_keep( $post )`: 0 when the post type does not support
+/// revisions, otherwise -1 (keep all, the `WP_POST_REVISIONS = true` default).
+/// The `wp_revisions_to_keep` and `wp_{$post_type}_revisions_to_keep` filters
+/// must be unhooked.
+fn wp_revisions_to_keep(ctx: &mut Ctx, post: &Row) -> Result<i64> {
     let ty = lossy(&field(post, "post_type"));
     if matches!(
         ty.as_str(),
@@ -63,11 +71,11 @@ fn revisions_enabled(ctx: &mut Ctx, post: &Row) -> Result<bool> {
             | "wp_font_family"
             | "wp_font_face"
     ) {
-        return Ok(false);
+        return Ok(0);
     }
     require_unhooked(ctx, "wp_revisions_to_keep")?;
     require_unhooked(ctx, &format!("wp_{ty}_revisions_to_keep"))?;
-    Ok(true)
+    Ok(-1)
 }
 
 /// wp_get_post_revisions( $id, array( 'order' => 'ASC' ) ).

@@ -61,7 +61,7 @@ fn save_revision_inner<C: RestContext>(
         let latest_id = Value::String(field(latest, "ID")).to_int();
         // _wp_post_revision_fields: title, content, excerpt and (filtered in
         // by wp_add_footnotes_to_revision) footnotes, read as single meta.
-        let mut changed = ["post_title", "post_content", "post_excerpt"]
+        let mut changed = _wp_post_revision_fields()
             .iter()
             .any(|name| normalize(&field(latest, name)) != normalize(&field(post, name)));
         for key in meta_keys {
@@ -91,8 +91,29 @@ fn save_revision_inner<C: RestContext>(
             return Ok(());
         }
     }
+    _wp_put_post_revision(ctx, id, post, meta_keys)?;
+    Ok(())
+}
+
+/// `_wp_post_revision_fields( $post )`: the post fields a revision copies and
+/// compares. The `_wp_post_revision_fields` filter must be unhooked (callers
+/// check it), so this is the core list.
+pub(crate) fn _wp_post_revision_fields() -> [&'static str; 3] {
+    ["post_title", "post_content", "post_excerpt"]
+}
+
+/// `_wp_put_post_revision( $post, $autosave = false )` for a plain revision:
+/// inserts the `{id}-revision-v1` row with the hooks `wp_insert_post` fires,
+/// then copies the revisioned meta (`wp_save_revisioned_meta_fields`).
+/// Returns the new revision ID.
+pub(crate) fn _wp_put_post_revision<C: RestContext>(
+    ctx: &mut C,
+    id: i64,
+    post: &Row,
+    meta_keys: &[&str],
+) -> Result<i64, RestError> {
     let mut revision: Row = Vec::new();
-    for name in ["post_title", "post_content", "post_excerpt"] {
+    for name in _wp_post_revision_fields() {
         set(&mut revision, name, field(post, name));
     }
     for (name, value) in [
@@ -201,7 +222,7 @@ fn save_revision_inner<C: RestContext>(
             .map_err(model_error)?;
         }
     }
-    Ok(())
+    Ok(revision_id)
 }
 
 /// normalize_whitespace().

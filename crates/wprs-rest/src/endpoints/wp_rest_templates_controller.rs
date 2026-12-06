@@ -765,7 +765,7 @@ pub(crate) fn prepare_template<C: RestContext + 'static>(
     let again = wprs_theme::block_templates::get_block_template(ctx, &template.id, ty.name)
         .map_err(theme_error)?;
     if let Some(wp_id) = again.and_then(|t| t.wp_id).filter(|id| *id != 0) {
-        let (latest, count) = crate::posts::latest_revision(ctx, wp_id)?;
+        let (latest, count) = crate::posts::wp_get_latest_revision_id_and_total_count(ctx, wp_id)?;
         let base = format!("/wp/v2/{}/{}/revisions", ty.rest_base, template.id);
         let href = rest_url(ctx, base.as_bytes())?;
         add_link(

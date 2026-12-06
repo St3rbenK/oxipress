@@ -1643,7 +1643,7 @@ fn insert_post_inner<C: RestContext>(
     if after_insert {
         // wp_after_insert_post( $post, $update, $post_before ).
         if update && !doing_autosave {
-            after_insert_revision(ctx, id)?;
+            wp_save_post_revision_on_insert(ctx, id)?;
         }
         let post = posts::get_post(ctx, id)?.ok_or(RestError::Database)?;
         let before_value = before
@@ -1676,7 +1676,7 @@ fn row_array(row: &Row) -> Value {
 }
 
 /// wp_after_insert_post( $post, true, ... ): wp_save_post_revision_on_insert.
-pub(crate) fn after_insert_revision<C: RestContext>(ctx: &mut C, id: i64) -> Result<(), RestError> {
+pub(crate) fn wp_save_post_revision_on_insert<C: RestContext>(ctx: &mut C, id: i64) -> Result<(), RestError> {
     let prefix = ctx.table_prefix();
     // wp_save_post_revision: post_type_supports( $post->post_type, 'revisions' ).
     let post_type = ctx.query_column(&format!(
@@ -2143,7 +2143,7 @@ pub(crate) fn update<C: RestContext + 'static>(
     }
     ctx.plugin_rest_update_post_fields(id, ty.name, args)?;
     // wp_after_insert_post( $post, true, $post_before ).
-    after_insert_revision(ctx, id)?;
+    wp_save_post_revision_on_insert(ctx, id)?;
     Ok(Ok(posts::written_response(ctx, ty, id)?))
 }
 
@@ -2229,7 +2229,7 @@ pub(crate) fn publish_post<C: RestContext>(ctx: &mut C, id: i64) -> Result<(), R
     .map_err(model_error)?;
     transition_post_status(ctx, ty, id, b"publish", &old_status)?;
     // wp_after_insert_post: wp_save_post_revision_on_insert.
-    after_insert_revision(ctx, id)
+    wp_save_post_revision_on_insert(ctx, id)
 }
 
 /// wp_insert_post( array( 'post_title' => $title, 'post_status' => 'draft',
