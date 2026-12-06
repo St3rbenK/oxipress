@@ -84,6 +84,104 @@ fn settings() -> Vec<Setting> {
     ]
 }
 
+/// array_merge() of two arrays: string keys of `b` override `a`'s in place,
+/// integer keys are appended renumbered.
+fn array_merge(a: &PhpArray, b: &PhpArray) -> PhpArray {
+    let mut out = PhpArray::new();
+    let mut next = 0i64;
+    for (k, v) in a.iter().chain(b.iter()) {
+        match k {
+            Key::Int(_) => {
+                out.insert(Key::Int(next), v.clone());
+                next += 1;
+            }
+            Key::String(_) => {
+                out.insert(k.clone(), v.clone());
+            }
+        }
+    }
+    out
+}
+
+/// `WP_REST_Settings_Controller::get_registered_options()` over
+/// get_registered_settings(): each setting with a non-empty `show_in_rest`
+/// becomes its REST arguments (`name`, `schema` merged over the type, label,
+/// description and default, `option_name`), keyed by REST name; settings
+/// whose schema type is missing or not number, integer, string, boolean,
+/// array or object are skipped. The request handlers read [`settings`], the
+/// core registrations this yields (register_initial_settings plus the
+/// site-logo block's site_logo and site_icon).
+pub fn get_registered_options(registered_settings: &PhpArray) -> PhpArray {
+    let field = |args: &PhpArray, name: &str| args.get_bytes(name.as_bytes()).cloned();
+    let non_empty = |value: Option<Value>| value.filter(Value::to_bool);
+    let mut rest_options = PhpArray::new();
+    for (name, args) in registered_settings.iter() {
+        let Value::Array(args) = args else { continue };
+        let Some(show_in_rest) = non_empty(field(args, "show_in_rest")) else {
+            continue;
+        };
+        let rest_args = match show_in_rest {
+            Value::Array(rest_args) => rest_args,
+            _ => PhpArray::new(),
+        };
+        let name_value = match name {
+            Key::Int(n) => Value::Int(*n),
+            Key::String(s) => Value::String(s.clone()),
+        };
+        let mut defaults = PhpArray::new();
+        defaults.insert(
+            Key::from_bytes(b"name".to_vec()),
+            non_empty(field(&rest_args, "name")).unwrap_or_else(|| name_value.clone()),
+        );
+        defaults.insert(Key::from_bytes(b"schema".to_vec()), Value::Array(PhpArray::new()));
+        let mut rest_args = array_merge(&defaults, &rest_args);
+        let mut default_schema = PhpArray::new();
+        default_schema.insert(
+            Key::from_bytes(b"type".to_vec()),
+            non_empty(field(args, "type")).unwrap_or(Value::Null),
+        );
+        default_schema.insert(
+            Key::from_bytes(b"title".to_vec()),
+            non_empty(field(args, "label")).unwrap_or_else(|| text(b"")),
+        );
+        default_schema.insert(
+            Key::from_bytes(b"description".to_vec()),
+            non_empty(field(args, "description")).unwrap_or_else(|| text(b"")),
+        );
+        default_schema.insert(
+            Key::from_bytes(b"default".to_vec()),
+            field(args, "default").unwrap_or(Value::Null),
+        );
+        let schema = match field(&rest_args, "schema") {
+            Some(Value::Array(schema)) => schema,
+            _ => PhpArray::new(),
+        };
+        let schema = array_merge(&default_schema, &schema);
+        rest_args.insert(Key::from_bytes(b"option_name".to_vec()), name_value);
+        // Skip over settings that don't have a defined type in the schema,
+        // and allow only the types that can be sanitized.
+        let allowed = matches!(
+            schema.get_bytes(b"type"),
+            Some(Value::String(t)) if matches!(
+                t.as_slice(),
+                b"number" | b"integer" | b"string" | b"boolean" | b"array" | b"object"
+            )
+        );
+        if !allowed {
+            continue;
+        }
+        let schema = wprs_model::rest_schema::rest_default_additional_properties_to_false(&schema);
+        rest_args.insert(Key::from_bytes(b"schema".to_vec()), Value::Array(schema));
+        let rest_name = match rest_args.get_bytes(b"name") {
+            Some(Value::Int(n)) => Key::Int(*n),
+            Some(other) => Key::from_bytes(other.to_string_bytes()),
+            None => continue,
+        };
+        rest_options.insert(rest_name, Value::Array(rest_args));
+    }
+    rest_options
+}
+
 /// get_item_permissions_check: current_user_can( 'manage_options' ).
 pub(crate) fn permission<C: RestContext>(
     ctx: &mut C,
@@ -373,4 +471,146 @@ pub(crate) fn permissions<C: RestContext>() -> Vec<crate::handlers::Permission<C
         Permission::new("/wp/v2/settings", READABLE, |ctx, _| permission(ctx)),
         Permission::new("/wp/v2/settings", EDITABLE, |ctx, _| permission(ctx)),
     ]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use wprs_hooks::{HookContext, Hooks};
+    use wprs_options::settings::{
+        SettingsContext, SettingsRegistry, get_registered_settings, register_initial_settings,
+        register_setting,
+    };
+
+    #[derive(Default)]
+    struct Ctx {
+        hooks: Hooks<Self>,
+        settings: SettingsRegistry,
+    }
+    impl HookContext for Ctx {
+        fn hooks(&mut self) -> &mut Hooks<Self> {
+            &mut self.hooks
+        }
+    }
+    impl SettingsContext for Ctx {
+        fn settings(&mut self) -> &mut SettingsRegistry {
+            &mut self.settings
+        }
+    }
+
+    fn s(v: &str) -> Value {
+        text(v.as_bytes())
+    }
+
+    /// The pinned `settings()` table is get_registered_options() over the
+    /// core registrations (register_initial_settings and the site-logo
+    /// block's site_logo / site_icon).
+    #[test]
+    fn settings_table_matches_registered_options() {
+        let mut ctx = Ctx::default();
+        register_initial_settings(&mut ctx);
+        for (name, show_in_rest, label, description) in [
+            (
+                "site_logo",
+                assoc(vec![("name", s("site_logo"))]),
+                "Logo",
+                "Site logo.",
+            ),
+            ("site_icon", Value::Bool(true), "Icon", "Site icon."),
+        ] {
+            register_setting(
+                &mut ctx,
+                "general",
+                name,
+                assoc(vec![
+                    ("show_in_rest", show_in_rest),
+                    ("type", s("integer")),
+                    ("label", s(label)),
+                    ("description", s(description)),
+                ]),
+                false,
+            );
+        }
+        let options = get_registered_options(&get_registered_settings(&mut ctx));
+        let names: Vec<Vec<u8>> = options
+            .iter()
+            .map(|(k, _)| match k {
+                Key::String(s) => s.clone(),
+                Key::Int(n) => n.to_string().into_bytes(),
+            })
+            .collect();
+        let expected: Vec<Vec<u8>> = settings()
+            .iter()
+            .map(|setting| setting.name.as_bytes().to_vec())
+            .collect();
+        assert_eq!(names, expected);
+        for setting in settings() {
+            let Some(Value::Array(args)) = options.get_bytes(setting.name.as_bytes()) else {
+                panic!("{}", setting.name);
+            };
+            assert_eq!(
+                args.get_bytes(b"option_name"),
+                Some(&s(setting.option)),
+                "{}",
+                setting.name
+            );
+            let Some(Value::Array(schema)) = args.get_bytes(b"schema") else {
+                panic!("schema");
+            };
+            let ty = match setting.ty {
+                Type::String => "string",
+                Type::Integer => "integer",
+                Type::Boolean => "boolean",
+            };
+            assert_eq!(schema.get_bytes(b"type"), Some(&s(ty)), "{}", setting.name);
+            assert_eq!(
+                schema.get_bytes(b"default"),
+                Some(&setting.default.clone().unwrap_or(Value::Null)),
+                "{}",
+                setting.name
+            );
+            assert_eq!(
+                schema.get_bytes(b"format").cloned(),
+                setting.format.map(s),
+                "{}",
+                setting.name
+            );
+        }
+    }
+
+    #[test]
+    fn skips_hidden_and_untyped_settings() {
+        let mut registered = PhpArray::new();
+        registered.insert(
+            Key::from_bytes(b"hidden".to_vec()),
+            assoc(vec![("type", s("string")), ("show_in_rest", Value::Bool(false))]),
+        );
+        registered.insert(
+            Key::from_bytes(b"untyped".to_vec()),
+            assoc(vec![("type", s("")), ("show_in_rest", Value::Bool(true))]),
+        );
+        registered.insert(
+            Key::from_bytes(b"odd".to_vec()),
+            assoc(vec![("type", s("null")), ("show_in_rest", Value::Bool(true))]),
+        );
+        registered.insert(
+            Key::from_bytes(b"shown".to_vec()),
+            assoc(vec![("type", s("object")), ("show_in_rest", Value::Bool(true))]),
+        );
+        let options = get_registered_options(&registered);
+        assert_eq!(options.iter().count(), 1);
+        let Some(Value::Array(shown)) = options.get_bytes(b"shown") else {
+            panic!("shown");
+        };
+        assert_eq!(shown.get_bytes(b"name"), Some(&s("shown")));
+        let Some(Value::Array(schema)) = shown.get_bytes(b"schema") else {
+            panic!("schema");
+        };
+        // rest_default_additional_properties_to_false on an object schema.
+        assert_eq!(
+            schema.get_bytes(b"additionalProperties"),
+            Some(&Value::Bool(false))
+        );
+        assert_eq!(schema.get_bytes(b"title"), Some(&s("")));
+    }
 }

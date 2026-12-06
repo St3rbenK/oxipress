@@ -2037,8 +2037,10 @@ fn keyed_fields(fields: &[Vec<u8>]) -> Vec<(Vec<u8>, Keep)> {
     root
 }
 
-/// _rest_array_intersect_key_recursive.
-fn intersect(value: Value, keep: &[(Vec<u8>, Keep)]) -> Value {
+/// `_rest_array_intersect_key_recursive()` with `$array2` (the keyed
+/// `_fields`) as a `Keep` tree: `Keep::All` is a leaf `true`, `Keep::Some`
+/// a nested array to intersect array values with.
+fn _rest_array_intersect_key_recursive(value: Value, keep: &[(Vec<u8>, Keep)]) -> Value {
     let Value::Array(array) = value else {
         return value;
     };
@@ -2050,7 +2052,7 @@ fn intersect(value: Value, keep: &[(Vec<u8>, Keep)]) -> Value {
         };
         if let Some((_, rule)) = keep.iter().find(|(n, _)| *n == name) {
             let v = match (v, rule) {
-                (Value::Array(_), Keep::Some(nested)) => intersect(v.clone(), nested),
+                (Value::Array(_), Keep::Some(nested)) => _rest_array_intersect_key_recursive(v.clone(), nested),
                 _ => v.clone(),
             };
             out.insert(k.clone(), v);
@@ -2126,11 +2128,11 @@ pub(crate) fn filter_fields(get: &PhpArray, data: Value) -> Result<Value, RestEr
         Value::Array(items) if is_list(&items) => {
             let mut out = PhpArray::new();
             for (i, (_, item)) in items.iter().enumerate() {
-                out.insert(Key::Int(i as i64), intersect(item.clone(), &keep));
+                out.insert(Key::Int(i as i64), _rest_array_intersect_key_recursive(item.clone(), &keep));
             }
             Value::Array(out)
         }
-        other => intersect(other, &keep),
+        other => _rest_array_intersect_key_recursive(other, &keep),
     })
 }
 

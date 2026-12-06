@@ -141,10 +141,12 @@ pub fn rest_handle_multi_type_schema(value: &Value, args: &PhpArray) -> Vec<u8> 
     best.as_bytes().to_vec()
 }
 
-struct Failure {
-    error: WpError,
-    schema: PhpArray,
-    index: Value,
+/// One failed anyOf/oneOf candidate: its validation error, its schema and
+/// its position in the combining list.
+pub struct Failure {
+    pub error: WpError,
+    pub schema: PhpArray,
+    pub index: Value,
 }
 
 fn index_value(index: &Key) -> Value {
@@ -162,7 +164,9 @@ fn list_of<C: EscapeContext>(ctx: &mut C, items: &[Value]) -> Vec<u8> {
     wp_sprintf_l(ctx, b"%l", &Value::Array(list))
 }
 
-fn format_combining_error(param: &[u8], failure: &Failure) -> WpError {
+/// `rest_format_combining_operation_error()`: the error for one failed
+/// anyOf/oneOf candidate, naming the schema `title` when it has one.
+pub fn rest_format_combining_operation_error(param: &[u8], failure: &Failure) -> WpError {
     let reason = failure.error.message.clone();
     let mut data = PhpArray::new();
     data.insert(key("position"), failure.index.clone());
@@ -187,14 +191,16 @@ fn format_combining_error(param: &[u8], failure: &Failure) -> WpError {
     }
 }
 
-fn combining_error<C: EscapeContext>(
+/// `rest_get_combining_operation_error()`: the error for a value that
+/// matched no anyOf/oneOf candidate.
+pub fn rest_get_combining_operation_error<C: EscapeContext>(
     ctx: &mut C,
     value: &Value,
     param: &[u8],
     errors: &[Failure],
 ) -> WpError {
     if errors.len() == 1 {
-        return format_combining_error(param, &errors[0]);
+        return rest_format_combining_operation_error(param, &errors[0]);
     }
     let filtered: Vec<&Failure> = errors
         .iter()
@@ -206,7 +212,7 @@ fn combining_error<C: EscapeContext>(
         })
         .collect();
     if filtered.len() == 1 {
-        return format_combining_error(param, filtered[0]);
+        return rest_format_combining_operation_error(param, filtered[0]);
     }
     if filtered.len() > 1
         && matches!(get(&filtered[0].schema, "type"), Some(Value::String(t)) if t == b"object")
@@ -229,7 +235,7 @@ fn combining_error<C: EscapeContext>(
             }
         }
         if let Some(result) = result {
-            return format_combining_error(param, result);
+            return rest_format_combining_operation_error(param, result);
         }
     }
     let titles: Vec<Value> = errors
@@ -282,7 +288,7 @@ pub fn rest_find_any_matching_schema<C: EscapeContext + UrlContext>(
             }),
         }
     }
-    Err(combining_error(ctx, value, param, &errors))
+    Err(rest_get_combining_operation_error(ctx, value, param, &errors))
 }
 
 /// rest_find_one_matching_schema( $value, $args, $param ) without
@@ -328,7 +334,7 @@ pub fn rest_find_one_matching_schema_with<C: EscapeContext + UrlContext>(
         }
     }
     if matching.is_empty() {
-        return Err(combining_error(ctx, value, param, &errors));
+        return Err(rest_get_combining_operation_error(ctx, value, param, &errors));
     }
     if matching.len() > 1 {
         let mut positions = PhpArray::new();
@@ -1160,4 +1166,44 @@ pub fn rest_filter_response_by_context<C: EscapeContext + UrlContext>(
 
 fn bytes_value(s: &str) -> Value {
     Value::String(s.as_bytes().to_vec())
+}
+
+#[cfg(test)]
+mod combining_operation_error_tests {
+    use super::*;
+
+    fn failure(title: Option<&str>) -> Failure {
+        let mut schema = PhpArray::new();
+        if let Some(title) = title {
+            schema.insert(key("title"), Value::String(title.as_bytes().to_vec()));
+        }
+        Failure {
+            error: WpError {
+                code: "rest_invalid_type".into(),
+                message: b"value[0] is not of type integer.".to_vec(),
+                data: Value::Null,
+            },
+            schema,
+            index: Value::Int(1),
+        }
+    }
+
+    #[test]
+    fn names_the_schema_title_when_present() {
+        let titled = rest_format_combining_operation_error(b"value", &failure(Some("Crop")));
+        assert_eq!(titled.code, "rest_no_matching_schema");
+        assert_eq!(
+            titled.message,
+            b"value is not a valid Crop. Reason: value[0] is not of type integer.".to_vec()
+        );
+        let mut data = PhpArray::new();
+        data.insert(key("position"), Value::Int(1));
+        assert_eq!(titled.data, Value::Array(data));
+        let untitled = rest_format_combining_operation_error(b"value", &failure(None));
+        assert_eq!(
+            untitled.message,
+            b"value does not match the expected format. Reason: value[0] is not of type integer."
+                .to_vec()
+        );
+    }
 }

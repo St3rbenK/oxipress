@@ -20,6 +20,75 @@ fn basename(path: &[u8]) -> &[u8] {
     path.rsplit(|b| *b == b'/').next().unwrap_or(path)
 }
 
+/// The `original_image` file name wp_get_original_image_path() joins to the
+/// attached file's folder: only for images with a non-empty
+/// `original_image` in `meta` (wp_get_attachment_metadata).
+fn original_image(is_image: bool, meta: Option<&PhpArray>) -> Option<Vec<u8>> {
+    if !is_image {
+        return None;
+    }
+    match meta?.get(&key("original_image")) {
+        Some(Value::String(s)) if !s.is_empty() => Some(s.clone()),
+        _ => None,
+    }
+}
+
+/// `WP_REST_Attachments_Controller::get_attachment_filename()`: the base name
+/// of wp_get_original_image_path(), else of get_attached_file(), else None.
+/// `meta` is the attachment's wp_get_attachment_metadata().
+fn get_attachment_filename<C: RestContext>(
+    ctx: &mut C,
+    attachment_id: i64,
+    is_image: bool,
+    meta: Option<&PhpArray>,
+) -> Result<Option<Vec<u8>>, RestError> {
+    if let Some(original) = original_image(is_image, meta) {
+        return Ok(Some(basename(&original).to_vec()));
+    }
+    let file = wprs_theme::attachment::attached_file(ctx, attachment_id)?.unwrap_or_default();
+    Ok((!file.is_empty()).then(|| basename(&file).to_vec()))
+}
+
+/// `WP_REST_Attachments_Controller::get_attachment_filesize()`: a positive
+/// numeric `filesize` from `meta` (wp_get_attachment_metadata), else
+/// wp_filesize() of the original image or attached file when it is readable,
+/// else None. Reading an original image's size from disk is refused.
+fn get_attachment_filesize<C: RestContext>(
+    ctx: &mut C,
+    attachment_id: i64,
+    is_image: bool,
+    meta: Option<&PhpArray>,
+) -> Result<Option<i64>, RestError> {
+    if let Some(size) = meta.and_then(|m| m.get(&key("filesize")))
+        && size.numeric_value().is_some_and(|n| n.to_int() > 0)
+    {
+        return Ok(Some(size.to_int()));
+    }
+    if original_image(is_image, meta).is_some() {
+        return unsupported("attachment file sizes read from disk for original images");
+    }
+    let file = wprs_theme::attachment::attached_file(ctx, attachment_id)?.unwrap_or_default();
+    // No attached file: nothing is readable.
+    if file.is_empty() {
+        return Ok(None);
+    }
+    // wp_filesize( get_attached_file() ) when the file is readable.
+    for hook in ["pre_wp_filesize", "wp_filesize"] {
+        require_unhooked(ctx, hook)?;
+    }
+    let Some(basedir) = ctx.uploads_basedir() else {
+        return unsupported("uploads without a configured content directory");
+    };
+    let relative = String::from_utf8_lossy(&file).into_owned();
+    if relative.starts_with('/') || relative.contains(":/") || relative.contains("..") {
+        return unsupported("attached files outside the upload folder");
+    }
+    Ok(match std::fs::metadata(basedir.join(relative)) {
+        Ok(m) if m.is_file() => Some(m.len() as i64),
+        _ => None,
+    })
+}
+
 /// Installs the full post-template.php::prepend_attachment over the feeds
 /// placeholder for this request.
 pub(crate) fn install_prepend_attachment<C: RestContext + 'static>(ctx: &mut C) {
@@ -143,45 +212,13 @@ pub(crate) fn media_fields<C: RestContext>(
         Some(url) => text(&url),
         None => Value::Bool(false),
     };
-    // get_attachment_filename / wp_get_original_image_path.
-    let file = wprs_theme::attachment::attached_file(ctx, id)?.unwrap_or_default();
-    let original = meta
-        .as_ref()
-        .and_then(|m| match m.get(&key("original_image")) {
-            Some(Value::String(s)) if !s.is_empty() => Some(s.clone()),
-            _ => None,
-        })
-        .filter(|_| is_image);
-    let filename = match (&original, file.is_empty()) {
-        (Some(original), _) => text(basename(original)),
-        (None, false) => text(basename(&file)),
-        (None, true) => Value::Null,
+    let filename = match get_attachment_filename(ctx, id, is_image, meta.as_ref())? {
+        Some(name) => text(&name),
+        None => Value::Null,
     };
-    // get_attachment_filesize: the metadata size, else the file on disk.
-    let filesize = match meta.as_ref().and_then(|m| m.get(&key("filesize"))) {
-        Some(size) if size.numeric_value().is_some_and(|n| n.to_int() > 0) => {
-            Value::Int(size.to_int())
-        }
-        // No attached file: nothing is readable.
-        _ if original.is_none() && file.is_empty() => Value::Null,
-        _ if original.is_none() => {
-            // wp_filesize( get_attached_file() ) when the file is readable.
-            for hook in ["pre_wp_filesize", "wp_filesize"] {
-                require_unhooked(ctx, hook)?;
-            }
-            let Some(basedir) = ctx.uploads_basedir() else {
-                return unsupported("uploads without a configured content directory");
-            };
-            let relative = String::from_utf8_lossy(&file).into_owned();
-            if relative.starts_with('/') || relative.contains(":/") || relative.contains("..") {
-                return unsupported("attached files outside the upload folder");
-            }
-            match std::fs::metadata(basedir.join(relative)) {
-                Ok(m) if m.is_file() => Value::Int(m.len() as i64),
-                _ => Value::Null,
-            }
-        }
-        _ => return unsupported("attachment file sizes read from disk for original images"),
+    let filesize = match get_attachment_filesize(ctx, id, is_image, meta.as_ref())? {
+        Some(size) => Value::Int(size),
+        None => Value::Null,
     };
     let rich = |raw: &str, rendered: &[u8]| {
         if edit {

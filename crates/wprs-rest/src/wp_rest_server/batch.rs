@@ -4,7 +4,7 @@ use crate::{
     Outcome, RestContext, RestError, RestErrorResponse, RestResponse, assoc, dispatch_request,
     list, match_route,
     params::{Invalid, invalid_response, sprintf_l, string_enum_error},
-    require_unhooked, response_to_data, routes, send_allow_header, text, unsupported,
+    require_unhooked, response_to_data, routes, rest_send_allow_header, text, unsupported,
 };
 use wprs_php::{Key, PhpArray, Value};
 
@@ -391,7 +391,7 @@ pub(crate) fn serve_batch_request_v1<C: RestContext + 'static>(
         };
         // rest_post_dispatch: rest_send_allow_header, rest_filter_response_fields.
         require_unhooked(ctx, "rest_post_dispatch")?;
-        send_allow_header(
+        rest_send_allow_header(
             ctx,
             &single.route,
             &single.method,

@@ -96,6 +96,7 @@ pub mod media_writes;
 #[path = "endpoints/wp_rest_menu_items_controller.rs"]
 mod menu_items;
 pub use menu_items::{nav_menu_item_menu, save_nav_menu_item_move, wp_update_nav_menu_item};
+pub use settings::get_registered_options;
 pub mod navigation_fallback;
 #[path = "taxonomy.rs"]
 mod object_terms;
@@ -560,6 +561,21 @@ impl RestResponse {
         }
         self.header("Link", header, false);
     }
+}
+
+impl From<Value> for RestResponse {
+    /// `new WP_REST_Response( $data )`.
+    fn from(data: Value) -> Self {
+        Self::new(data)
+    }
+}
+
+/// `rest_ensure_response()`: a WP_REST_Response is returned as is and any
+/// other value becomes the data of a new 200 response without headers.
+/// (A WP_Error passes through unchanged: callers map only the `Ok` side of
+/// a handler outcome.)
+pub(crate) fn rest_ensure_response(response: impl Into<RestResponse>) -> RestResponse {
+    response.into()
 }
 
 /// A WP_Error converted by WP_REST_Server::error_to_response.
@@ -1424,10 +1440,29 @@ fn dispatch_with_query<C: RestContext + 'static>(
     if validate_only {
         return Ok(None);
     }
+    respond_to_request(ctx, &matched, method, head, &query, get, multipart, files).map(Some)
+}
+
+/// `WP_REST_Server::respond_to_request()`: the matched handler's permission
+/// callback, then (rest_request_before_callbacks, rest_dispatch_request and
+/// rest_request_after_callbacks are required unhooked by dispatch) its
+/// callback; a WP_Error from either becomes the error response, and the
+/// response records the matched route.
+#[allow(clippy::too_many_arguments)]
+fn respond_to_request<C: RestContext + 'static>(
+    ctx: &mut C,
+    matched: &Matched,
+    method: &str,
+    head: bool,
+    query: &params::Query,
+    get: &PhpArray,
+    multipart: Option<&media_writes::Multipart>,
+    files: &[(Vec<u8>, media_writes::UploadedFile)],
+) -> Result<RestResponse, RestError> {
     let upload_type = multipart
         .and_then(|m| m.file.as_ref())
         .map(|f| f.mime.clone());
-    let allowed = permission(ctx, &matched, method, &query, get, upload_type.as_deref())?;
+    let allowed = permission(ctx, matched, method, query, get, upload_type.as_deref())?;
     let outcome: Outcome = match allowed {
         Err(error) => Ok(Err(error)),
         Ok(()) => {
@@ -1444,8 +1479,8 @@ fn dispatch_with_query<C: RestContext + 'static>(
                     &handlers::Call {
                         head,
                         route,
-                        matched: &matched,
-                        query: &query,
+                        matched,
+                        query,
                         args: get,
                         multipart,
                         files,
@@ -1455,12 +1490,14 @@ fn dispatch_with_query<C: RestContext + 'static>(
             }
         }
     };
-    let mut response = match outcome? {
+    // A WP_Error passes through rest_ensure_response unchanged and is
+    // converted by error_to_response.
+    let mut response = match outcome?.map(rest_ensure_response) {
         Ok(response) => response,
         Err(error) => error.into_response_localized(ctx),
     };
     response.matched_route = Some(matched.index);
-    Ok(Some(response))
+    Ok(response)
 }
 
 fn params_is_list(array: &PhpArray) -> bool {
@@ -1470,8 +1507,9 @@ fn params_is_list(array: &PhpArray) -> bool {
         .all(|(i, (k, _))| *k == Key::Int(i as i64))
 }
 
-/// rest_parse_embed_param: None embeds every relation.
-fn parse_embed(value: &Value) -> Result<Option<Vec<Vec<u8>>>, RestError> {
+/// `rest_parse_embed_param()`: None (PHP `true`) embeds every relation;
+/// otherwise the wp_parse_list() relations.
+pub(crate) fn rest_parse_embed_param(value: &Value) -> Result<Option<Vec<Vec<u8>>>, RestError> {
     let Value::String(s) = value else {
         return unsupported("non-string _embed");
     };
@@ -1582,8 +1620,9 @@ fn embed_request<C: RestContext + 'static>(ctx: &mut C, href: &[u8]) -> Result<V
     Ok(data)
 }
 
-/// rest_send_allow_header for a dispatched request.
-pub(crate) fn send_allow_header<C: RestContext + 'static>(
+/// `rest_send_allow_header()` for a dispatched request: the Allow header
+/// lists the matched route's methods whose permission callbacks pass.
+pub(crate) fn rest_send_allow_header<C: RestContext + 'static>(
     ctx: &mut C,
     route: &[u8],
     method: &str,
@@ -1683,7 +1722,7 @@ pub(crate) fn response_to_data<C: RestContext + 'static>(
         }
     }
     if let Some(embed) = get.get(&Key::from_bytes(b"_embed".to_vec())) {
-        let rels = parse_embed(embed)?;
+        let rels = rest_parse_embed_param(embed)?;
         let mut cache: Vec<(Vec<u8>, Value)> = Vec::new();
         data = match data {
             Value::Array(items) if params_is_list(&items) => {
@@ -1700,6 +1739,51 @@ pub(crate) fn response_to_data<C: RestContext + 'static>(
         };
     }
     Ok(data)
+}
+
+/// `rest_send_cors_headers()` (the rest_pre_serve_request default): with an
+/// Origin header (get_http_origin(), sanitized unless it is "null"), the
+/// Access-Control-Allow-* headers and `Vary: Origin`; without one, `Vary:
+/// Origin` only for a logged-out GET request. `logged_in` is
+/// is_user_logged_in() after REST authentication.
+fn rest_send_cors_headers<C: RestContext>(
+    ctx: &mut C,
+    headers: &mut Vec<(String, String)>,
+    logged_in: bool,
+) -> Result<(), RestError> {
+    // get_http_origin(): the non-empty Origin header through http_origin.
+    require_unhooked(ctx, "http_origin")?;
+    match ctx.http_origin().filter(|origin| !origin.is_empty()) {
+        Some(origin) => {
+            // Requests from file:// and data: URLs send "Origin: null".
+            let origin = if origin == b"null" {
+                origin
+            } else {
+                match wprs_formatting::url::sanitize_url(ctx, Value::String(origin), Value::Null) {
+                    Ok(Value::String(url)) => url,
+                    Ok(_) => return unsupported("non-string sanitized REST origin"),
+                    Err(error) => return unsupported(error.to_string()),
+                }
+            };
+            send_header(
+                headers,
+                "Access-Control-Allow-Origin",
+                String::from_utf8_lossy(&origin).into_owned(),
+            );
+            send_header(
+                headers,
+                "Access-Control-Allow-Methods",
+                "OPTIONS, GET, POST, PUT, PATCH, DELETE".into(),
+            );
+            send_header(headers, "Access-Control-Allow-Credentials", "true".into());
+            headers.push(("Vary".into(), "Origin".into()));
+        }
+        None if ctx.request_method() == "GET" && !logged_in => {
+            headers.push(("Vary".into(), "Origin".into()));
+        }
+        None => {}
+    }
+    Ok(())
 }
 
 /// Server-level header() with PHP's default replace semantics.
@@ -1974,7 +2058,7 @@ pub fn serve<C: RestContext + 'static>(
     // (a no-op without `_fields`).
     require_unhooked(ctx, "rest_post_dispatch")?;
     let handler_method = if head { "GET" } else { &method };
-    send_allow_header(ctx, &route, handler_method, get, None, &mut result)?;
+    rest_send_allow_header(ctx, &route, handler_method, get, None, &mut result)?;
     let enveloped = get.get(&Key::from_bytes(b"_envelope".to_vec())).is_some();
     if enveloped {
         if route == oembed::EMBED.as_bytes() {
@@ -1994,7 +2078,7 @@ pub fn serve<C: RestContext + 'static>(
             envelope_headers.insert(Key::from_bytes(name.as_bytes().to_vec()), value);
         }
         let body = response_to_data(ctx, get, result)?;
-        result = RestResponse::new(assoc(vec![
+        result = rest_ensure_response(assoc(vec![
             ("body", body),
             ("status", Value::Int(i64::from(envelope_status))),
             ("headers", Value::Array(envelope_headers)),
@@ -2036,41 +2120,7 @@ pub fn serve<C: RestContext + 'static>(
     }
     // rest_pre_serve_request: rest_send_cors_headers, _oembed_rest_pre_serve_request.
     require_unhooked(ctx, "rest_pre_serve_request")?;
-    // rest_send_cors_headers: get_http_origin() is the non-empty Origin
-    // header through the http_origin filter.
-    require_unhooked(ctx, "http_origin")?;
-    match ctx.http_origin().filter(|origin| !origin.is_empty()) {
-        Some(origin) => {
-            // Requests from file:// and data: URLs send "Origin: null".
-            let origin = if origin == b"null" {
-                origin
-            } else {
-                match wprs_formatting::url::sanitize_url(ctx, Value::String(origin), Value::Null) {
-                    Ok(Value::String(url)) => url,
-                    Ok(_) => return unsupported("non-string sanitized REST origin"),
-                    Err(error) => return unsupported(error.to_string()),
-                }
-            };
-            send_header(
-                &mut headers,
-                "Access-Control-Allow-Origin",
-                String::from_utf8_lossy(&origin).into_owned(),
-            );
-            send_header(
-                &mut headers,
-                "Access-Control-Allow-Methods",
-                "OPTIONS, GET, POST, PUT, PATCH, DELETE".into(),
-            );
-            send_header(
-                &mut headers,
-                "Access-Control-Allow-Credentials",
-                "true".into(),
-            );
-            headers.push(("Vary".into(), "Origin".into()));
-        }
-        None if !logged_in => headers.push(("Vary".into(), "Origin".into())),
-        None => {}
-    }
+    rest_send_cors_headers(ctx, &mut headers, logged_in)?;
     let status = result.status;
     if head {
         // serve_request returns before response_to_data and the echo.
@@ -2135,12 +2185,9 @@ impl From<wprs_theme::ThemeError> for RestError {
     }
 }
 
-/// rest_preload_api_request over block_editor_rest_api_preload's paths for
-/// the current (already authenticated) user: each `(path, method)` is
-/// dispatched internally (rest_do_request), passed through the
-/// rest_post_dispatch defaults and WP_REST_Server::response_to_data, and
-/// kept when its status is 200, keyed by path (OPTIONS ones under
-/// `OPTIONS`). Returns the memo array.
+/// array_reduce( $paths, 'rest_preload_api_request', array() ) over
+/// block_editor_rest_api_preload's paths for the current (already
+/// authenticated) user. Returns the memo array.
 pub fn preload<C: RestContext + 'static>(
     ctx: &mut C,
     paths: &[(String, &str)],
@@ -2148,79 +2195,142 @@ pub fn preload<C: RestContext + 'static>(
     require_unhooked(ctx, "rest_post_dispatch")?;
     let mut memo = PhpArray::new();
     for (path, method) in paths {
-        if path.is_empty() {
-            continue;
-        }
-        let method = if matches!(*method, "GET" | "OPTIONS") {
-            *method
-        } else {
-            "GET"
-        };
-        // untrailingslashit( $path ), then parse_url().
-        let mut path = path.trim_end_matches(['/', '\\']).to_string();
-        if path.is_empty() {
-            path = "/".into();
-        }
-        if path.contains('#') || path.starts_with("//") || path.contains("://") {
-            return unsupported("preload paths with fragments or authorities");
-        }
-        let (route, query) = match path.split_once('?') {
-            Some((route, query)) => (route.to_string(), Some(query.to_string())),
-            None => (path.clone(), None),
-        };
-        let route = if route != "/" {
-            let trimmed = route.trim_end_matches(['/', '\\']).to_string();
-            path = match &query {
-                Some(query) => format!("{trimmed}?{query}"),
-                None => trimmed.clone(),
-            };
-            trimmed
-        } else {
-            route
-        };
-        let get = match &query {
-            Some(query) if !query.is_empty() => {
-                wprs_php::functions::parse_str_arrays(query.as_bytes())
-            }
-            _ => PhpArray::new(),
-        };
-        let mut result = dispatch(ctx, route.as_bytes(), method, &get)?;
-        if result.status != 200 {
-            continue;
-        }
-        send_allow_header(ctx, route.as_bytes(), method, &get, None, &mut result)?;
-        let mut headers = PhpArray::new();
-        for (name, value) in &result.headers {
-            // The collections pass (int) totals to WP_REST_Response::header.
-            let value = if matches!(name.as_str(), "X-WP-Total" | "X-WP-TotalPages") {
-                match value.parse::<i64>() {
-                    Ok(n) => Value::Int(n),
-                    Err(_) => text(value.as_bytes()),
-                }
-            } else {
-                text(value.as_bytes())
-            };
-            headers.insert(Key::from_bytes(name.as_bytes().to_vec()), value);
-        }
-        let data = match response_to_data(ctx, &get, result)? {
-            // (array) $data.
-            Value::Object { properties, .. } => Value::Array(properties),
-            Value::Array(array) => Value::Array(array),
-            _ => return unsupported("non-array preloaded REST data"),
-        };
-        let entry = assoc(vec![("body", data), ("headers", Value::Array(headers))]);
-        let key = Key::from_bytes(path.into_bytes());
-        if method == "OPTIONS" {
-            let options = Key::from_bytes(b"OPTIONS".to_vec());
-            let mut group = match memo.get(&options) {
-                Some(Value::Array(group)) => group.clone(),
-                _ => PhpArray::new(),
-            };
-            group.insert(key, entry);
-            memo.insert(options, Value::Array(group));
-        } else {
-            memo.insert(key, entry);
-        }
+        memo = rest_preload_api_request(ctx, memo, path, method)?;
     }
     Ok(Value::Array(memo))
+}
+
+/// `rest_do_request()`: dispatches an internal request for `route` with
+/// `method` and the query parameters `get` (WP_REST_Server::dispatch; the
+/// response is already a WP_REST_Response, errors included).
+pub(crate) fn rest_do_request<C: RestContext + 'static>(
+    ctx: &mut C,
+    route: &[u8],
+    method: &str,
+    get: &PhpArray,
+) -> Result<RestResponse, RestError> {
+    dispatch(ctx, route, method, get)
+}
+
+/// `rest_preload_api_request( $memo, $path )` for one `(path, method)`
+/// entry: the request is dispatched internally (rest_do_request), passed
+/// through the rest_post_dispatch defaults and
+/// WP_REST_Server::response_to_data, and kept when its status is 200, keyed
+/// by path (OPTIONS ones under `OPTIONS`). A method other than GET or
+/// OPTIONS means GET.
+pub fn rest_preload_api_request<C: RestContext + 'static>(
+    ctx: &mut C,
+    mut memo: PhpArray,
+    path: &str,
+    method: &str,
+) -> Result<PhpArray, RestError> {
+    if path.is_empty() || path == "0" {
+        return Ok(memo);
+    }
+    let method = if matches!(method, "GET" | "OPTIONS") {
+        method
+    } else {
+        "GET"
+    };
+    // untrailingslashit( $path ), then parse_url().
+    let mut path = path.trim_end_matches(['/', '\\']).to_string();
+    if path.is_empty() {
+        path = "/".into();
+    }
+    if path.contains('#') || path.starts_with("//") || path.contains("://") {
+        return unsupported("preload paths with fragments or authorities");
+    }
+    let (route, query) = match path.split_once('?') {
+        Some((route, query)) => (route.to_string(), Some(query.to_string())),
+        None => (path.clone(), None),
+    };
+    let route = if route != "/" {
+        let trimmed = route.trim_end_matches(['/', '\\']).to_string();
+        path = match &query {
+            Some(query) => format!("{trimmed}?{query}"),
+            None => trimmed.clone(),
+        };
+        trimmed
+    } else {
+        route
+    };
+    let get = match &query {
+        Some(query) if !query.is_empty() => wprs_php::functions::parse_str_arrays(query.as_bytes()),
+        _ => PhpArray::new(),
+    };
+    let mut result = rest_do_request(ctx, route.as_bytes(), method, &get)?;
+    if result.status != 200 {
+        return Ok(memo);
+    }
+    rest_send_allow_header(ctx, route.as_bytes(), method, &get, None, &mut result)?;
+    let mut headers = PhpArray::new();
+    for (name, value) in &result.headers {
+        // The collections pass (int) totals to WP_REST_Response::header.
+        let value = if matches!(name.as_str(), "X-WP-Total" | "X-WP-TotalPages") {
+            match value.parse::<i64>() {
+                Ok(n) => Value::Int(n),
+                Err(_) => text(value.as_bytes()),
+            }
+        } else {
+            text(value.as_bytes())
+        };
+        headers.insert(Key::from_bytes(name.as_bytes().to_vec()), value);
+    }
+    let data = match response_to_data(ctx, &get, result)? {
+        // (array) $data.
+        Value::Object { properties, .. } => Value::Array(properties),
+        Value::Array(array) => Value::Array(array),
+        _ => return unsupported("non-array preloaded REST data"),
+    };
+    let entry = assoc(vec![("body", data), ("headers", Value::Array(headers))]);
+    let key = Key::from_bytes(path.into_bytes());
+    if method == "OPTIONS" {
+        let options = Key::from_bytes(b"OPTIONS".to_vec());
+        let mut group = match memo.get(&options) {
+            Some(Value::Array(group)) => group.clone(),
+            _ => PhpArray::new(),
+        };
+        group.insert(key, entry);
+        memo.insert(options, Value::Array(group));
+    } else {
+        memo.insert(key, entry);
+    }
+    Ok(memo)
+}
+
+#[cfg(test)]
+mod rest_api_tests {
+    use super::*;
+
+    fn embed(value: &str) -> Option<Vec<String>> {
+        rest_parse_embed_param(&text(value.as_bytes()))
+            .unwrap()
+            .map(|rels| {
+                rels.into_iter()
+                    .map(|r| String::from_utf8(r).unwrap())
+                    .collect()
+            })
+    }
+
+    #[test]
+    fn parse_embed_param_true_or_relations() {
+        for all in ["", "0", "1", "true", " , "] {
+            assert_eq!(embed(all), None, "{all:?}");
+        }
+        assert_eq!(
+            embed("author, replies wp:term"),
+            Some(vec!["author".into(), "replies".into(), "wp:term".into()])
+        );
+    }
+
+    #[test]
+    fn ensure_response_wraps_data() {
+        let response = rest_ensure_response(text(b"data"));
+        assert_eq!(response.status, 200);
+        assert!(response.headers.is_empty());
+        assert_eq!(response.data, text(b"data"));
+        let mut existing = RestResponse::new(Value::Null);
+        existing.status = 201;
+        assert_eq!(rest_ensure_response(existing).status, 201);
+    }
 }

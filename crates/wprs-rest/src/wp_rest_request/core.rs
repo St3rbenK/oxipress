@@ -13,6 +13,55 @@ use wprs_formatting::{escaping::EscapeContext, url::UrlContext};
 use wprs_hooks::apply_filters;
 use wprs_php::{Key, PhpArray, Value, functions::parse_str_arrays, functions::trim_default, pcre};
 
+/// `rest_validate_request_arg()`: the parameter's registered argument
+/// schema validates `value` (rest_validate_value_from_schema); a parameter
+/// without an array schema is valid.
+pub fn rest_validate_request_arg<C: EscapeContext + UrlContext>(
+    ctx: &mut C,
+    value: &Value,
+    request: &WpRestRequest,
+    param: &Key,
+) -> Result<(), WpError> {
+    match request.arg_schema(param) {
+        Some(args) => {
+            rest_validate_value_from_schema(ctx, value, &args, &key_value(param).to_string_bytes())
+        }
+        None => Ok(()),
+    }
+}
+
+/// `rest_sanitize_request_arg()`: `value` sanitized by the parameter's
+/// registered argument schema (rest_sanitize_value_from_schema), or
+/// unchanged without one.
+pub fn rest_sanitize_request_arg<C: EscapeContext + UrlContext>(
+    ctx: &mut C,
+    value: &Value,
+    request: &WpRestRequest,
+    param: &Key,
+) -> Value {
+    match request.arg_schema(param) {
+        Some(args) => {
+            rest_sanitize_value_from_schema(ctx, value, &args, &key_value(param).to_string_bytes())
+        }
+        None => value.clone(),
+    }
+}
+
+/// `rest_parse_request_arg()`: rest_validate_request_arg, then (when valid)
+/// rest_sanitize_request_arg; a validation failure is the embedded
+/// `WP_Error` value.
+pub fn rest_parse_request_arg<C: EscapeContext + UrlContext>(
+    ctx: &mut C,
+    value: &Value,
+    request: &WpRestRequest,
+    param: &Key,
+) -> Value {
+    match rest_validate_request_arg(ctx, value, request, param) {
+        Ok(()) => rest_sanitize_request_arg(ctx, value, request, param),
+        Err(error) => error.to_value(),
+    }
+}
+
 #[derive(Debug)]
 pub enum RequestError {
     Unsupported(String),
@@ -492,6 +541,7 @@ impl WpRestRequest {
         self.attributes = attributes;
     }
 
+    /// `$this->get_attributes()['args'][ $name ]` when it is an array.
     fn arg_schema(&self, name: &Key) -> Option<PhpArray> {
         match &self.attributes {
             Value::Array(attrs) => match attrs.get_bytes(b"args") {
@@ -517,7 +567,6 @@ impl WpRestRequest {
             Value::String(s) => s.clone(),
             _ => return Err(RequestError::Unsupported("non-string callback".into())),
         };
-        let param_bytes = key_value(param).to_string_bytes();
         let embed = |r: Result<(), WpError>| match r {
             Ok(()) => Value::Bool(true),
             Err(e) => e.to_value(),
@@ -527,28 +576,11 @@ impl WpRestRequest {
             b"__return_false" => Value::Bool(false),
             b"absint" => Value::Int(value.to_int().unsigned_abs() as i64),
             b"is_numeric" => Value::Bool(value.numeric_value().is_some()),
-            b"rest_validate_request_arg" => match self.arg_schema(param) {
-                Some(args) => embed(rest_validate_value_from_schema(
-                    ctx,
-                    value,
-                    &args,
-                    &param_bytes,
-                )),
-                None => Value::Bool(true),
-            },
-            b"rest_sanitize_request_arg" => match self.arg_schema(param) {
-                Some(args) => rest_sanitize_value_from_schema(ctx, value, &args, &param_bytes),
-                None => value.clone(),
-            },
-            b"rest_parse_request_arg" => match self.arg_schema(param) {
-                Some(args) => {
-                    match rest_validate_value_from_schema(ctx, value, &args, &param_bytes) {
-                        Ok(()) => rest_sanitize_value_from_schema(ctx, value, &args, &param_bytes),
-                        Err(e) => e.to_value(),
-                    }
-                }
-                None => value.clone(),
-            },
+            b"rest_validate_request_arg" => {
+                embed(rest_validate_request_arg(ctx, value, self, param))
+            }
+            b"rest_sanitize_request_arg" => rest_sanitize_request_arg(ctx, value, self, param),
+            b"rest_parse_request_arg" => rest_parse_request_arg(ctx, value, self, param),
             other => {
                 return Err(RequestError::Unsupported(format!(
                     "REST argument callback {}",

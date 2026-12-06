@@ -74,6 +74,26 @@ pub fn serve(ctx: &mut Ctx, query: &str) -> Result<Option<Response>> {
     server::serve_post(ctx, &raw_body).map(Some)
 }
 
+/// `rest_output_rsd()`: the RSD `WP-API` entry pointing at
+/// esc_url( get_rest_url() ), or nothing when the REST root is empty
+/// (rest_link_header has no link).
+pub fn rest_output_rsd(ctx: &mut Ctx) -> Result<Vec<u8>> {
+    let Some((_, value)) = wprs_feeds::links::rest_link_header(ctx).map_err(|e| e.to_string())?
+    else {
+        return Ok(Vec::new());
+    };
+    let url = value
+        .strip_prefix('<')
+        .and_then(|v| v.split_once('>'))
+        .map(|(url, _)| url.to_string())
+        .ok_or("REST discovery link")?;
+    let api_root = wprs_feeds::content::esc_url(ctx, url.as_bytes()).map_err(|e| e.to_string())?;
+    let mut out = b"\t<api name=\"WP-API\" blogID=\"1\" preferred=\"false\" apiLink=\"".to_vec();
+    out.extend(&api_root);
+    out.extend(b"\" />\n\t");
+    Ok(out)
+}
+
 /// The `?rsd` branch of xmlrpc.php with rest_output_rsd on xmlrpc_rsd_apis.
 pub fn rsd(ctx: &mut Ctx) -> Result<Response> {
     let charset = string(
@@ -95,18 +115,6 @@ pub fn rsd(ctx: &mut Ctx) -> Result<Response> {
         "bloginfo_rss",
     )?;
     let api = login::site_url(ctx, "xmlrpc.php", Some("rpc"))?;
-    let rest = match wprs_feeds::links::rest_link_header(ctx).map_err(|e| e.to_string())? {
-        // rest_output_rsd prints esc_url( get_rest_url() ).
-        Some((_, value)) => {
-            let url = value
-                .strip_prefix('<')
-                .and_then(|v| v.split_once('>'))
-                .map(|(url, _)| url.to_string())
-                .ok_or("REST discovery link")?;
-            Some(wprs_feeds::content::esc_url(ctx, url.as_bytes()).map_err(|e| e.to_string())?)
-        }
-        None => None,
-    };
     let charset_text = String::from_utf8_lossy(&charset).into_owned();
     let mut body = format!("<?xml version=\"1.0\" encoding=\"{charset_text}\"?>").into_bytes();
     body.extend(b"<rsd version=\"1.0\" xmlns=\"http://archipelago.phrasewise.com/rsd\">\n\t<service>\n\t\t<engineName>WordPress</engineName>\n\t\t<engineLink>https://wordpress.org/</engineLink>\n\t\t<homePageLink>");
@@ -122,10 +130,11 @@ pub fn rsd(ctx: &mut Ctx) -> Result<Response> {
         body.extend(b"\" />\n");
     }
     body.extend(b"\t\t\t");
-    if let Some(rest) = rest {
-        body.extend(b"\t<api name=\"WP-API\" blogID=\"1\" preferred=\"false\" apiLink=\"");
+    // do_action( 'xmlrpc_rsd_apis' ) with its core rest_output_rsd callback.
+    let rest = rest_output_rsd(ctx)?;
+    if !rest.is_empty() {
         body.extend(&rest);
-        body.extend(b"\" />\n\t\t\t");
+        body.extend(b"\t\t");
     }
     do_action(ctx, "xmlrpc_rsd_apis", &[]);
     body.extend(b"</apis>\n\t</service>\n</rsd>\n\t");

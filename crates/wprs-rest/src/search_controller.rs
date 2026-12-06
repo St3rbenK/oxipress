@@ -7,10 +7,9 @@
 //! - `WP_REST_Search_Controller` (`class-wp-rest-search-controller.php`)
 
 use crate::controller::WpRestController;
-use crate::request::WpRestRequest;
+use crate::request::{WpRestRequest, rest_parse_request_arg};
 use crate::response::WpRestResponse;
 use crate::rest_misc::rest_is_field_included;
-use crate::schema::{rest_sanitize_value_from_schema, rest_validate_value_from_schema};
 use crate::server_registry::{RestServerRegistry, register_rest_route};
 use std::sync::Arc;
 use wprs_formatting::deep::urlencode_deep;
@@ -155,28 +154,6 @@ fn wp_parse_slug_list<C: EscapeContext>(ctx: &mut C, input: &Value) -> PhpArray 
         mapped.insert(k.clone(), Value::String(slug));
     }
     array_unique_string_preserve_keys(&mapped)
-}
-
-fn rest_parse_request_arg<C: EscapeContext + UrlContext>(
-    ctx: &mut C,
-    value: &Value,
-    request: &WpRestRequest,
-    param: &[u8],
-) -> Value {
-    let args = match request.get_attributes() {
-        Value::Array(attrs) => match attrs.get_bytes(b"args") {
-            Some(Value::Array(all_args)) => match all_args.get_bytes(param) {
-                Some(Value::Array(a)) => a.clone(),
-                _ => return value.clone(),
-            },
-            _ => return value.clone(),
-        },
-        _ => return value.clone(),
-    };
-    if let Err(err) = rest_validate_value_from_schema(ctx, value, &args, param) {
-        return err.to_value();
-    }
-    rest_sanitize_value_from_schema(ctx, value, &args, param)
 }
 
 /// Minimal post record needed by `WP_REST_Post_Search_Handler`.
@@ -1329,7 +1306,12 @@ impl WpRestSearchController {
         parameter: &[u8],
     ) -> Value {
         let parsed = wp_parse_slug_list(ctx, subtypes);
-        let parsed = rest_parse_request_arg(ctx, &Value::Array(parsed), request, parameter);
+        let parsed = rest_parse_request_arg(
+            ctx,
+            &Value::Array(parsed),
+            request,
+            &Key::from_bytes(parameter.to_vec()),
+        );
         if is_wp_error(&parsed) {
             return parsed;
         }

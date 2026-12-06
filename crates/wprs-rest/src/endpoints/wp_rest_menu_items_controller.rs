@@ -250,7 +250,7 @@ fn stored_item<C: RestContext>(ctx: &mut C, post: &Row, id: i64) -> Result<NavIt
         }
     }
     Ok(NavItem {
-        menu_id: nav_menu_item_menu(ctx, id)?.unwrap_or(0),
+        menu_id: get_menu_id(ctx, id)?,
         item_type: item.item_type,
         object: item.object,
         object_id: item.object_id,
@@ -1070,6 +1070,32 @@ fn display_filter<C: RestContext>(
     }
 }
 
+/// `WP_REST_Menu_Items_Controller::get_menu_id()`: the first of
+/// wp_get_post_terms( $menu_item_id, 'nav_menu', fields => ids ), else 0.
+fn get_menu_id<C: RestContext>(ctx: &mut C, menu_item_id: i64) -> Result<i64, RestError> {
+    Ok(nav_menu_item_menu(ctx, menu_item_id)?.unwrap_or(0))
+}
+
+/// `WP_REST_Menu_Items_Controller::get_nav_menu_item()`: the controller's
+/// get_post() (None for a missing post or one of another type) through
+/// wp_setup_nav_menu_item.
+fn get_nav_menu_item<C: RestContext>(
+    ctx: &mut C,
+    id: i64,
+) -> Result<Option<(Row, MenuItem)>, RestError> {
+    if id <= 0 {
+        return Ok(None);
+    }
+    let Some(post) = posts::get_post(ctx, id)? else {
+        return Ok(None);
+    };
+    if crate::post_writes::field(&post, "post_type") != b"nav_menu_item" {
+        return Ok(None);
+    }
+    let item = setup_nav_menu_item(ctx, &post, id)?;
+    Ok(Some((post, item)))
+}
+
 /// get_the_terms( $item, 'nav_menu' ): the first menu's ID, None for none.
 pub fn nav_menu_item_menu<C: RestContext>(ctx: &mut C, id: i64) -> Result<Option<i64>, RestError> {
     let prefix = ctx.table_prefix();
@@ -1089,8 +1115,7 @@ pub(crate) fn item_response<C: RestContext + 'static>(
     edit: bool,
 ) -> Result<RestResponse, RestError> {
     require_unhooked(ctx, "rest_prepare_nav_menu_item")?;
-    let post = posts::get_post(ctx, id)?.ok_or(RestError::Database)?;
-    let item = setup_nav_menu_item(ctx, &post, id)?;
+    let (post, item) = get_nav_menu_item(ctx, id)?.ok_or(RestError::Database)?;
     // apply_filters( 'the_title', $menu_item->title, $menu_item->ID ).
     let mut title_row = post.clone();
     crate::post_writes::set(&mut title_row, "post_title", item.title.clone());
