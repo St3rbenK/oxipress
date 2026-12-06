@@ -1,9 +1,10 @@
+<p align="center"><img src="docs/assets/oxipress-mark.svg" alt="Oxipress" width="112"></p>
 <h1 align="center">Oxipress</h1>
 <p align="center"><b>WordPress, rewritten in Rust.</b> One native binary, no PHP, same database, same admin, same themes.</p>
 <p align="center">
   <a href="https://oxipress.github.io/">Development status</a> ·
   <a href="https://oxipress.github.io/#roadmap">Roadmap</a> ·
-  <a href="https://github.com/oxipress/oxipress-go">Go edition (experimental)</a>
+  <a href="https://github.com/oxipress/gopress">GoPress, the Go edition</a>
 </p>
 
 ## About
@@ -13,7 +14,7 @@ currently matches 7.1.4; the 7.1.5 maintenance changes are being ported). It
 reads and writes a regular WordPress database, serves the same front end, REST API,
 XML-RPC and wp-admin, and runs as a single binary without PHP or PHP-FPM.
 
-Oxipress started from [WPRS](https://github.com/oxipress/oxipress) by Cullen
+Oxipress started from [WPRS](https://github.com/cullenwebber/wprs) by Cullen
 Webber and is developed as an independent project (see [NOTICE](NOTICE)). The
 live migration status (how much of WordPress PHP already has a Rust
 counterpart, what still answers `501 Not Implemented`, and what changed in
@@ -159,3 +160,10 @@ bundle_admin_scripts = true
 ## License
 
 GPL-2.0-or-later, like WordPress and WPRS. See [LICENSE](LICENSE) and [NOTICE](NOTICE) for license terms and upstream attributions.
+
+## Thanks
+
+- **[WPRS](https://github.com/cullenwebber/wprs)** by **Cullen Webber**: Oxipress is built on it.
+- **[WordPress](https://wordpress.org/)** and its contributors, whose behavior every line here follows.
+- **[Pursae](https://github.com/pursae/pursae)** by **Bora Ata Türkoğlu**, **Aleyna Özyaman** and **Davut İlbak**,
+  the Go rewrite our Go edition, [GoPress](https://github.com/oxipress/gopress), is based on.
