@@ -1,9 +1,8 @@
 //! Root entry points `/wp-signup.php` and `/wp-activate.php`, matching
 //! WordPress 7.1.5 behavior on single-site and multisite installations.
 
-use crate::admin::multisite_ops::{self, CreateSiteArgs};
-use crate::{Ctx, login};
-use wprs_db::esc_sql;
+use crate::admin::multisite_ops;
+use crate::{Ctx, login, ms};
 use wprs_feeds::Response;
 use wprs_php::{Key, PhpArray, Value};
 use wprs_query::QueryContext as _;
@@ -28,21 +27,8 @@ fn param(arr: &PhpArray, name: &str) -> String {
     }
 }
 
-fn col_str(row: &wprs_query::Row, name: &str) -> String {
-    row.iter()
-        .find(|(k, _)| k.eq_ignore_ascii_case(name))
-        .and_then(|(_, v)| v.as_deref())
-        .map(|b| String::from_utf8_lossy(b).into_owned())
-        .unwrap_or_default()
-}
-
-fn col_i64(row: &wprs_query::Row, name: &str) -> i64 {
-    col_str(row, name).trim().parse::<i64>().unwrap_or(0)
-}
-
-fn sql_quote(s: &str) -> String {
-    let escaped = String::from_utf8_lossy(&esc_sql(s.as_bytes())).into_owned();
-    format!("'{escaped}'")
+fn col_num(text: &str) -> i64 {
+    Value::String(text.as_bytes().to_vec()).to_int()
 }
 
 fn registration_url(ctx: &mut Ctx) -> Result<Vec<u8>, String> {
@@ -136,8 +122,6 @@ pub(crate) fn serve_signup(ctx: &mut Ctx, query: &str) -> Result<Option<Response
     let mut confirmation_html = String::new();
     if ctx.method == "POST" {
         let post = wprs_php::functions::parse_str_arrays(&ctx.rest_body.0);
-        let user_name = param(&post, "user_name").trim().to_string();
-        let user_email = param(&post, "user_email").trim().to_string();
         let signup_for = {
             let v = param(&post, "signup_for");
             if v.is_empty() {
@@ -150,72 +134,84 @@ pub(crate) fn serve_signup(ctx: &mut Ctx, query: &str) -> Result<Option<Response
                 v
             }
         };
-        let blogname = multisite_ops::sanitize_site_slug(&param(&post, "blogname"));
-        let blog_title = param(&post, "blog_title").trim().to_string();
-
-        if user_name.len() < 4
-            || !user_name
-                .bytes()
-                .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit())
-        {
-            error_msg = "Usernames can only contain lowercase letters (a-z) and numbers, and must be at least 4 characters.".to_string();
-        } else if !wprs_formatting::email::is_email(ctx, user_email.as_bytes()).to_bool() {
-            error_msg = "Please enter a valid email address.".to_string();
-        } else if wprs_model::user::username_exists(ctx, user_name.as_bytes())
-            .map_err(|e| e.to_string())?
-            .is_some()
-        {
-            error_msg = "Sorry, that username already exists!".to_string();
-        } else if signup_for == "blog" && (blogname.len() < 4 || blog_title.is_empty()) {
-            error_msg =
-                "Please provide a valid site address (at least 4 characters) and site title."
-                    .to_string();
-        } else {
-            let net_domain = multisite_ops::current_network_domain(ctx);
-            let net_path = multisite_ops::current_network_path(ctx);
-            let (domain, path, title) = if signup_for == "blog" && active_signup != "user" {
-                let (d, p) = if ctx.subdomain_install {
-                    (format!("{blogname}.{net_domain}"), "/".to_string())
-                } else {
-                    (
-                        net_domain,
-                        format!("{}{blogname}/", net_path.trim_end_matches('/')),
-                    )
-                };
-                (d, p, blog_title)
+        ms::ms_state(ctx).signup_post = Some(ms::functions::SignupPost {
+            form_id: param(&post, "signup_form_id"),
+            nonce: param(&post, "_signup_form"),
+        });
+        // validate_user_form().
+        let user = ms::functions::wpmu_validate_user_signup(
+            ctx,
+            &param(&post, "user_name"),
+            &param(&post, "user_email"),
+        );
+        let field = |result: &PhpArray, name: &str| param(result, name);
+        let user_name = field(&user.result, "user_name");
+        let user_email = field(&user.result, "user_email");
+        let signup_meta = |ctx: &mut Ctx, meta: PhpArray| {
+            wprs_hooks::apply_filters(ctx, "add_signup_meta", Value::Array(meta), &[])
+        };
+        if signup_for == "blog" && active_signup != "user" {
+            // validate_blog_form().
+            let blog = ms::functions::wpmu_validate_blog_signup(
+                ctx,
+                &param(&post, "blogname"),
+                &param(&post, "blog_title"),
+                Some(&user_name),
+            );
+            if user.errors.has_errors() {
+                error_msg = user.errors.get_error_message("");
+            } else if blog.errors.has_errors() {
+                error_msg = blog.errors.get_error_message("");
             } else {
-                (String::new(), String::new(), String::new())
-            };
-            let key = wprs_auth::pluggable::generate_password(16)
-                .map_err(|e| e.to_string())?
-                .chars()
-                .filter(|c| c.is_ascii_alphanumeric())
-                .collect::<String>();
-            let base = ctx.base_prefix();
-            ctx.query_execute(&format!(
-                "INSERT INTO `{base}signups` \
-                 (domain, path, title, user_login, user_email, registered, activated, active, activation_key, meta) \
-                 VALUES ({}, {}, {}, {}, {}, NOW(), '0000-00-00 00:00:00', 0, {}, '{{}}')",
-                sql_quote(&domain),
-                sql_quote(&path),
-                sql_quote(&title),
-                sql_quote(&user_name),
-                sql_quote(&user_email),
-                sql_quote(&key),
-            ))
-            .map_err(|e| e.to_string())?;
-            let activate_url =
-                multisite_ops::network_site_url(ctx, &format!("wp-activate.php?key={key}"));
-            let user_esc =
-                String::from_utf8_lossy(&login::esc_html(ctx, user_name.as_bytes())?).into_owned();
+                let domain = field(&blog.result, "domain");
+                let path = field(&blog.result, "path");
+                let blog_title = field(&blog.result, "blog_title");
+                let public = if param(&post, "blog_public").is_empty() {
+                    1
+                } else {
+                    col_num(&param(&post, "blog_public"))
+                };
+                let mut meta = PhpArray::new();
+                meta.insert(Key::from_bytes(b"lang_id".to_vec()), Value::Int(1));
+                meta.insert(Key::from_bytes(b"public".to_vec()), Value::Int(public));
+                let meta = signup_meta(ctx, meta);
+                ms::functions::wpmu_signup_blog(
+                    ctx, &domain, &path, &blog_title, &user_name, &user_email, meta,
+                );
+                // confirm_blog_signup().
+                let site_url = login::esc_url(ctx, format!("http://{domain}{path}").as_bytes())?;
+                let title_esc = login::esc_html(ctx, blog_title.as_bytes())?;
+                let email_esc = login::esc_html(ctx, user_email.as_bytes())?;
+                confirmation_html = format!(
+                    "<div class=\"mu_register wp-signup-container\">\
+                     <h2>Congratulations! Your new site, <a href=\"{}\">{}</a>, is almost ready.</h2>\
+                     <p>But, before you can start using your site, <strong>you must activate it</strong>.</p>\
+                     <p>Check your inbox at <strong>{}</strong> and click the link given.</p>\
+                     </div>",
+                    String::from_utf8_lossy(&site_url),
+                    String::from_utf8_lossy(&title_esc),
+                    String::from_utf8_lossy(&email_esc),
+                );
+            }
+        } else if user.errors.has_errors() {
+            error_msg = user.errors.get_error_message("");
+        } else {
+            let meta = signup_meta(ctx, PhpArray::new());
+            ms::functions::wpmu_signup_user(ctx, &user_name, &user_email, meta);
+            // confirm_user_signup().
+            let user_esc = login::esc_html(ctx, user_name.as_bytes())?;
+            let email_esc = login::esc_html(ctx, user_email.as_bytes())?;
             confirmation_html = format!(
                 "<div class=\"mu_register wp-signup-container\">\
-                 <h2>{user_esc} is your new username</h2>\
-                 <p>Before you can start using your new username, you must activate it.</p>\
-                 <p>Activation link: <a href=\"{activate_url}\">{activate_url}</a></p>\
-                 </div>"
+                 <h2>{} is your new username</h2>\
+                 <p>But, before you can start using your new username, <strong>you must activate it</strong>.</p>\
+                 <p>Check your inbox at <strong>{}</strong> and click the link given.</p>\
+                 </div>",
+                String::from_utf8_lossy(&user_esc),
+                String::from_utf8_lossy(&email_esc),
             );
         }
+        ms::ms_state(ctx).signup_post = None;
     }
 
     if !confirmation_html.is_empty() {
@@ -237,12 +233,14 @@ pub(crate) fn serve_signup(ctx: &mut Ctx, query: &str) -> Result<Option<Response
         ""
     };
     let action_url = multisite_ops::network_site_url(ctx, "wp-signup.php");
+    let nonce_fields = ms::functions::signup_nonce_fields(ctx);
     let form_html = format!(
         "<div class=\"mu_register wp-signup-container\">\n\
          <h2>Get your own account</h2>\n\
          {err_html}\n\
          <form id=\"setupform\" method=\"post\" action=\"{action_url}\">\n\
            <input type=\"hidden\" name=\"signup_for\" value=\"{}\" />\n\
+           {nonce_fields}\n\
            <p><label for=\"user_name\">Username:</label>\
               <input type=\"text\" name=\"user_name\" id=\"user_name\" required /></p>\n\
            <p><label for=\"user_email\">Email Address:</label>\
@@ -296,65 +294,46 @@ pub(crate) fn serve_activate(ctx: &mut Ctx, query: &str) -> Result<Option<Respon
         return render_signup_shell(ctx, "Activate", &html, 404).map(Some);
     }
 
-    let base = ctx.base_prefix();
-    let rows = ctx
-        .query_rows(&format!(
-            "SELECT * FROM `{base}signups` WHERE activation_key = {} LIMIT 1",
-            sql_quote(&key)
-        ))
-        .map_err(|e| e.to_string())?;
-    let Some(signup) = rows.first() else {
-        let html = "<div class=\"wp-activate-container\"><h2>An error occurred during the activation</h2>\
-                    <p>Invalid activation key.</p></div>";
-        return render_signup_shell(ctx, "Activation Error", html, 404).map(Some);
+    let activation = match ms::functions::wpmu_activate_signup(ctx, &key) {
+        Ok(activation) => activation,
+        Err(error) if error.get_error_code() == "already_active" => {
+            let html = "<div class=\"wp-activate-container\"><h2>Your account is already active.</h2>\
+                        <p>This signup has already been activated.</p></div>";
+            return render_signup_shell(ctx, "Already Active", html, 200).map(Some);
+        }
+        Err(error) => {
+            let message = login::esc_html(ctx, error.get_error_message("").as_bytes())?;
+            let html = format!(
+                "<div class=\"wp-activate-container\"><h2>An error occurred during the activation</h2>\
+                 <p>{}</p></div>",
+                String::from_utf8_lossy(&message)
+            );
+            return render_signup_shell(ctx, "Activation Error", &html, 200).map(Some);
+        }
     };
-
-    let active = col_i64(signup, "active") != 0;
-    let user_login = col_str(signup, "user_login");
-    let user_email = col_str(signup, "user_email");
-    let domain = col_str(signup, "domain");
-    let path = col_str(signup, "path");
-    let title = col_str(signup, "title");
-
-    if active {
-        let html = "<div class=\"wp-activate-container\"><h2>Your account is already active.</h2>\
-                    <p>This signup has already been activated.</p></div>";
-        return render_signup_shell(ctx, "Already Active", html, 200).map(Some);
-    }
-
-    let (uid, password) = multisite_ops::create_network_user(ctx, &user_login, &user_email, None)?;
-    let mut site_msg = String::new();
-    if !domain.is_empty() && !path.is_empty() {
-        let scheme = multisite_ops::network_scheme(ctx);
-        let blog_id = multisite_ops::create_site(
-            ctx,
-            &CreateSiteArgs {
-                domain: domain.clone(),
-                path: path.clone(),
-                title: if title.is_empty() {
-                    user_login.clone()
-                } else {
-                    title
-                },
-                user_id: uid,
-                network_id: ctx.network_id.max(1),
-                public: true,
-                scheme: scheme.clone(),
-                default_theme: "twentytwentyfive".to_string(),
-                admin_email: user_email.clone(),
-            },
-        )?;
-        let site_url = format!("{scheme}://{domain}{path}");
-        site_msg = format!(
-            "<p>Your site (#{blog_id}) is now active at <a href=\"{site_url}\">{site_url}</a>.</p>"
-        );
-    }
-
-    ctx.query_execute(&format!(
-        "UPDATE `{base}signups` SET active = 1, activated = NOW() WHERE activation_key = {}",
-        sql_quote(&key)
-    ))
-    .map_err(|e| e.to_string())?;
+    let user_login = wprs_query::QueryContext::query_column(
+        ctx,
+        &format!(
+            "SELECT user_login FROM `{}users` WHERE ID = {}",
+            ctx.base_prefix(),
+            activation.user_id
+        ),
+    )
+    .map_err(|e| e.to_string())?
+    .into_iter()
+    .next()
+    .map(|login| String::from_utf8_lossy(&login).into_owned())
+    .unwrap_or_default();
+    let password = activation.password;
+    let site_msg = match activation.blog_id {
+        Some(blog_id) => {
+            let site_url = ms::blogs::get_blogaddress_by_id(ctx, blog_id);
+            format!(
+                "<p>Your site (#{blog_id}) is now active at <a href=\"{site_url}\">{site_url}</a>.</p>"
+            )
+        }
+        None => String::new(),
+    };
 
     let login_esc =
         String::from_utf8_lossy(&login::esc_html(ctx, user_login.as_bytes())?).into_owned();

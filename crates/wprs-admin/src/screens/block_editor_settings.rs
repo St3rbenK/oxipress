@@ -85,11 +85,18 @@ fn allowed_mime_types(ctx: &mut Ctx, admin: &mut Admin) -> Result<Value> {
         };
         (build(false), build(true))
     });
-    Ok(if unfiltered {
+    let types = if unfiltered {
         unfiltered_val.clone()
     } else {
         filtered_val.clone()
-    })
+    };
+    // upload_mimes: check_upload_mimes() on multisite.
+    if ctx.is_multisite
+        && let Value::Array(mimes) = &types
+    {
+        return Ok(Value::Array(crate::ms::functions::check_upload_mimes(ctx, mimes)));
+    }
+    Ok(types)
 }
 
 /// get_option() as an integer, as `(int)` reads it.
@@ -112,7 +119,12 @@ fn default_settings(ctx: &mut Ctx, admin: &mut Admin) -> Result<Settings> {
         require_unhooked(ctx, hook)?;
     }
     let max_upload_size = if admin.can(ctx, "upload_files")? {
-        MAX_UPLOAD_SIZE
+        // upload_size_limit: upload_size_limit_filter() on multisite.
+        if ctx.is_multisite {
+            crate::ms::functions::upload_size_limit_filter(ctx, MAX_UPLOAD_SIZE)
+        } else {
+            MAX_UPLOAD_SIZE
+        }
     } else {
         0
     };

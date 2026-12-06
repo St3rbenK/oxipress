@@ -408,6 +408,14 @@ fn do_favicon(
 }
 
 /// canonical.php::wp_redirect_admin_locations.
+/// `WP_Sitemaps::send_404()`: a sitemap route that cannot be served marks the
+/// main query as a 404 (`$wp_query->set_404()`), and the template loader then
+/// sends `status_header( 404 )` with `nocache_headers()`.
+fn send_404(ctx: &mut Ctx, main: &mut wprs_query::wp_query::WpQuery) {
+    main.set_404(ctx);
+    wprs_theme::ThemeContext::theme_state(ctx).sent_404 = true;
+}
+
 fn wp_redirect_admin_locations(
     ctx: &mut Ctx,
     main: &wprs_query::wp_query::WpQuery,
@@ -855,12 +863,14 @@ pub(crate) fn serve(
         .map_err(|error| error.to_string())?
     {
         Some(wprs_feeds::sitemaps::Outcome::Render(response)) => return Ok(Some(response)),
-        Some(wprs_feeds::sitemaps::Outcome::NotFound) => {
-            // WP_Sitemaps::send_404: set_404, status_header( 404 ), nocache_headers.
-            main.set_404(ctx);
-            wprs_theme::ThemeContext::theme_state(ctx).sent_404 = true;
-        }
+        Some(wprs_feeds::sitemaps::Outcome::NotFound) => send_404(ctx, &mut main),
         None => {}
+    }
+    // ms-default-filters.php: template_redirect -> maybe_redirect_404.
+    if ctx.is_multisite
+        && let Some(response) = crate::ms::functions::maybe_redirect_404(ctx, &main)?
+    {
+        return Ok(Some(response));
     }
     if let Some(response) = wp_redirect_admin_locations(ctx, &main)? {
         return Ok(Some(response));

@@ -383,10 +383,10 @@ pub fn install_multisite_network(
     Ok(())
 }
 
-/// Create a new multisite sub-site (`wp_insert_site` / `wpmu_create_blog`):
-/// inserts `wp_blogs` row, creates the 10 `wp_{id}_*` tables, populates options,
-/// roles, default category/post/page/comment, and assigns `args.user_id` as
-/// administrator on the new site.
+/// Create a new multisite sub-site through `wpmu_create_blog()`: inserts the
+/// `wp_blogs` row (`wp_insert_site`), whose `wp_initialize_site` callback
+/// creates the `wp_{id}_*` tables, populates options, roles and the default
+/// content, and makes `args.user_id` the site's administrator.
 pub fn create_site(ctx: &mut Ctx, args: &CreateSiteArgs) -> Result<i64, String> {
     let domain = args.domain.trim().to_ascii_lowercase();
     let path = normalize_site_path(&args.path);
@@ -394,58 +394,6 @@ pub fn create_site(ctx: &mut Ctx, args: &CreateSiteArgs) -> Result<i64, String> 
         return Err("Missing site domain.".to_string());
     }
     let network_id = args.network_id.max(1);
-    let base = ctx.base_prefix();
-
-    // Check duplicate (domain, path).
-    let dup = ctx
-        .query_rows(&format!(
-            "SELECT blog_id FROM `{base}blogs` WHERE domain = {} AND path = {} LIMIT 1",
-            sql_quote(&domain),
-            sql_quote(&path)
-        ))
-        .map_err(|e| e.to_string())?;
-    if !dup.is_empty() {
-        return Err("Sorry, that site already exists!".to_string());
-    }
-
-    let public_flag = if args.public { 1 } else { 0 };
-    ctx.query_execute(&format!(
-        "INSERT INTO `{base}blogs` (site_id, domain, path, registered, last_updated, public) \
-         VALUES ({network_id}, {}, {}, NOW(), NOW(), {public_flag})",
-        sql_quote(&domain),
-        sql_quote(&path)
-    ))
-    .map_err(|e| e.to_string())?;
-
-    let id_rows = ctx
-        .query_rows(&format!(
-            "SELECT blog_id FROM `{base}blogs` WHERE domain = {} AND path = {} ORDER BY blog_id DESC LIMIT 1",
-            sql_quote(&domain),
-            sql_quote(&path)
-        ))
-        .map_err(|e| e.to_string())?;
-    let blog_id = id_rows
-        .first()
-        .map(|r| col_i64(r, "blog_id"))
-        .filter(|&id| id > 0)
-        .ok_or_else(|| "Failed to retrieve inserted blog_id".to_string())?;
-
-    // Create the 10 per-blog tables (`wp_{blog_id}_*`).
-    ctx.database
-        .create_blog_tables(&mut ctx.connection, blog_id)
-        .map_err(|e| e.to_string())?;
-
-    // Switch to the new blog and seed options, roles, default content, and admin role.
-    let site_url = format!(
-        "{}://{}{}",
-        if args.scheme.is_empty() {
-            "http"
-        } else {
-            &args.scheme
-        },
-        domain,
-        path.trim_end_matches('/')
-    );
     let theme = if args.default_theme.is_empty() {
         "twentytwentyfive"
     } else {
@@ -461,181 +409,116 @@ pub fn create_site(ctx: &mut Ctx, args: &CreateSiteArgs) -> Result<i64, String> 
     } else {
         args.admin_email.trim()
     };
-
-    ctx.switch_to_blog(blog_id);
-    let seed_result: Result<(), String> = (|| {
-        let mut overrides = PhpArray::new();
-        overrides.insert(key("blogname"), val_str(title));
-        overrides.insert(key("admin_email"), val_str(admin_email));
-        overrides.insert(
-            key("blog_public"),
-            val_str(if args.public { "1" } else { "0" }),
-        );
-        overrides.insert(key("siteurl"), val_str(&site_url));
-        overrides.insert(key("home"), val_str(&site_url));
-
-        wprs_admin::install::populate_options(
-            ctx,
-            &wprs_admin::install::Defaults {
-                url: &site_url,
-                theme,
-            },
-            &overrides,
-        )
-        .map_err(|e| e.to_string())?;
-
-        wprs_auth::roles::populate(ctx).map_err(|e| e.to_string())?;
-
-        wprs_options::update(
-            ctx,
-            "wprs_db_version",
-            val_str(wprs_db::WPRS_DB_VERSION),
-            &Value::Bool(false),
-        )
-        .map_err(|e| e.to_string())?;
-
-        // Default category "Uncategorized" (term_id = 1).
-        let bp = ctx.table_prefix();
-        ctx.query_execute(&format!(
-            "INSERT INTO `{bp}terms` (term_id, name, slug, term_group) VALUES (1, 'Uncategorized', 'uncategorized', 0)"
-        ))
-        .map_err(|e| e.to_string())?;
-        ctx.query_execute(&format!(
-            "INSERT INTO `{bp}term_taxonomy` (term_taxonomy_id, term_id, taxonomy, description, parent, count) \
-             VALUES (1, 1, 'category', '', 0, 1)"
-        ))
-        .map_err(|e| e.to_string())?;
-
-        // Default "Hello world!" post (ID = 1) and "Sample Page" (ID = 2).
-        let author = args.user_id.max(1);
-        let first_post_content = format!(
-            "<!-- wp:paragraph -->\n<p>Welcome to {}. This is your first post. Edit or delete it, then start writing!</p>\n<!-- /wp:paragraph -->",
-            title
-        );
-        let post_guid = format!("{site_url}/?p=1");
-        ctx.query_execute(&format!(
-            "INSERT INTO `{bp}posts` \
-             (post_author, post_date, post_date_gmt, post_content, post_title, post_excerpt, \
-              post_status, comment_status, ping_status, post_password, post_name, to_ping, pinged, \
-              post_modified, post_modified_gmt, post_content_filtered, post_parent, guid, menu_order, \
-              post_type, post_mime_type, comment_count) \
-             VALUES ({author}, NOW(), UTC_TIMESTAMP(), {}, 'Hello world!', '', \
-              'publish', 'open', 'open', '', 'hello-world', '', '', \
-              NOW(), UTC_TIMESTAMP(), '', 0, {}, 0, 'post', '', 1)",
-            sql_quote(&first_post_content),
-            sql_quote(&post_guid)
-        ))
-        .map_err(|e| e.to_string())?;
-        ctx.query_execute(&format!(
-            "INSERT INTO `{bp}term_relationships` (object_id, term_taxonomy_id, term_order) VALUES (1, 1, 0)"
-        ))
-        .map_err(|e| e.to_string())?;
-
-        let page_guid = format!("{site_url}/?page_id=2");
-        ctx.query_execute(&format!(
-            "INSERT INTO `{bp}posts` \
-             (post_author, post_date, post_date_gmt, post_content, post_title, post_excerpt, \
-              post_status, comment_status, ping_status, post_password, post_name, to_ping, pinged, \
-              post_modified, post_modified_gmt, post_content_filtered, post_parent, guid, menu_order, \
-              post_type, post_mime_type, comment_count) \
-             VALUES ({author}, NOW(), UTC_TIMESTAMP(), \
-              '<!-- wp:paragraph --><p>This is an example page.</p><!-- /wp:paragraph -->', \
-              'Sample Page', '', 'publish', 'closed', 'open', '', 'sample-page', '', '', \
-              NOW(), UTC_TIMESTAMP(), '', 0, {}, 0, 'page', '', 0)",
-            sql_quote(&page_guid)
-        ))
-        .map_err(|e| e.to_string())?;
-
-        // Default comment on post 1.
-        ctx.query_execute(&format!(
-            "INSERT INTO `{bp}comments` \
-             (comment_post_ID, comment_author, comment_author_email, comment_author_url, \
-              comment_author_IP, comment_date, comment_date_gmt, comment_content, comment_karma, \
-              comment_approved, comment_agent, comment_type, comment_parent, user_id) \
-             VALUES (1, 'A WPRS Commenter', 'commenter@wprs.example', 'https://wprs.dev/', \
-              '', NOW(), UTC_TIMESTAMP(), 'Hi, this is a comment.', 0, '1', '', 'comment', 0, 0)"
-        ))
-        .map_err(|e| e.to_string())?;
-
-        // Grant admin role to `args.user_id` on this blog.
-        if args.user_id > 0 {
-            wprs_model::user::set_role(ctx, args.user_id, b"administrator")
-                .map_err(|e| e.to_string())?;
-        }
-        Ok(())
-    })();
-    ctx.restore_current_blog();
-    seed_result?;
-
-    // Set primary_blog if the user doesn't have one yet.
-    if args.user_id > 0 {
-        let existing_primary = wprs_query::cache::get_meta_single(
-            ctx,
-            wprs_query::cache::MetaGroup::User,
-            args.user_id as i64,
-            b"primary_blog",
-        )
-        .map_err(|e| e.to_string())?;
-        if existing_primary.is_none() {
-            let _ = wprs_model::meta::update(
-                ctx,
-                wprs_model::meta::MetaType::User,
-                args.user_id,
-                b"primary_blog",
-                val_str(&blog_id.to_string()),
-            );
-            let _ = wprs_model::meta::update(
-                ctx,
-                wprs_model::meta::MetaType::User,
-                args.user_id,
-                b"source_domain",
-                val_str(&domain),
-            );
-        }
-    }
-
-    let _ = ctx.cache.delete(&Value::Int(blog_id), b"sites");
-    Ok(blog_id)
+    let mut options = PhpArray::new();
+    options.insert(key("public"), Value::Int(i64::from(args.public)));
+    options.insert(key("admin_email"), val_str(admin_email));
+    options.insert(key("template"), val_str(theme));
+    options.insert(key("stylesheet"), val_str(theme));
+    crate::ms::functions::wpmu_create_blog(
+        ctx,
+        &domain,
+        &path,
+        title,
+        args.user_id as i64,
+        &options,
+        network_id,
+    )
+    .map_err(|error| error.get_error_message(""))
 }
 
-/// Delete a multisite sub-site (`wp_delete_site` / `wpmu_delete_blog`).
-/// Refuses deleting the main site (`blog_id <= 1`).
+/// `wp_install_defaults( $user_id )` for a new sub-site (run switched to it):
+/// the "Uncategorized" category, the "Hello world!" post with its comment and
+/// the "Sample Page".
+pub fn wp_install_defaults(
+    ctx: &mut Ctx,
+    user_id: u64,
+    title: &str,
+    site_url: &str,
+) -> Result<(), String> {
+    // Default category "Uncategorized" (term_id = 1).
+    let bp = ctx.table_prefix();
+    ctx.query_execute(&format!(
+        "INSERT INTO `{bp}terms` (term_id, name, slug, term_group) VALUES (1, 'Uncategorized', 'uncategorized', 0)"
+    ))
+    .map_err(|e| e.to_string())?;
+    ctx.query_execute(&format!(
+        "INSERT INTO `{bp}term_taxonomy` (term_taxonomy_id, term_id, taxonomy, description, parent, count) \
+         VALUES (1, 1, 'category', '', 0, 1)"
+    ))
+    .map_err(|e| e.to_string())?;
+
+    // Default "Hello world!" post (ID = 1) and "Sample Page" (ID = 2).
+    let author = user_id.max(1);
+    let first_post_content = format!(
+        "<!-- wp:paragraph -->\n<p>Welcome to {}. This is your first post. Edit or delete it, then start writing!</p>\n<!-- /wp:paragraph -->",
+        title
+    );
+    let post_guid = format!("{site_url}/?p=1");
+    ctx.query_execute(&format!(
+        "INSERT INTO `{bp}posts` \
+         (post_author, post_date, post_date_gmt, post_content, post_title, post_excerpt, \
+          post_status, comment_status, ping_status, post_password, post_name, to_ping, pinged, \
+          post_modified, post_modified_gmt, post_content_filtered, post_parent, guid, menu_order, \
+          post_type, post_mime_type, comment_count) \
+         VALUES ({author}, NOW(), UTC_TIMESTAMP(), {}, 'Hello world!', '', \
+          'publish', 'open', 'open', '', 'hello-world', '', '', \
+          NOW(), UTC_TIMESTAMP(), '', 0, {}, 0, 'post', '', 1)",
+        sql_quote(&first_post_content),
+        sql_quote(&post_guid)
+    ))
+    .map_err(|e| e.to_string())?;
+    ctx.query_execute(&format!(
+        "INSERT INTO `{bp}term_relationships` (object_id, term_taxonomy_id, term_order) VALUES (1, 1, 0)"
+    ))
+    .map_err(|e| e.to_string())?;
+
+    let page_guid = format!("{site_url}/?page_id=2");
+    ctx.query_execute(&format!(
+        "INSERT INTO `{bp}posts` \
+         (post_author, post_date, post_date_gmt, post_content, post_title, post_excerpt, \
+          post_status, comment_status, ping_status, post_password, post_name, to_ping, pinged, \
+          post_modified, post_modified_gmt, post_content_filtered, post_parent, guid, menu_order, \
+          post_type, post_mime_type, comment_count) \
+         VALUES ({author}, NOW(), UTC_TIMESTAMP(), \
+          '<!-- wp:paragraph --><p>This is an example page.</p><!-- /wp:paragraph -->', \
+          'Sample Page', '', 'publish', 'closed', 'open', '', 'sample-page', '', '', \
+          NOW(), UTC_TIMESTAMP(), '', 0, {}, 0, 'page', '', 0)",
+        sql_quote(&page_guid)
+    ))
+    .map_err(|e| e.to_string())?;
+
+    // Default comment on post 1.
+    ctx.query_execute(&format!(
+        "INSERT INTO `{bp}comments` \
+         (comment_post_ID, comment_author, comment_author_email, comment_author_url, \
+          comment_author_IP, comment_date, comment_date_gmt, comment_content, comment_karma, \
+          comment_approved, comment_agent, comment_type, comment_parent, user_id) \
+         VALUES (1, 'A WPRS Commenter', 'commenter@wprs.example', 'https://wprs.dev/', \
+          '', NOW(), UTC_TIMESTAMP(), 'Hi, this is a comment.', 0, '1', '', 'comment', 0, 0)"
+    ))
+    .map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+/// Delete a multisite sub-site (`wpmu_delete_blog( $blog_id, $drop )`):
+/// `wp_delete_site()` with `drop_tables`, else the site is only flagged
+/// `deleted`. Refuses deleting the main site (`blog_id <= 1`).
 pub fn delete_site(ctx: &mut Ctx, blog_id: i64, drop_tables: bool) -> Result<(), String> {
     if blog_id <= 1 {
         return Err("Cannot delete the main site.".to_string());
     }
-    let base = ctx.base_prefix();
-    let blog_prefix = ctx.database.blog_prefix(blog_id);
-
-    // Remove per-blog user capabilities/level from global usermeta.
-    let cap_key = format!("{blog_prefix}capabilities");
-    let lvl_key = format!("{blog_prefix}user_level");
-    ctx.query_execute(&format!(
-        "DELETE FROM `{base}usermeta` WHERE meta_key IN ({}, {})",
-        sql_quote(&cap_key),
-        sql_quote(&lvl_key)
-    ))
-    .map_err(|e| e.to_string())?;
-
-    ctx.query_execute(&format!(
-        "DELETE FROM `{base}blogmeta` WHERE blog_id = {blog_id}"
-    ))
-    .map_err(|e| e.to_string())?;
-    ctx.query_execute(&format!(
-        "DELETE FROM `{base}blogs` WHERE blog_id = {blog_id}"
-    ))
-    .map_err(|e| e.to_string())?;
-
     if drop_tables {
-        ctx.database
-            .drop_blog_tables(&mut ctx.connection, blog_id)
-            .map_err(|e| e.to_string())?;
+        crate::ms::site::wp_delete_site(ctx, blog_id)
+            .map(|_| ())
+            .map_err(|e| e.get_error_message(""))
+    } else {
+        crate::ms::blogs::update_blog_status(ctx, blog_id, "deleted", Value::Int(1));
+        Ok(())
     }
-    let _ = ctx.cache.delete(&Value::Int(blog_id), b"sites");
-    Ok(())
 }
 
-/// Update one status flag (`public`, `archived`, `mature`, `spam`, `deleted`) on `wp_blogs`.
+/// Update one status flag (`public`, `archived`, `mature`, `spam`, `deleted`)
+/// through `update_blog_status()`.
 pub fn update_site_status(
     ctx: &mut Ctx,
     blog_id: i64,
@@ -645,16 +528,11 @@ pub fn update_site_status(
     if !matches!(field, "public" | "archived" | "mature" | "spam" | "deleted") {
         return Err(format!("Invalid site status field: {field}"));
     }
-    let base = ctx.base_prefix();
-    ctx.query_execute(&format!(
-        "UPDATE `{base}blogs` SET `{field}` = {value}, last_updated = NOW() WHERE blog_id = {blog_id}"
-    ))
-    .map_err(|e| e.to_string())?;
-    let _ = ctx.cache.delete(&Value::Int(blog_id), b"sites");
+    crate::ms::blogs::update_blog_status(ctx, blog_id, field, Value::Int(value));
     Ok(())
 }
 
-/// Update site info columns in `{base_prefix}blogs` (`network/site-info.php`).
+/// Update site info columns (`network/site-info.php`) through `wp_update_site()`.
 #[allow(clippy::too_many_arguments)]
 pub fn update_site_info(
     ctx: &mut Ctx,
@@ -669,21 +547,22 @@ pub fn update_site_info(
     spam: i64,
     deleted: i64,
 ) -> Result<(), String> {
-    let base = ctx.base_prefix();
-    let domain = domain.trim().to_ascii_lowercase();
-    let path = normalize_site_path(path);
-    ctx.query_execute(&format!(
-        "UPDATE `{base}blogs` SET domain = {}, path = {}, registered = {}, last_updated = {}, \
-         public = {public}, archived = {archived}, mature = {mature}, spam = {spam}, deleted = {deleted} \
-         WHERE blog_id = {blog_id}",
-        sql_quote(&domain),
-        sql_quote(&path),
-        sql_quote(registered),
-        sql_quote(last_updated),
-    ))
-    .map_err(|e| e.to_string())?;
-    let _ = ctx.cache.delete(&Value::Int(blog_id), b"sites");
-    Ok(())
+    let mut data = PhpArray::new();
+    let mut set = |name: &str, value: Value| {
+        data.insert(Key::from_bytes(name.as_bytes().to_vec()), value);
+    };
+    set("domain", Value::String(domain.trim().to_ascii_lowercase().into_bytes()));
+    set("path", Value::String(normalize_site_path(path).into_bytes()));
+    set("registered", Value::String(registered.as_bytes().to_vec()));
+    set("last_updated", Value::String(last_updated.as_bytes().to_vec()));
+    set("public", Value::Int(public));
+    set("archived", Value::Int(archived));
+    set("mature", Value::Int(mature));
+    set("spam", Value::Int(spam));
+    set("deleted", Value::Int(deleted));
+    crate::ms::site::wp_update_site(ctx, blog_id, &data)
+        .map(|_| ())
+        .map_err(|e| e.get_error_message(""))
 }
 
 /// List all sites in `{base_prefix}blogs`, optionally filtered by `network_id`.
@@ -825,13 +704,14 @@ pub fn create_network_user(
         Some(p) => p.to_string(),
         None => wprs_auth::pluggable::generate_password(12).map_err(|e| e.to_string())?,
     };
-    let uid =
-        wprs_model::user::create_user(ctx, login.as_bytes(), pass.as_bytes(), email.as_bytes())
-            .map_err(|e| e.to_string())?;
-    Ok((uid, pass))
+    let uid = crate::ms::functions::wpmu_create_user(ctx, login, &pass, email)
+        .ok_or_else(|| "Could not create user".to_string())?;
+    Ok((uid as u64, pass))
 }
 
-/// Add a user to a blog with a role (`add_user_to_blog`).
+/// `add_user_to_blog( $blog_id, $user_id, $role )`: gives the user the role
+/// on the site (subject to `can_add_user_to_blog`), making it their primary
+/// site when they have none, and fires `add_user_to_blog`.
 pub fn add_user_to_blog(
     ctx: &mut Ctx,
     blog_id: i64,
@@ -839,9 +719,72 @@ pub fn add_user_to_blog(
     role: &str,
 ) -> Result<(), String> {
     ctx.switch_to_blog(blog_id);
-    let res = wprs_model::user::set_role(ctx, user_id, role.as_bytes()).map_err(|e| e.to_string());
+    let res = add_user_to_switched_blog(ctx, blog_id, user_id, role);
     ctx.restore_current_blog();
     res
+}
+
+fn add_user_to_switched_blog(
+    ctx: &mut Ctx,
+    blog_id: i64,
+    user_id: u64,
+    role: &str,
+) -> Result<(), String> {
+    let exists = wprs_auth::capabilities::get_userdata(ctx, &Value::Int(user_id as i64))
+        .map_err(|e| e.to_string())?
+        .is_some();
+    if !exists {
+        return Err("The requested user does not exist.".to_string());
+    }
+    let can_add_user = wprs_hooks::apply_filters(
+        ctx,
+        "can_add_user_to_blog",
+        Value::Bool(true),
+        &[Value::Int(user_id as i64), val_str(role), Value::Int(blog_id)],
+    );
+    if can_add_user != Value::Bool(true) {
+        return Err("User cannot be added to this site.".to_string());
+    }
+    let primary = wprs_query::cache::get_meta_single(
+        ctx,
+        wprs_query::cache::MetaGroup::User,
+        user_id as i64,
+        b"primary_blog",
+    )
+    .map_err(|e| e.to_string())?;
+    if primary.is_none_or(|v| v.is_empty() || v == b"0") {
+        wprs_model::meta::update(
+            ctx,
+            wprs_model::meta::MetaType::User,
+            user_id,
+            b"primary_blog",
+            Value::Int(blog_id),
+        )
+        .map_err(|e| e.to_string())?;
+        let domain = crate::ms::site::get_site(ctx, blog_id)
+            .map(|site| crate::ms::site_prop(&site, "domain"))
+            .unwrap_or_default();
+        wprs_model::meta::update(
+            ctx,
+            wprs_model::meta::MetaType::User,
+            user_id,
+            b"source_domain",
+            val_str(&domain),
+        )
+        .map_err(|e| e.to_string())?;
+    }
+    wprs_model::user::set_role(ctx, user_id, role.as_bytes()).map_err(|e| e.to_string())?;
+    wprs_hooks::do_action(
+        ctx,
+        "add_user_to_blog",
+        &[Value::Int(user_id as i64), val_str(role), Value::Int(blog_id)],
+    );
+    ctx.cache
+        .clean_meta_cache(wprs_cache::MetaGroup::User, user_id as i64);
+    let _ = ctx
+        .cache
+        .delete(&val_str(&format!("{blog_id}_user_count")), b"blog-details");
+    Ok(())
 }
 
 /// Remove a user from a blog (`remove_user_from_blog`).

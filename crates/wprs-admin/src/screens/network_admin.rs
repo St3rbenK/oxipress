@@ -775,6 +775,7 @@ fn network_site_new(ctx: &mut Ctx, admin: &Admin, query: &str) -> Result<Respons
                 .first()
                 .map(|r| col_i64(r, "ID") as u64);
 
+            let mut password = "N/A".to_string();
             let user_id = match existing_uid {
                 Some(uid) if uid > 0 => uid,
                 _ => {
@@ -790,8 +791,9 @@ fn network_site_new(ctx: &mut Ctx, admin: &Admin, query: &str) -> Result<Respons
                     } else {
                         login
                     };
-                    let (uid, _) =
+                    let (uid, generated) =
                         multisite_ops::create_network_user(ctx, &login, email.trim(), None)?;
+                    password = generated;
                     uid
                 }
             };
@@ -823,6 +825,24 @@ fn network_site_new(ctx: &mut Ctx, admin: &Admin, query: &str) -> Result<Respons
                 },
             ) {
                 Ok(blog_id) => {
+                    crate::ms::functions::wpmu_new_site_admin_notification(
+                        ctx,
+                        blog_id,
+                        user_id as i64,
+                    );
+                    let mut meta = wprs_php::PhpArray::new();
+                    meta.insert(
+                        wprs_php::Key::from_bytes(b"public".to_vec()),
+                        Value::Int(1),
+                    );
+                    crate::ms::functions::wpmu_welcome_notification(
+                        ctx,
+                        blog_id,
+                        user_id as i64,
+                        &password,
+                        title.trim(),
+                        Value::Array(meta),
+                    );
                     return redirect_network(
                         ctx,
                         admin,

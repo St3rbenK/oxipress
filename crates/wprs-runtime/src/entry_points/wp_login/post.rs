@@ -506,6 +506,13 @@ fn validate_sanitized(
     let homehost = wprs_formatting::url_parse::wp_parse_url(&home, 1);
     let mut hosts = PhpArray::new();
     hosts.insert(Key::Int(0), homehost.clone());
+    // allowed_redirect_hosts: redirect_this_site() on multisite.
+    if ctx.is_multisite {
+        hosts = PhpArray::new();
+        for (i, domain) in crate::ms::functions::redirect_this_site(ctx).into_iter().enumerate() {
+            hosts.insert(Key::Int(i as i64), Value::String(domain.into_bytes()));
+        }
+    }
     let allowed = apply_filters(
         ctx,
         "allowed_redirect_hosts",

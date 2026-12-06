@@ -541,7 +541,7 @@ pub(crate) fn wp_logout_url(ctx: &mut Ctx, redirect: &[u8]) -> Result<Vec<u8>> {
 /// wp_create_nonce( $action ) for the current user (`ctx.current_user`, 0
 /// when anonymous). wp_get_session_token() reads the logged-in cookie without
 /// validating it, so a stale cookie's token still enters the nonce.
-fn nonce(ctx: &mut Ctx, action: &str) -> Result<Vec<u8>> {
+pub(crate) fn nonce(ctx: &mut Ctx, action: &str) -> Result<Vec<u8>> {
     let siteurl = option_bytes(ctx, "siteurl")?;
     let names = wprs_auth::cookie::CookieNames::new(&siteurl);
     let token = wprs_auth::cookie::session_token(

@@ -20,6 +20,11 @@ impl wprs_mail::MailContext for Ctx {
     fn mail_time(&mut self) -> i64 {
         wprs_auth::cookie::AuthContext::now(self)
     }
+    /// `fix_phpmailer_messageid()` on `phpmailer_init` in multisite.
+    fn phpmailer_hostname(&mut self) -> Option<Vec<u8>> {
+        self.is_multisite
+            .then(|| ms::functions::fix_phpmailer_messageid(self).into_bytes())
+    }
     /// `$_SERVER['SERVER_NAME']`: the Host header without its port.
     fn server_name(&self) -> Vec<u8> {
         let host = &self.request_host;

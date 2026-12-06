@@ -96,6 +96,7 @@ mod layout;
 mod link_template;
 #[path = "entry_points/wp_login/mod.rs"]
 pub mod login;
+pub mod ms;
 #[path = "entry_points/wp_login/post.rs"]
 mod login_post;
 #[path = "../../wprs-model/src/server/media_widget_helpers.rs"]
@@ -657,32 +658,58 @@ impl Ctx {
         }
     }
 
-    /// `wp-includes/ms-blogs.php::switch_to_blog( $new_blog_id )`.
+    /// `wp-includes/ms-blogs.php::switch_to_blog( $new_blog_id )`: an empty ID
+    /// means the current site. Fires `switch_blog` (where
+    /// `wp_switch_roles_and_user()` reloads the roles of the new site).
     pub fn switch_to_blog(&mut self, new_blog_id: i64) {
-        let target = new_blog_id.max(1);
+        let prev_blog_id = self.blog_id;
+        let target = if new_blog_id == 0 {
+            prev_blog_id
+        } else {
+            new_blog_id.max(1)
+        };
         self.switched_blogs
-            .push((self.blog_id, Arc::clone(&self.database)));
-        if target != self.blog_id {
+            .push((prev_blog_id, Arc::clone(&self.database)));
+        if target != prev_blog_id {
             self.blog_id = target;
             self.database = Arc::new(self.database.for_blog(target));
-            self.cache.switch_to_blog(target);
-            self.roles = Default::default();
+            wprs_cache::cache_compat::wp_cache_switch_to_blog(&mut self.cache, target);
             self.rewrite_cache = Default::default();
         }
+        ms::blogs::wp_switch_roles_and_user(self, target, prev_blog_id);
+        wprs_hooks::do_action(
+            self,
+            "switch_blog",
+            &[
+                wprs_php::Value::Int(target),
+                wprs_php::Value::Int(prev_blog_id),
+                wprs_php::Value::String(b"switch".to_vec()),
+            ],
+        );
     }
 
     /// `wp-includes/ms-blogs.php::restore_current_blog()`.
     pub fn restore_current_blog(&mut self) -> bool {
-        let Some((prev_id, prev_db)) = self.switched_blogs.pop() else {
+        let Some((new_blog_id, prev_db)) = self.switched_blogs.pop() else {
             return false;
         };
-        if prev_id != self.blog_id {
-            self.blog_id = prev_id;
+        let prev_blog_id = self.blog_id;
+        if new_blog_id != prev_blog_id {
+            self.blog_id = new_blog_id;
             self.database = prev_db;
-            self.cache.switch_to_blog(prev_id);
-            self.roles = Default::default();
+            wprs_cache::cache_compat::wp_cache_switch_to_blog(&mut self.cache, new_blog_id);
             self.rewrite_cache = Default::default();
         }
+        ms::blogs::wp_switch_roles_and_user(self, new_blog_id, prev_blog_id);
+        wprs_hooks::do_action(
+            self,
+            "switch_blog",
+            &[
+                wprs_php::Value::Int(new_blog_id),
+                wprs_php::Value::Int(prev_blog_id),
+                wprs_php::Value::String(b"restore".to_vec()),
+            ],
+        );
         true
     }
 
@@ -1601,56 +1628,42 @@ async fn entry_point(boot: &Arc<Boot>, request: Request) -> impl IntoResponse {
                     Ok(resolved) => {
                         effective_path = resolved.strip_from_path(&path).into_owned();
                         ctx.apply_resolved_site(&resolved);
+                        ms::constants::ms_subdomain_constants(&mut ctx);
+                        let is_admin = effective_path.starts_with("/wp-admin/");
                         let is_network_admin = effective_path.starts_with("/wp-admin/network");
-                        if !is_network_admin {
-                            match resolved.status {
-                                wprs_query::ms_load::SiteStatus::Active => {}
-                                wprs_query::ms_load::SiteStatus::NotFound => {
-                                    return (
-                                        StatusCode::NOT_FOUND,
-                                        [(
-                                            axum::http::header::CONTENT_TYPE,
-                                            "text/html; charset=UTF-8",
-                                        )],
-                                        "The site you have requested is not installed properly.",
-                                    )
-                                        .into_response();
-                                }
-                                wprs_query::ms_load::SiteStatus::Deleted => {
-                                    return (
-                                        StatusCode::GONE,
-                                        [(
-                                            axum::http::header::CONTENT_TYPE,
-                                            "text/html; charset=UTF-8",
-                                        )],
-                                        "This site is no longer available.",
-                                    )
-                                        .into_response();
-                                }
-                                wprs_query::ms_load::SiteStatus::Archived => {
-                                    return (
-                                        StatusCode::FORBIDDEN,
-                                        [(
-                                            axum::http::header::CONTENT_TYPE,
-                                            "text/html; charset=UTF-8",
-                                        )],
-                                        "This site has been archived or suspended.",
-                                    )
-                                        .into_response();
-                                }
-                                wprs_query::ms_load::SiteStatus::Spam => {
-                                    return (
-                                        StatusCode::FORBIDDEN,
-                                        [(
-                                            axum::http::header::CONTENT_TYPE,
-                                            "text/html; charset=UTF-8",
-                                        )],
-                                        "This site has been archived or suspended.",
-                                    )
-                                        .into_response();
-                                }
+                        let blocked = if resolved.status == wprs_query::ms_load::SiteStatus::NotFound {
+                            Some(ms::load::ms_not_installed(
+                                &mut ctx,
+                                &host_str,
+                                &path,
+                                is_admin,
+                            ))
+                        } else if is_network_admin {
+                            // The network admin screens require a super admin,
+                            // whom `ms_site_check()` lets through.
+                            None
+                        } else {
+                            ms::load::ms_site_check(&mut ctx).transpose()
+                        };
+                        match blocked {
+                            None => {}
+                            Some(Ok(feed)) => {
+                                return build_dynamic_response(
+                                    feed.status,
+                                    feed.headers,
+                                    bytes::Bytes::from(feed.body),
+                                    head,
+                                    accepted_encodings,
+                                );
+                            }
+                            Some(Err(error)) => {
+                                tracing::error!(%error, path, "Multisite site check failed");
+                                return StatusCode::INTERNAL_SERVER_ERROR.into_response();
                             }
                         }
+                        ms::constants::ms_upload_constants(&mut ctx);
+                        ms::constants::ms_cookie_constants(&mut ctx);
+                        ms::constants::ms_file_constants(&mut ctx);
                     }
                     Err(error) => {
                         tracing::error!(%error, path, "Multisite site resolution failed");
@@ -1694,7 +1707,10 @@ async fn entry_point(boot: &Arc<Boot>, request: Request) -> impl IntoResponse {
                 tracing::warn!(%error, path, "WordPress behavior is not implemented");
                 return not_implemented("wp_widgets_init", Some(&error));
             }
-            let routed = if effective_path == "/wp-admin/setup-config.php" {
+            let routed = if !installing && ctx.is_multisite && effective_path.contains("/newbloguser/") {
+                // maybe_add_existing_user_to_blog() on init.
+                ms::functions::maybe_add_existing_user_to_blog(&mut ctx)
+            } else if effective_path == "/wp-admin/setup-config.php" {
                 setup_config::config_exists(&query, &ctx.rest_body.0, ctx.rest_body.1.as_deref())
                     .map(Some)
             } else if effective_path == "/wp-admin/install.php" {
@@ -2402,22 +2418,7 @@ impl wprs_sdk::PluginHost for Ctx {
 fn active_plugin_files(ctx: &mut Ctx) -> Result<Vec<String>, String> {
     let mut files = Vec::new();
     if ctx.is_multisite {
-        let value = wprs_options::site::get(
-            ctx,
-            "active_sitewide_plugins",
-            wprs_php::Value::Array(wprs_php::PhpArray::new()),
-        )
-        .map_err(|e| e.to_string())?;
-        let wprs_php::Value::Array(sitewide) = value else {
-            return Err("active_sitewide_plugins is not an array".into());
-        };
-        for (key, _) in sitewide.iter() {
-            let file = match key {
-                wprs_php::Key::String(file) => std::str::from_utf8(file)
-                    .map(str::to_owned)
-                    .map_err(|e| e.to_string())?,
-                _ => return Err("active_sitewide_plugins contains a non-string key".into()),
-            };
+        for file in ms::load::wp_get_active_network_plugins(ctx) {
             if !files.contains(&file) {
                 files.push(file);
             }
@@ -2532,6 +2533,9 @@ pub fn boot(
     wprs_auth::capabilities::register_defaults(&mut hooks, database.prefix());
     // user_register's wp_maybe_update_user_counts (registration).
     wprs_model::user::register_defaults(&mut hooks);
+    if config.is_multisite() {
+        ms::filters::register(&mut hooks);
+    }
     let secrets = Arc::new(config.secrets());
     let unported_login_constant = LOGIN_CONSTANTS
         .iter()
@@ -3362,6 +3366,33 @@ impl wprs_rest::RestContext for Ctx {
     }
     fn generic_ping(&mut self) -> Result<(), String> {
         comment_pings::generic_ping(self, 0).map(|_| ())
+    }
+    fn ms_transition_post_status(&mut self, new_status: &[u8], old_status: &[u8], post_type: &[u8]) {
+        if self.is_multisite {
+            ms::blogs::_update_blog_date_on_post_publish(self, new_status, old_status, post_type);
+            ms::blogs::_update_posts_count_on_transition_post_status(
+                self, new_status, old_status, post_type,
+            );
+        }
+    }
+    fn ms_delete_post(&mut self, post_id: i64) {
+        if self.is_multisite {
+            ms::blogs::_update_blog_date_on_post_delete(self, post_id);
+        }
+    }
+    fn ms_after_delete_post(&mut self, post_status: &[u8], post_type: &[u8]) {
+        if self.is_multisite {
+            ms::blogs::_update_posts_count_on_delete(self, post_status, post_type);
+        }
+    }
+    fn ms_deleted_user(&mut self, user_login: &[u8]) {
+        if self.is_multisite {
+            ms::functions::wp_delete_signup_on_user_delete(self, &String::from_utf8_lossy(user_login));
+        }
+    }
+    fn update_network_counts(&mut self) -> Result<(), String> {
+        ms::functions::wp_update_network_counts(self, None);
+        Ok(())
     }
     fn available_languages(&mut self) -> Result<Vec<Vec<u8>>, String> {
         login::get_available_languages(self)

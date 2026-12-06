@@ -167,6 +167,12 @@ pub fn upload_form_html(
     ] {
         require_unhooked(ctx, hook)?;
     }
+    // wp_max_upload_size(): upload_size_limit_filter() on multisite.
+    let max_upload_size = if ctx.is_multisite {
+        crate::ms::functions::upload_size_limit_filter(ctx, MAX_UPLOAD_SIZE)
+    } else {
+        MAX_UPLOAD_SIZE
+    };
     let upload_url = lossy(&login::admin_url(ctx, "async-upload.php", "admin")?);
     let nonce = page::nonce(ctx, "media-form")?;
     let large_h = match page::option(ctx, "large_size_h")?.to_int().abs() {
@@ -183,10 +189,10 @@ pub fn upload_form_html(
         "drop_element": "drag-drop-area",
         "file_data_name": "async-upload",
         "url": upload_url,
-        "filters": {"max_file_size": format!("{MAX_UPLOAD_SIZE}b")},
+        "filters": {"max_file_size": format!("{max_upload_size}b")},
         "multipart_params": {"post_id": post_id, "_wpnonce": nonce, "type": media_type, "tab": tab, "short": "1"},
     });
-    let size = size_format(MAX_UPLOAD_SIZE);
+    let size = size_format(max_upload_size);
     Ok(format!(
         "\t<div id=\"media-upload-notice\">\n\t</div>\n\t<div id=\"media-upload-error\">\n\t</div>\n\t\t<script>\n\t\tvar resize_height = {large_h}, resize_width = {large_w},\n\twpUploaderInit = {init};\n\t</script>\n\n\t<div id=\"plupload-upload-ui\" class=\"hide-if-no-js\">\n\t\t<div id=\"drag-drop-area\">\n\t\t<div class=\"drag-drop-inside\">\n\t\t<p class=\"drag-drop-info\">Drop files to upload</p>\n\t\t<p>or</p>\n\t\t<p class=\"drag-drop-buttons\"><input id=\"plupload-browse-button\" type=\"button\" value=\"Select Files\" class=\"button\" /></p>\n\t\t</div>\n\t</div>\n\t\t<p class=\"upload-flash-bypass\">\n\tYou are using the multi-file uploader. Problems? Try the <button type=\"button\" class=\"button-link\">browser uploader</button> instead.\t</p>\n\t\t</div>\n\n\t<div id=\"html-upload-ui\" class=\"hide-if-js\">\n\t\t<p id=\"async-upload-wrap\">\n\t\t<label class=\"screen-reader-text\" for=\"async-upload\">\n\t\t\tUpload\t\t</label>\n\t\t<input type=\"file\" name=\"async-upload\" id=\"async-upload\" />\n\t\t<input type=\"submit\" name=\"html-upload\" id=\"html-upload\" class=\"button button-primary\" value=\"Upload\"  />\t\t<a href=\"#\" onclick=\"try{{top.tb_remove();}}catch(e){{}}; return false;\">Cancel</a>\n\t</p>\n\t<div class=\"clear\"></div>\n\t\t<p class=\"upload-html-bypass hide-if-no-js\">\n\tYou are using the browser&#8217;s built-in file uploader. The WPRS uploader includes multiple file selection and drag and drop capability. <button type=\"button\" class=\"button-link\">Switch to the multi-file uploader</button>.\t</p>\n\t\t</div>\n\n<p class=\"max-upload-size\">\n\tMaximum upload file size: {size}.</p>\n\t",
         init = php_json(&init),

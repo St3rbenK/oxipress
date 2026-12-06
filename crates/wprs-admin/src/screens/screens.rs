@@ -346,8 +346,12 @@ pub fn admin_init(ctx: &mut Ctx, admin: &mut Admin) -> Result<()> {
 pub fn admin_init_events(ctx: &mut Ctx) -> Result<()> {
     // register_admin_color_schemes (1); WP_Privacy_Policy_Content::add_suggested_content (1)
     // only collects text for the privacy settings screen.
-    // wp_schedule_update_user_counts (is_main_site()).
-    if cron::next_scheduled(ctx, "wp_update_user_counts")?.is_none() {
+    if ctx.is_multisite {
+        // ms-default-filters.php swaps wp_schedule_update_user_counts for
+        // wp_schedule_update_network_counts.
+        crate::ms::functions::wp_schedule_update_network_counts(ctx)?;
+    } else if cron::next_scheduled(ctx, "wp_update_user_counts")?.is_none() {
+        // wp_schedule_update_user_counts (is_main_site()).
         cron::schedule_event(ctx, "twicedaily", "wp_update_user_counts")?;
     }
     // _wp_check_for_scheduled_split_terms.
