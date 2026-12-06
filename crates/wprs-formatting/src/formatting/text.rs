@@ -101,7 +101,8 @@ pub fn pre_kses_less_than_callback<C: EscapeContext>(
     }
     Ok(Value::String(matched.to_vec()))
 }
-pub fn sanitize_fields<C: EscapeContext>(
+/// formatting.php::_sanitize_text_fields.
+pub fn _sanitize_text_fields<C: EscapeContext>(
     ctx: &mut C,
     value: &Value,
     keep_newlines: bool,
@@ -138,7 +139,7 @@ pub fn sanitize_text_field<C: EscapeContext>(
     ctx: &mut C,
     value: Value,
 ) -> Result<Value, EscapeError<C::Error>> {
-    let clean = sanitize_fields(ctx, &value, false)?;
+    let clean = _sanitize_text_fields(ctx, &value, false)?;
     Ok(apply_filters(
         ctx,
         "sanitize_text_field",
@@ -150,7 +151,7 @@ pub fn sanitize_textarea_field<C: EscapeContext>(
     ctx: &mut C,
     value: Value,
 ) -> Result<Value, EscapeError<C::Error>> {
-    let clean = sanitize_fields(ctx, &value, true)?;
+    let clean = _sanitize_text_fields(ctx, &value, true)?;
     Ok(apply_filters(
         ctx,
         "sanitize_textarea_field",

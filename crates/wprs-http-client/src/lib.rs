@@ -33,7 +33,7 @@ pub mod validate;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
-use wprs_formatting::protocols::bad_protocol;
+use wprs_formatting::protocols::wp_kses_bad_protocol;
 use wprs_hooks::{HookContext, apply_filters, do_action};
 use wprs_php::Value;
 
@@ -643,7 +643,7 @@ fn execute_request<C: HttpContext>(
 
     if !url.is_empty() {
         let allowed = validate::allowed_protocols_array(&[b"http", b"https", b"ssl"]);
-        url = bad_protocol(url.as_bytes(), &allowed)
+        url = wp_kses_bad_protocol(url.as_bytes(), &allowed)
             .map(|b| String::from_utf8_lossy(&b).into_owned())
             .unwrap_or_default();
     }

@@ -413,7 +413,7 @@ impl Rewrite {
         let mut page_gen = self.clone();
         page_gen.add_tag("%pagename%", "(.?.+?)", "pagename=");
         page_gen.generate_rewrite_rules(
-            &self.page_permastruct().unwrap_or_default(),
+            &self.get_page_permastruct().unwrap_or_default(),
             EP_PAGES,
             true,
             true,
@@ -443,7 +443,7 @@ impl Rewrite {
         rest.len() >= 9 && &rest[..5] == b"index" && &rest[6..9] == b"php"
     }
 
-    pub fn extra_permastruct(&self, name: &str) -> Option<&str> {
+    pub fn get_extra_permastruct(&self, name: &str) -> Option<&str> {
         if !self.using_permalinks() {
             return None;
         }
@@ -454,7 +454,7 @@ impl Rewrite {
     }
 
     /// get_date_permastruct.
-    pub fn date_permastruct(&self) -> Option<String> {
+    pub fn get_date_permastruct(&self) -> Option<String> {
         if !self.using_permalinks() {
             return None;
         }
@@ -478,45 +478,72 @@ impl Rewrite {
         Some(format!("{front}{endian}"))
     }
 
-    pub fn year_permastruct(&self) -> Option<String> {
-        let s = self.date_permastruct()?;
+    pub fn get_year_permastruct(&self) -> Option<String> {
+        let s = self.get_date_permastruct()?;
         Some(collapse_slashes(
             &s.replace("%monthnum%", "").replace("%day%", ""),
         ))
     }
 
-    pub fn month_permastruct(&self) -> Option<String> {
-        let s = self.date_permastruct()?;
+    pub fn get_month_permastruct(&self) -> Option<String> {
+        let s = self.get_date_permastruct()?;
         Some(collapse_slashes(&s.replace("%day%", "")))
     }
 
-    pub fn author_permastruct(&self) -> Option<String> {
+    pub fn get_author_permastruct(&self) -> Option<String> {
         self.using_permalinks()
             .then(|| format!("{}{}/%author%", self.front, self.author_base))
     }
 
-    pub fn search_permastruct(&self) -> Option<String> {
+    pub fn get_search_permastruct(&self) -> Option<String> {
         self.using_permalinks()
             .then(|| format!("{}{}/%search%", self.root, self.search_base))
     }
 
-    pub fn page_permastruct(&self) -> Option<String> {
+    pub fn get_page_permastruct(&self) -> Option<String> {
         self.using_permalinks()
             .then(|| format!("{}%pagename%", self.root))
     }
 
-    pub fn feed_permastruct(&self) -> Option<String> {
+    pub fn get_feed_permastruct(&self) -> Option<String> {
         self.using_permalinks()
             .then(|| format!("{}{}/%feed%", self.root, self.feed_base))
     }
 
-    pub fn comment_feed_permastruct(&self) -> Option<String> {
+    pub fn get_comment_feed_permastruct(&self) -> Option<String> {
         self.using_permalinks().then(|| {
             format!(
                 "{}{}/{}/%feed%",
                 self.root, self.comments_base, self.feed_base
             )
         })
+    }
+
+    /// `WP_Rewrite::get_day_permastruct()`: the date permastruct.
+    pub fn get_day_permastruct(&self) -> Option<String> {
+        self.get_date_permastruct()
+    }
+
+    /// `WP_Rewrite::get_category_permastruct()`.
+    pub fn get_category_permastruct(&self) -> Option<&str> {
+        self.get_extra_permastruct("category")
+    }
+
+    /// `WP_Rewrite::get_tag_permastruct()`.
+    pub fn get_tag_permastruct(&self) -> Option<&str> {
+        self.get_extra_permastruct("post_tag")
+    }
+
+    /// `WP_Rewrite::using_mod_rewrite_permalinks()`: pretty permalinks without
+    /// the `index.php/` prefix.
+    pub fn using_mod_rewrite_permalinks(&self) -> bool {
+        self.using_permalinks() && !self.using_index_permalinks()
+    }
+
+    /// `WP_Rewrite::generate_rewrite_rule( $permalink_structure, $walk_dirs = false )`:
+    /// rules without endpoint mask, paging or feeds.
+    pub fn generate_rewrite_rule(&self, permalink_structure: &str, walk_dirs: bool) -> Rules {
+        self.generate_rewrite_rules(permalink_structure, 0, false, false, false, walk_dirs)
     }
 
     /// WP_Rewrite::generate_rewrite_rules.
@@ -715,7 +742,7 @@ impl Rewrite {
             (
                 "date".to_string(),
                 generate(
-                    &self.date_permastruct().unwrap_or_default(),
+                    &self.get_date_permastruct().unwrap_or_default(),
                     EP_DATE,
                     true,
                     true,
@@ -741,7 +768,7 @@ impl Rewrite {
             (
                 "search".to_string(),
                 generate(
-                    &self.search_permastruct().unwrap_or_default(),
+                    &self.get_search_permastruct().unwrap_or_default(),
                     EP_SEARCH,
                     true,
                     true,
@@ -752,7 +779,7 @@ impl Rewrite {
             (
                 "author".to_string(),
                 generate(
-                    &self.author_permastruct().unwrap_or_default(),
+                    &self.get_author_permastruct().unwrap_or_default(),
                     EP_AUTHORS,
                     true,
                     true,
@@ -766,7 +793,7 @@ impl Rewrite {
         out.push((
             "page".to_string(),
             page_gen.generate_rewrite_rules(
-                &self.page_permastruct().unwrap_or_default(),
+                &self.get_page_permastruct().unwrap_or_default(),
                 EP_PAGES,
                 true,
                 true,
@@ -884,7 +911,7 @@ impl Rewrite {
         )?;
         let date_rewrite = filter(
             "date_rewrite_rules",
-            match self.date_permastruct() {
+            match self.get_date_permastruct() {
                 Some(s) => self.generate_rewrite_rules(&s, EP_DATE, true, true, false, true),
                 None => Rules::default(),
             },
@@ -914,7 +941,7 @@ impl Rewrite {
         let search_rewrite = filter(
             "search_rewrite_rules",
             self.generate_rewrite_rules(
-                &self.search_permastruct().unwrap_or_default(),
+                &self.get_search_permastruct().unwrap_or_default(),
                 EP_SEARCH,
                 true,
                 true,
@@ -925,7 +952,7 @@ impl Rewrite {
         let author_rewrite = filter(
             "author_rewrite_rules",
             self.generate_rewrite_rules(
-                &self.author_permastruct().unwrap_or_default(),
+                &self.get_author_permastruct().unwrap_or_default(),
                 EP_AUTHORS,
                 true,
                 true,
@@ -939,7 +966,7 @@ impl Rewrite {
         let page_rewrite = filter(
             "page_rewrite_rules",
             page_gen.generate_rewrite_rules(
-                &self.page_permastruct().unwrap_or_default(),
+                &self.get_page_permastruct().unwrap_or_default(),
                 EP_PAGES,
                 true,
                 true,
@@ -1201,6 +1228,27 @@ mod tests {
             assert!(matcher.cache.len() <= MATCHER_CAPACITY);
         }
         assert!(!matcher.cache.contains_key("["));
+    }
+
+    #[test]
+    fn named_permastructs_and_generate_rewrite_rule() {
+        let rw = Rewrite::new("/%postname%/", "", "", 0, true);
+        assert_eq!(rw.get_category_permastruct(), Some("/category/%category%"));
+        assert_eq!(rw.get_tag_permastruct(), Some("/tag/%post_tag%"));
+        assert_eq!(rw.get_day_permastruct().as_deref(), Some("/%year%/%monthnum%/%day%"));
+        assert!(rw.using_mod_rewrite_permalinks());
+        let rules = rw.generate_rewrite_rule("/%year%/", false);
+        assert_eq!(rules.0.len(), 1);
+        assert_eq!(rules.0[0].0, "([0-9]{4})/?$");
+
+        let rw = Rewrite::new("/index.php/%postname%/", "", "", 0, true);
+        assert!(!rw.using_mod_rewrite_permalinks());
+        assert_eq!(rw.get_category_permastruct(), Some("/index.php/category/%category%"));
+
+        let rw = Rewrite::new("", "", "", 0, true);
+        assert!(!rw.using_mod_rewrite_permalinks());
+        assert_eq!(rw.get_tag_permastruct(), None);
+        assert_eq!(rw.get_day_permastruct(), None);
     }
 
     #[test]

@@ -396,6 +396,12 @@ impl<C> Hooks<C> {
     pub fn remove_all_actions(&mut self, name: &str, priority: Option<i64>) -> bool {
         self.remove_all(name, priority)
     }
+    /// `WP_Hook::has_filters()` for the hook `name`: whether any priority holds a
+    /// callback.
+    pub fn has_filters(&self, name: &str) -> bool {
+        self.table_ref(name)
+            .is_some_and(|table| table.values().any(|group| !group.is_empty()))
+    }
     /// wp-includes/plugin.php::has_action (alias of has_filter).
     pub fn has_action(
         &mut self,

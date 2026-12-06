@@ -155,6 +155,11 @@ fn args_array(args: &[Value]) -> Value {
 fn empty(value: &Value) -> bool {
     !value.to_bool()
 }
+/// `WP_User::translate_level_to_cap( $level )`: `'level_' . $level`.
+pub fn translate_level_to_cap(level: &[u8]) -> Vec<u8> {
+    [b"level_".as_slice(), level].concat()
+}
+
 fn has_filter<C: HookContext>(ctx: &mut C, name: &str) -> bool {
     ctx.hooks().has(name, None, None).to_bool()
 }
@@ -1584,7 +1589,7 @@ pub fn has_cap<C: CapabilityContext>(
                 &dep_args,
             );
         }
-        cap = [b"level_".as_slice(), &cap].concat();
+        cap = translate_level_to_cap(&cap);
     }
     let caps = map_meta_cap(ctx, &cap, user.id, args)?;
     // Multisite super admins have all capabilities except `do_not_allow`
@@ -1763,7 +1768,7 @@ pub fn grant_super_admin_for<C: CapabilityContext + wprs_options::OptionsWriteCo
     }
     let next_idx = admins.iter().count() as i64;
     admins.insert(Key::Int(next_idx), Value::String(login));
-    wprs_options::site::update(ctx, "site_admins", Value::Array(admins))?;
+    wprs_options::site::update_site_option(ctx, "site_admins", Value::Array(admins))?;
     do_action(ctx, "granted_super_admin", &[Value::Int(user_id)]);
     Ok(true)
 }
@@ -1801,7 +1806,7 @@ pub fn revoke_super_admin_for<C: CapabilityContext + wprs_options::OptionsWriteC
     if !removed {
         return Ok(false);
     }
-    wprs_options::site::update(ctx, "site_admins", Value::Array(next))?;
+    wprs_options::site::update_site_option(ctx, "site_admins", Value::Array(next))?;
     do_action(ctx, "revoked_super_admin", &[Value::Int(user_id)]);
     Ok(true)
 }

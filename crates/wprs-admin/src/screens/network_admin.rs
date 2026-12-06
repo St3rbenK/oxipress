@@ -1914,7 +1914,7 @@ fn network_settings(ctx: &mut Ctx, admin: &Admin, query: &str) -> Result<Respons
                 .is_some()
             {
                 let val = param(&post, opt);
-                wprs_options::site::update(ctx, opt, Value::String(val.into_bytes()))
+                wprs_options::site::update_site_option(ctx, opt, Value::String(val.into_bytes()))
                     .map_err(|e| e.to_string())?;
             }
         }
@@ -1924,14 +1924,14 @@ fn network_settings(ctx: &mut Ctx, admin: &Admin, query: &str) -> Result<Respons
         } else {
             "0"
         };
-        wprs_options::site::update(ctx, "add_new_users", Value::String(add_new_users.into()))
+        wprs_options::site::update_site_option(ctx, "add_new_users", Value::String(add_new_users.into()))
             .map_err(|e| e.to_string())?;
         let space_disabled = if param(&post, "upload_space_check_disabled") == "1" {
             "1"
         } else {
             "0"
         };
-        wprs_options::site::update(
+        wprs_options::site::update_site_option(
             ctx,
             "upload_space_check_disabled",
             Value::String(space_disabled.into()),
@@ -1953,7 +1953,7 @@ fn network_settings(ctx: &mut Ctx, admin: &Admin, query: &str) -> Result<Respons
                 for (i, tok) in raw.split_whitespace().enumerate() {
                     arr.insert(Key::Int(i as i64), Value::String(tok.as_bytes().to_vec()));
                 }
-                wprs_options::site::update(ctx, list_opt, Value::Array(arr))
+                wprs_options::site::update_site_option(ctx, list_opt, Value::Array(arr))
                     .map_err(|e| e.to_string())?;
             }
         }
@@ -2149,7 +2149,7 @@ fn network_upgrade(ctx: &mut Ctx, admin: &Admin, query: &str) -> Result<Response
                 esc_html(ctx, site.url("http").as_bytes())?
             ));
         }
-        let _ = wprs_options::site::update(
+        let _ = wprs_options::site::update_site_option(
             ctx,
             "wpmu_upgrade_site",
             Value::String(wprs_db::DB_VERSION.into()),

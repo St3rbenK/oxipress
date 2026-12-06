@@ -8,7 +8,7 @@ use std::collections::BTreeMap;
 
 use serde_json::{Map, Value as Json};
 use wprs_formatting::html401::html_entity_decode_compat;
-use wprs_formatting::protocols::bad_protocol;
+use wprs_formatting::protocols::wp_kses_bad_protocol;
 use wprs_formatting::query_arg::{add_query_arg, urlencode};
 use wprs_hooks::apply_filters;
 use wprs_php::pcre::{preg_match, preg_quote};
@@ -1338,7 +1338,7 @@ fn esc_url_basic(url: &str) -> String {
     let mut allowed = PhpArray::new();
     allowed.insert(Key::Int(0), Value::String(b"http".to_vec()));
     allowed.insert(Key::Int(1), Value::String(b"https".to_vec()));
-    let cleaned = bad_protocol(url.trim().as_bytes(), &allowed).unwrap_or_default();
+    let cleaned = wp_kses_bad_protocol(url.trim().as_bytes(), &allowed).unwrap_or_default();
     let s = String::from_utf8_lossy(&cleaned);
     s.replace('&', "&amp;")
         .replace('"', "&quot;")

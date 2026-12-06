@@ -408,7 +408,7 @@ pub(crate) fn serve(ctx: &mut Ctx, query: &str) -> Result<Response> {
                     _ => None,
                 };
                 if let Some((stored, shown)) = saved {
-                    wprs_options::site::update(
+                    wprs_options::site::update_site_option(
                         ctx,
                         "auto_update_core_major",
                         Value::String(stored.as_bytes().to_vec()),

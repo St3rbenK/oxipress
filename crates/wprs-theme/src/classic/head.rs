@@ -157,7 +157,7 @@ pub fn register_defaults<C: ThemeContext + 'static>(ctx: &mut C) {
         10,
         rest_output_link,
     );
-    add(ctx, "wp_head", "_wp_render_title_tag", 1, render_title_tag);
+    add(ctx, "wp_head", "_wp_render_title_tag", 1, _wp_render_title_tag);
     add(ctx, "wp_head", "wp_enqueue_scripts", 1, wp_enqueue_scripts);
     add(ctx, "wp_head", "wp_resource_hints", 2, resource_hints);
     add(ctx, "wp_head", "wp_preload_resources", 1, preload_resources);
@@ -788,7 +788,7 @@ pub fn wp_body_open<C: ThemeContext>(ctx: &mut C) -> Result<(), ThemeError> {
     take_hook_error(ctx)
 }
 
-pub fn render_title_tag<C: ThemeContext>(ctx: &mut C) -> Result<(), ThemeError> {
+pub fn _wp_render_title_tag<C: ThemeContext>(ctx: &mut C) -> Result<(), ThemeError> {
     if !super::supports::current_theme_supports(ctx, "title-tag", &[])? {
         return Ok(());
     }
@@ -903,12 +903,12 @@ fn print_emoji_detection_script<C: ThemeContext + 'static>(ctx: &mut C) -> Resul
         "wp_print_footer_scripts",
         "_print_emoji_detection_script",
         10,
-        emoji_detection_script,
+        _print_emoji_detection_script,
     );
     Ok(())
 }
 
-fn emoji_detection_script<C: ThemeContext>(ctx: &mut C) -> Result<(), ThemeError> {
+fn _print_emoji_detection_script<C: ThemeContext>(ctx: &mut C) -> Result<(), ThemeError> {
     let script = page::emoji_detection_script(ctx)?;
     echo(ctx, script);
     Ok(())

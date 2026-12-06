@@ -239,7 +239,7 @@ pub fn hair<C: HookContext>(
                 return Err(ProtocolError("URI attributes filter must return an array"));
             };
             if uris.iter().any(|(_, uri)| uri == &name_value) {
-                value = protocols::bad_protocol(&value, allowed)?;
+                value = protocols::wp_kses_bad_protocol(&value, allowed)?;
             }
         }
         let value = recode(&value);
@@ -1091,7 +1091,7 @@ pub fn one_attr<C: KsesContext>(
                 .iter()
                 .any(|(_, uri)| matches!(uri, Value::String(u) if *u == lower))
             {
-                value = protocols::bad_protocol(&value, &allowed_protocols).map_err(unsupported)?;
+                value = protocols::wp_kses_bad_protocol(&value, &allowed_protocols).map_err(unsupported)?;
             }
             let whole = [name, b"=", &quote, &value, &quote].concat();
             (name, value, whole, b"n")
@@ -1365,9 +1365,9 @@ fn content<C: KsesContext>(
     let normalized = if !has_control && !text.contains(&b'&') {
         text.to_vec()
     } else if !has_control {
-        crate::entities::normalize_entities(text, b"html", ctx.url_entity_tables())
+        crate::entities::wp_kses_normalize_entities(text, b"html", ctx.url_entity_tables())
     } else {
-        crate::entities::normalize_entities(
+        crate::entities::wp_kses_normalize_entities(
             &protocols::no_null(text, false),
             b"html",
             ctx.url_entity_tables(),

@@ -500,6 +500,24 @@ pub fn wp_html_excerpt<E>(
     Ok(excerpt)
 }
 
+/// formatting.php::_links_add_target: rebuilds one matched opening tag with its
+/// ` target="..."` attributes dropped and ` target="esc_attr($target)"` appended.
+fn _links_add_target<C: crate::escaping::EscapeContext>(
+    ctx: &mut C,
+    tag: &[u8],
+    link: &[u8],
+    target: &[u8],
+) -> Result<Vec<u8>, crate::escaping::EscapeError<C::Error>> {
+    let escaped = crate::text::bytes(&crate::escaping::esc_attr(ctx, target)?)?;
+    let mut out = vec![b'<'];
+    out.extend_from_slice(tag);
+    out.extend(strip_target_attrs(link));
+    out.extend_from_slice(b" target=\"");
+    out.extend(escaped);
+    out.extend_from_slice(b"\">");
+    Ok(out)
+}
+
 /// formatting.php::links_add_target with _links_add_target as its callback:
 /// on each opening tag named in `tags` (case-insensitive), drop existing
 /// ` target="..."` attributes and append ` target="esc_attr($target)"`.
@@ -528,13 +546,12 @@ pub fn links_add_target<C: crate::escaping::EscapeContext>(
         if content[at] == b'<'
             && let Some((name_end, attrs_end, end)) = add_target_match(content, at, tags)
         {
-            let escaped = crate::text::bytes(&crate::escaping::esc_attr(ctx, target)?)?;
-            out.push(b'<');
-            out.extend_from_slice(&content[at + 1..name_end]);
-            out.extend(strip_target_attrs(&content[name_end..attrs_end]));
-            out.extend_from_slice(b" target=\"");
-            out.extend(escaped);
-            out.extend_from_slice(b"\">");
+            out.extend(_links_add_target(
+                ctx,
+                &content[at + 1..name_end],
+                &content[name_end..attrs_end],
+                target,
+            )?);
             at = end;
             continue;
         }

@@ -23,7 +23,7 @@ fn cache_key(network_id: i64, name: &str) -> Value {
 
 /// wp_prime_site_option_caches -> network-cache primer. Installation
 /// skips priming, unlike calling the ordinary option primer directly.
-pub fn prime<C: OptionsContext>(ctx: &mut C, names: &[&str]) -> Result<(), OptionError> {
+pub fn wp_prime_site_option_caches<C: OptionsContext>(ctx: &mut C, names: &[&str]) -> Result<(), OptionError> {
     prime_network(ctx, &Value::Null, names)
 }
 
@@ -304,7 +304,7 @@ pub fn get_network<C: OptionsContext>(
 }
 
 /// add_site_option -> add_network_option.
-pub fn add<C: OptionsWriteContext>(
+pub fn add_site_option<C: OptionsWriteContext>(
     ctx: &mut C,
     name: &str,
     value: Value,
@@ -364,7 +364,7 @@ pub fn add_network<C: OptionsWriteContext>(
     Ok(result)
 }
 
-pub fn delete<C: OptionsWriteContext>(ctx: &mut C, name: &str) -> Result<bool, OptionError> {
+pub fn delete_site_option<C: OptionsWriteContext>(ctx: &mut C, name: &str) -> Result<bool, OptionError> {
     delete_network(ctx, &Value::Null, name)
 }
 
@@ -403,7 +403,7 @@ pub fn delete_network<C: OptionsWriteContext>(
     Ok(result)
 }
 
-pub fn update<C: OptionsWriteContext>(
+pub fn update_site_option<C: OptionsWriteContext>(
     ctx: &mut C,
     name: &str,
     value: Value,

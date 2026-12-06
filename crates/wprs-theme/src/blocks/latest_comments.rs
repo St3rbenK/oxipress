@@ -4,7 +4,7 @@
 //! date filter callbacks and translated locales refuse explicitly.
 use crate::blocks::{escaped, wrapper};
 use crate::comments::{
-    comment_author, comment_author_url, comment_link, comment_value, field, filter_string,
+    comment_author, comment_link, get_comment_author_url, comment_value, field, filter_string,
     get_avatar, get_post, int, text,
 };
 use crate::widgets::{attributes, default_locale, get, require_unhooked, truthy, unsupported};
@@ -99,7 +99,7 @@ fn item<C: ThemeContext>(
         )?);
     }
     out.extend(b"<article><footer class=\"wp-block-latest-comments__comment-meta\">");
-    let mut author_url = comment_author_url(ctx, comment)?;
+    let mut author_url = get_comment_author_url(ctx, comment)?;
     let user = int(&field(comment, "user_id"));
     if author_url.is_empty() && user != 0 {
         author_url = permalinks::get_author_posts_url(ctx, user, b"")?;

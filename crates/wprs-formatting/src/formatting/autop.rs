@@ -142,6 +142,12 @@ pub fn replace_in_html_tags(
     })
 }
 
+/// formatting.php::_autop_newline_preservation_helper: newlines in a matched
+/// element become `<WPPreserveNewline />`.
+fn _autop_newline_preservation_helper(matched: &[u8]) -> Vec<u8> {
+    replace(matched, b"\n", b"<WPPreserveNewline />")
+}
+
 /// formatting.php::wpautop.
 pub fn wpautop(text: &[u8], br: bool) -> Result<Vec<u8>, PcreError> {
     if text
@@ -302,7 +308,7 @@ pub fn wpautop(text: &[u8], br: bool) -> Result<Vec<u8>, PcreError> {
                 None,
                 |subject, groups, out| {
                     let (s, e) = groups[0].expect("whole match");
-                    out.extend(replace(&subject[s..e], b"\n", b"<WPPreserveNewline />"));
+                    out.extend(_autop_newline_preservation_helper(&subject[s..e]));
                 },
             )?
             .0;

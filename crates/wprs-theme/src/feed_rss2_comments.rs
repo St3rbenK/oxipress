@@ -584,8 +584,8 @@ fn atom_body<C: ThemeContext>(
         out.extend(b"\" />\n\n\t\t<author>\n\t\t\t<name>");
         out.extend(author_rss(ctx, comment)?);
         out.extend(b"</name>\n\t\t\t");
-        if !crate::comments::comment_author_url(ctx, comment)?.is_empty() {
-            let url = crate::comments::comment_author_url(ctx, comment)?;
+        if !crate::comments::get_comment_author_url(ctx, comment)?.is_empty() {
+            let url = crate::comments::get_comment_author_url(ctx, comment)?;
             out.extend(b"<uri>");
             out.extend(url);
             out.extend(b"</uri>");
@@ -632,13 +632,7 @@ fn atom_body<C: ThemeContext>(
                 return unsupported("comment feed items without a post");
             };
             // comment_guid( $parent_comment ).
-            let guid = filter_string(
-                ctx,
-                "get_the_guid",
-                &field(&parent_post, "guid"),
-                &[Value::Int(post_id(&parent_post))],
-            )?;
-            let guid = [guid, b"#comment-".to_vec(), field(&parent, "comment_ID")].concat();
+            let guid = get_comment_guid(ctx, &parent, &parent_post)?;
             out.extend(b"\t\t\t<thr:in-reply-to ref=\"");
             out.extend(content::esc_url(ctx, &guid)?);
             out.extend(b"\" href=\"");
@@ -695,4 +689,20 @@ pub fn pingback_header<C: ThemeContext>(
         "X-Pingback".into(),
         String::from_utf8_lossy(&url).into_owned(),
     )))
+}
+
+/// feed.php::get_comment_guid( $comment ): get_the_guid( $comment->comment_post_ID )
+/// followed by `#comment-<ID>`; `post` is the comment's post.
+pub fn get_comment_guid<C: ThemeContext>(
+    ctx: &mut C,
+    comment: &Row,
+    post: &Row,
+) -> Result<Vec<u8>, ThemeError> {
+    let guid = filter_string(
+        ctx,
+        "get_the_guid",
+        &field(post, "guid"),
+        &[Value::Int(post_id(post))],
+    )?;
+    Ok([guid, b"#comment-".to_vec(), field(comment, "comment_ID")].concat())
 }

@@ -30,11 +30,11 @@ pub fn get<C: TransientContext>(ctx: &mut C, name: &str) -> Result<Value, Option
         // checks; every other site transient checks even when autoloaded.
         if !matches!(name, "update_core" | "update_plugins" | "update_themes") {
             let timeout_name = format!("_site_transient_timeout_{name}");
-            site::prime(ctx, &[&option, &timeout_name])?;
+            site::wp_prime_site_option_caches(ctx, &[&option, &timeout_name])?;
             let expires = site::get(ctx, &timeout_name, Value::Bool(false))?;
             if expires != Value::Bool(false) && expired(&expires, ctx.unix_time()?)? {
-                site::delete(ctx, &option)?;
-                site::delete(ctx, &timeout_name)?;
+                site::delete_site_option(ctx, &option)?;
+                site::delete_site_option(ctx, &timeout_name)?;
                 value = Some(Value::Bool(false));
             }
         }
@@ -64,9 +64,9 @@ pub fn delete<C: TransientContext>(ctx: &mut C, name: &str) -> Result<bool, Opti
             .delete(&transient, b"site-transient")
             .map_err(invalid_key)?
     } else {
-        let result = site::delete(ctx, &format!("_site_transient_{name}"))?;
+        let result = site::delete_site_option(ctx, &format!("_site_transient_{name}"))?;
         if result {
-            site::delete(ctx, &format!("_site_transient_timeout_{name}"))?;
+            site::delete_site_option(ctx, &format!("_site_transient_timeout_{name}"))?;
         }
         result
     };
@@ -118,19 +118,19 @@ pub fn set<C: TransientContext>(
     } else {
         let option = format!("_site_transient_{name}");
         let timeout_name = format!("_site_transient_timeout_{name}");
-        site::prime(ctx, &[&option, &timeout_name])?;
+        site::wp_prime_site_option_caches(ctx, &[&option, &timeout_name])?;
         if site::get(ctx, &option, Value::Bool(false))? == Value::Bool(false) {
             if expiration.to_bool() {
                 let expires = timeout(ctx, &expiration)?;
-                site::add(ctx, &timeout_name, expires)?;
+                site::add_site_option(ctx, &timeout_name, expires)?;
             }
-            site::add(ctx, &option, value.clone())?
+            site::add_site_option(ctx, &option, value.clone())?
         } else {
             if expiration.to_bool() {
                 let expires = timeout(ctx, &expiration)?;
-                site::update(ctx, &timeout_name, expires)?;
+                site::update_site_option(ctx, &timeout_name, expires)?;
             }
-            site::update(ctx, &option, value.clone())?
+            site::update_site_option(ctx, &option, value.clone())?
         }
     };
     if result {

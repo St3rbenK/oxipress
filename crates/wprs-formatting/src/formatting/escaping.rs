@@ -322,7 +322,7 @@ pub fn specialchars<C: EscapeContext>(
     let text = if double_encode {
         text
     } else {
-        normalized = entities::normalize_entities(
+        normalized = entities::wp_kses_normalize_entities(
             text,
             if quotes.xml { b"xml" } else { b"html" },
             ctx.entity_tables(),

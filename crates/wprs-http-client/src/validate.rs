@@ -2,7 +2,7 @@
 
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, ToSocketAddrs};
 
-use wprs_formatting::protocols::bad_protocol;
+use wprs_formatting::protocols::wp_kses_bad_protocol;
 use wprs_formatting::url_parse::wp_parse_url;
 use wprs_hooks::apply_filters;
 use wprs_php::{Key, PhpArray, Value};
@@ -143,7 +143,7 @@ pub fn wp_http_validate_url<C: HttpContext>(ctx: &mut C, url: &str) -> Option<St
 
     let original_url = url;
     let allowed_schemes = allowed_protocols_array(&[b"http", b"https"]);
-    let cleaned_bytes = bad_protocol(url.as_bytes(), &allowed_schemes).ok()?;
+    let cleaned_bytes = wp_kses_bad_protocol(url.as_bytes(), &allowed_schemes).ok()?;
     let cleaned = String::from_utf8_lossy(&cleaned_bytes).into_owned();
     if cleaned.is_empty() || !cleaned.eq_ignore_ascii_case(original_url) {
         return None;

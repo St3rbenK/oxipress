@@ -59,7 +59,7 @@ pub fn rel_error(error: wprs_formatting::rel::RelError<FeedError>) -> FeedError 
 }
 
 /// _make_clickable_rel_attr.
-fn rel_attr<C: FeedContext>(ctx: &mut C, url: &[u8]) -> Result<Vec<u8>, FeedError> {
+fn _make_clickable_rel_attr<C: FeedContext>(ctx: &mut C, url: &[u8]) -> Result<Vec<u8>, FeedError> {
     let scheme = match wp_parse_url(url, PHP_URL_SCHEME) {
         Value::String(s) => s.to_ascii_lowercase(),
         _ => Vec::new(),
@@ -96,7 +96,7 @@ fn count(haystack: &[u8], needle: u8) -> usize {
 }
 
 /// _make_url_clickable_cb.
-fn url_cb<C: FeedContext>(ctx: &mut C, m: &[Option<&[u8]>]) -> Result<Vec<u8>, FeedError> {
+fn _make_url_clickable_cb<C: FeedContext>(ctx: &mut C, m: &[Option<&[u8]>]) -> Result<Vec<u8>, FeedError> {
     let g = |i: usize| m.get(i).copied().flatten().unwrap_or_default();
     let mut url = g(2).to_vec();
     let mut suffix;
@@ -120,7 +120,7 @@ fn url_cb<C: FeedContext>(ctx: &mut C, m: &[Option<&[u8]>]) -> Result<Vec<u8>, F
     if url.is_empty() || url == b"0" {
         return Ok(g(0).to_vec());
     }
-    let rel = rel_attr(ctx, &url)?;
+    let rel = _make_clickable_rel_attr(ctx, &url)?;
     Ok([
         g(1),
         b"<a href=\"",
@@ -136,7 +136,7 @@ fn url_cb<C: FeedContext>(ctx: &mut C, m: &[Option<&[u8]>]) -> Result<Vec<u8>, F
 }
 
 /// _make_web_ftp_clickable_cb.
-fn web_ftp_cb<C: FeedContext>(ctx: &mut C, m: &[Option<&[u8]>]) -> Result<Vec<u8>, FeedError> {
+fn _make_web_ftp_clickable_cb<C: FeedContext>(ctx: &mut C, m: &[Option<&[u8]>]) -> Result<Vec<u8>, FeedError> {
     let g = |i: usize| m.get(i).copied().flatten().unwrap_or_default();
     let mut dest = [b"http://".as_slice(), g(2)].concat();
     let mut ret = Vec::new();
@@ -150,7 +150,7 @@ fn web_ftp_cb<C: FeedContext>(ctx: &mut C, m: &[Option<&[u8]>]) -> Result<Vec<u8
     if dest.is_empty() || dest == b"0" {
         return Ok(g(0).to_vec());
     }
-    let rel = rel_attr(ctx, &dest)?;
+    let rel = _make_clickable_rel_attr(ctx, &dest)?;
     Ok([
         g(1),
         b"<a href=\"",
@@ -166,6 +166,13 @@ fn web_ftp_cb<C: FeedContext>(ctx: &mut C, m: &[Option<&[u8]>]) -> Result<Vec<u8
 }
 
 type MatchCallback<C> = fn(&mut C, &[Option<&[u8]>]) -> Result<Vec<u8>, FeedError>;
+
+/// _make_email_clickable_cb.
+fn _make_email_clickable_cb(m: &[Option<&[u8]>]) -> Vec<u8> {
+    let g = |i: usize| m.get(i).copied().flatten().unwrap_or_default();
+    let email = [g(2), b"@", g(3)].concat();
+    [g(1), b"<a href=\"mailto:", &email, b"\">", &email, b"</a>"].concat()
+}
 
 /// preg_replace_callback with a fallible context callback.
 fn replace_with<C: FeedContext>(
@@ -233,13 +240,9 @@ pub fn make_clickable<C: FeedContext>(ctx: &mut C, text: &[u8]) -> Result<Vec<u8
             return unsupported("make_clickable on pieces over 10000 bytes");
         }
         let ret = [b" ".as_slice(), &piece, b" "].concat();
-        let ret = replace_with(ctx, URL_CLICKABLE, &ret, url_cb::<C>)?;
-        let ret = replace_with(ctx, WEB_FTP, &ret, web_ftp_cb::<C>)?;
-        let ret = replace_with(ctx, EMAIL, &ret, |_, m| {
-            let g = |i: usize| m.get(i).copied().flatten().unwrap_or_default();
-            let email = [g(2), b"@", g(3)].concat();
-            Ok([g(1), b"<a href=\"mailto:", &email, b"\">", &email, b"</a>"].concat())
-        })?;
+        let ret = replace_with(ctx, URL_CLICKABLE, &ret, _make_url_clickable_cb::<C>)?;
+        let ret = replace_with(ctx, WEB_FTP, &ret, _make_web_ftp_clickable_cb::<C>)?;
+        let ret = replace_with(ctx, EMAIL, &ret, |_, m| Ok(_make_email_clickable_cb(m)))?;
         r.extend_from_slice(&ret[1..ret.len() - 1]);
     }
     Ok(pcre::preg_replace(

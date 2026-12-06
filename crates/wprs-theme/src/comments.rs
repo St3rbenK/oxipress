@@ -419,7 +419,7 @@ pub fn comment_author<C: ThemeContext>(ctx: &mut C, comment: &Row) -> Result<Vec
 }
 
 /// get_comment_author_url.
-pub fn comment_author_url<C: ThemeContext>(
+pub fn get_comment_author_url<C: ThemeContext>(
     ctx: &mut C,
     comment: &Row,
 ) -> Result<Vec<u8>, ThemeError> {
@@ -1894,7 +1894,7 @@ pub fn author_name<C: ThemeContext>(ctx: &mut C, block: &Block) -> Result<Vec<u8
     let classes = align_classes(block).join(&b' ');
     let attributes = wrapper(ctx, block, &classes)?;
     let mut author = comment_author(ctx, &comment)?;
-    let link = comment_author_url(ctx, &comment)?;
+    let link = get_comment_author_url(ctx, &comment)?;
     let target = attr(block, "linkTarget").map_or(Vec::new(), |v| strval(&v));
     if !link.is_empty()
         && link != b"0"
@@ -2607,7 +2607,7 @@ pub fn numbers<C: ThemeContext>(ctx: &mut C, block: &Block) -> Result<Vec<u8>, T
 }
 
 /// _get_comment_reply_id.
-pub(crate) fn reply_id<C: ThemeContext>(ctx: &mut C, post: &Row) -> Result<i64, ThemeError> {
+pub(crate) fn _get_comment_reply_id<C: ThemeContext>(ctx: &mut C, post: &Row) -> Result<i64, ThemeError> {
     let get = get_params(ctx)?;
     let Some(value) = get.get(&key("replytocom")) else {
         return Ok(0);
@@ -2985,7 +2985,7 @@ pub fn comment_form_with<C: ThemeContext>(
     );
     html.extend(args_bytes(&args, "title_reply_before")?);
     // comment_form_title( $title_reply, $title_reply_to, true, $post_id ).
-    let reply_to = reply_id(ctx, post)?;
+    let reply_to = _get_comment_reply_id(ctx, post)?;
     if reply_to == 0 {
         html.extend(args_bytes(&args, "title_reply")?);
     } else {
@@ -3215,16 +3215,30 @@ pub fn comment_form_with<C: ThemeContext>(
     )?);
     // do_action( 'comment_form', $post_id ): wp_comment_form_unfiltered_html_nonce.
     html.extend(capture_action(ctx, "comment_form", &[Value::Int(id)]));
-    if logged_in && ctx.theme_can("unfiltered_html", &[])? {
-        let nonce = ctx.theme_nonce(format!("unfiltered-html-comment_{id}").as_bytes())?;
-        html.extend(b"<input type=\"hidden\" id=\"_wp_unfiltered_html_comment_disabled\" name=\"_wp_unfiltered_html_comment_disabled\" value=\"");
-        html.extend(nonce);
-        html.extend(b"\" /><script>\n(function(){if(window===window.parent){document.getElementById('_wp_unfiltered_html_comment_disabled').name='_wp_unfiltered_html_comment';}})();\n//# sourceURL=wp_comment_form_unfiltered_html_nonce\n</script>\n");
+    if logged_in {
+        html.extend(wp_comment_form_unfiltered_html_nonce(ctx, id)?);
     }
     html.extend(b"</form>\t</div><!-- #respond -->\n\t");
     html.extend(capture_action(ctx, "comment_form_after", &[]));
     Ok(html)
 }
+/// comment-template.php::wp_comment_form_unfiltered_html_nonce (hooked on
+/// `comment_form` for logged-in users): for users who can post unfiltered HTML,
+/// the nonce field that a script renames when the form is not in an iframe.
+pub fn wp_comment_form_unfiltered_html_nonce<C: ThemeContext>(
+    ctx: &mut C,
+    post_id: i64,
+) -> Result<Vec<u8>, ThemeError> {
+    if !ctx.theme_can("unfiltered_html", &[])? {
+        return Ok(Vec::new());
+    }
+    let nonce = ctx.theme_nonce(format!("unfiltered-html-comment_{post_id}").as_bytes())?;
+    let mut html = b"<input type=\"hidden\" id=\"_wp_unfiltered_html_comment_disabled\" name=\"_wp_unfiltered_html_comment_disabled\" value=\"".to_vec();
+    html.extend(nonce);
+    html.extend(b"\" /><script>\n(function(){if(window===window.parent){document.getElementById('_wp_unfiltered_html_comment_disabled').name='_wp_unfiltered_html_comment';}})();\n//# sourceURL=wp_comment_form_unfiltered_html_nonce\n</script>\n");
+    Ok(html)
+}
+
 pub fn form<C: ThemeContext>(ctx: &mut C, block: &Block) -> Result<Vec<u8>, ThemeError> {
     let Some(post) = context_post(ctx) else {
         return Ok(Vec::new());

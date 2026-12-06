@@ -838,7 +838,7 @@ impl WpRecoveryModeCookieService {
                 Some(v) => v,
                 None => {
                     let generated = random_alnum(64).into_bytes();
-                    let _ = wprs_options::site::update(
+                    let _ = wprs_options::site::update_site_option(
                         ctx,
                         "recovery_mode_auth_key",
                         Value::String(generated.clone()),
@@ -869,7 +869,7 @@ impl WpRecoveryModeCookieService {
                 Some(v) => v,
                 None => {
                     let generated = random_alnum(64).into_bytes();
-                    let _ = wprs_options::site::update(
+                    let _ = wprs_options::site::update_site_option(
                         ctx,
                         "recovery_mode_auth_salt",
                         Value::String(generated.clone()),

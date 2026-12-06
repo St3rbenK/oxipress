@@ -30,6 +30,12 @@ pub(crate) fn checked_selected_helper(
     }
 }
 
+/// wp_readonly( $readonly_value, $current = true, $display = true ): the
+/// ` readonly='readonly'` attribute when the values match.
+pub(crate) fn wp_readonly(readonly_value: &Value, current: &Value) -> Result<String> {
+    checked_selected_helper(readonly_value, current, "readonly")
+}
+
 /// calendar_week_mod( $num ): `$num - 7 * floor( $num / 7 )` as a float.
 pub(crate) fn calendar_week_mod(num: f64) -> f64 {
     num - 7.0 * (num / 7.0).floor()

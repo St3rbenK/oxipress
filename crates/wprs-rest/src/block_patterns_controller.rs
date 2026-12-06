@@ -14,7 +14,7 @@ use std::collections::HashSet;
 use wprs_blocks::registries::{BlockPatternCategoriesRegistry, BlockPatternsRegistry};
 use wprs_blocks::{Block, Parser};
 use wprs_formatting::escaping::EscapeContext;
-use wprs_formatting::text::sanitize_fields;
+use wprs_formatting::text::_sanitize_text_fields;
 use wprs_formatting::url::UrlContext;
 use wprs_php::{Key, PhpArray, Value};
 
@@ -124,13 +124,13 @@ fn sanitize_text_value<C: EscapeContext>(ctx: &mut C, val: &Value) -> Value {
         Value::Array(arr) => {
             let mut out = PhpArray::new();
             for (k, v) in arr.iter() {
-                let s = sanitize_fields(ctx, v, false).unwrap_or_default();
+                let s = _sanitize_text_fields(ctx, v, false).unwrap_or_default();
                 out.insert(k.clone(), Value::String(s));
             }
             Value::Array(out)
         }
         other => {
-            let s = sanitize_fields(ctx, other, false).unwrap_or_default();
+            let s = _sanitize_text_fields(ctx, other, false).unwrap_or_default();
             Value::String(s)
         }
     }

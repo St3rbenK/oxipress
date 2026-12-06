@@ -369,7 +369,7 @@ pub fn safecss_filter_attr<C: ProtocolContext>(
                 let url = protocols::trim(inner);
                 if url.is_empty()
                     || url == b"0"
-                    || protocols::bad_protocol(url, allowed_protocols)? != url
+                    || protocols::wp_kses_bad_protocol(url, allowed_protocols)? != url
                 {
                     found = false;
                     break;

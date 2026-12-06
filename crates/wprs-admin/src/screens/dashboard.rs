@@ -1213,7 +1213,7 @@ fn comment_row_inner(
 
 /// get_comment_author_link().
 fn comment_author_link(ctx: &mut Ctx, comment: &Row) -> Result<String> {
-    let url = wprs_theme::comments::comment_author_url(ctx, comment).map_err(|e| e.to_string())?;
+    let url = wprs_theme::comments::get_comment_author_url(ctx, comment).map_err(|e| e.to_string())?;
     let author = wprs_theme::comments::comment_author(ctx, comment).map_err(|e| e.to_string())?;
     if url.is_empty() || url == b"http://" {
         return Ok(lossy(&author));

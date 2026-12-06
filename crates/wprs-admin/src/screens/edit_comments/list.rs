@@ -1221,7 +1221,7 @@ fn author_column(
     comment: &Row,
     user_can: bool,
 ) -> Result<String> {
-    let url = wprs_theme::comments::comment_author_url(ctx, comment).map_err(theme)?;
+    let url = wprs_theme::comments::get_comment_author_url(ctx, comment).map_err(theme)?;
     let mut display = lossy(&url);
     for prefix in ["https://www.", "http://www.", "https://", "http://"] {
         if display.len() >= prefix.len() && display[..prefix.len()].eq_ignore_ascii_case(prefix) {

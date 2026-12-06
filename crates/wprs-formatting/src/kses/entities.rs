@@ -121,7 +121,7 @@ fn numeric_reference(input: &[u8], hex: bool) -> Option<(usize, Vec<u8>)> {
 /// wp_kses_normalize_entities. The three passes are intentionally ordered:
 /// decimal, hexadecimal, then named. A named decode must never expose a numeric
 /// reference to another pass (e.g. &amp;#x2E; must stay double encoded).
-pub fn normalize_entities(content: &[u8], context: &[u8], tables: &EntityTables) -> Vec<u8> {
+pub fn wp_kses_normalize_entities(content: &[u8], context: &[u8], tables: &EntityTables) -> Vec<u8> {
     if !content.contains(&b'&') {
         return content.to_vec();
     }

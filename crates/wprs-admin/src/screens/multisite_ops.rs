@@ -896,7 +896,7 @@ pub fn set_network_theme_enabled(
     for slug in set {
         arr.insert(key(&slug), Value::Bool(true));
     }
-    wprs_options::site::update(ctx, "allowedthemes", Value::Array(arr))
+    wprs_options::site::update_site_option(ctx, "allowedthemes", Value::Array(arr))
         .map_err(|e| e.to_string())?;
     Ok(())
 }
@@ -989,7 +989,7 @@ pub fn set_network_plugin_active(
     for (file, ts) in map {
         arr.insert(key(&file), Value::Int(ts));
     }
-    wprs_options::site::update(ctx, "active_sitewide_plugins", Value::Array(arr))
+    wprs_options::site::update_site_option(ctx, "active_sitewide_plugins", Value::Array(arr))
         .map_err(|e| e.to_string())?;
     Ok(())
 }

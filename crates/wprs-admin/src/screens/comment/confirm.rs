@@ -145,7 +145,7 @@ pub(super) fn screen(ctx: &mut Ctx, admin: &mut Admin, action: &str, id: i64) ->
         .unwrap();
     }
     out.push_str("\t\t");
-    let url = comments::comment_author_url(ctx, &comment).map_err(theme)?;
+    let url = comments::get_comment_author_url(ctx, &comment).map_err(theme)?;
     if !url.is_empty() {
         // The comment_url display filters (wp_strip_all_tags, esc_url,
         // wp_kses_data) leave an already esc_url()ed plain URL unchanged.

@@ -241,7 +241,7 @@ pub fn get_comment_author_url_link<C: ThemeContext>(
     after: &[u8],
     comment: &Row,
 ) -> Result<Vec<u8>, ThemeError> {
-    let url = c::comment_author_url(ctx, comment)?;
+    let url = c::get_comment_author_url(ctx, comment)?;
     let display = if link_text.is_empty() {
         &url[..]
     } else {
@@ -280,7 +280,7 @@ pub fn comment_author_url_echo<C: ThemeContext>(
     ctx: &mut C,
     comment: &Row,
 ) -> Result<(), ThemeError> {
-    let url = c::comment_author_url(ctx, comment)?;
+    let url = c::get_comment_author_url(ctx, comment)?;
     let filtered = filter_string(ctx, "comment_url", &url, &[id_arg(comment)])?;
     echo(ctx, filtered);
     Ok(())
@@ -299,7 +299,7 @@ pub fn get_comment_author_link<C: ThemeContext>(
     ctx: &mut C,
     comment: &Row,
 ) -> Result<Vec<u8>, ThemeError> {
-    let url = c::comment_author_url(ctx, comment)?;
+    let url = c::get_comment_author_url(ctx, comment)?;
     let author = c::comment_author(ctx, comment)?;
     let link = if empty(&url) || url == b"http://" {
         author.clone()
@@ -635,7 +635,7 @@ pub fn get_comment_id_fields<C: ThemeContext>(
         return Ok(Vec::new());
     };
     let id = post_id(post);
-    let reply_to = c::reply_id(ctx, post)?;
+    let reply_to = c::_get_comment_reply_id(ctx, post)?;
     let mut fields = format!(
         "<input type='hidden' name='comment_post_ID' value='{id}' id='comment_post_ID' />\n"
     )
@@ -676,7 +676,7 @@ pub fn get_cancel_comment_reply_link<C: ThemeContext>(
         link_text
     };
     let reply_to = match post {
-        Some(post) => c::reply_id(ctx, post)?,
+        Some(post) => c::_get_comment_reply_id(ctx, post)?,
         None => 0,
     };
     let style: &[u8] = if reply_to != 0 {

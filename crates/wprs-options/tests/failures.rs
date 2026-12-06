@@ -291,19 +291,19 @@ fn multisite_site_option_without_sitemeta_backend_returns_unsupported() {
         Err(OptionError::Unsupported(_))
     ));
     assert!(matches!(
-        site::add(&mut ctx, "subject", Value::Int(1)),
+        site::add_site_option(&mut ctx, "subject", Value::Int(1)),
         Err(OptionError::Unsupported(_))
     ));
     assert!(matches!(
-        site::update(&mut ctx, "subject", Value::Int(1)),
+        site::update_site_option(&mut ctx, "subject", Value::Int(1)),
         Err(OptionError::Unsupported(_))
     ));
     assert!(matches!(
-        site::delete(&mut ctx, "subject"),
+        site::delete_site_option(&mut ctx, "subject"),
         Err(OptionError::Unsupported(_))
     ));
     assert!(matches!(
-        wprs_options::site::prime(&mut ctx, &["subject"]),
+        wprs_options::site::wp_prime_site_option_caches(&mut ctx, &["subject"]),
         Err(OptionError::Unsupported(_))
     ));
     assert!(matches!(

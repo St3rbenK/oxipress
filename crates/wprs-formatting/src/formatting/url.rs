@@ -1,6 +1,6 @@
 //! WordPress URL escaping over PHP byte strings, using the current protocol list.
 use crate::{
-    entities::{EntityTables, normalize_entities},
+    entities::{EntityTables, wp_kses_normalize_entities},
     protocols::{self, ProtocolContext, ProtocolError},
     url_parse::wp_parse_url,
 };
@@ -127,7 +127,7 @@ pub fn esc_url<C: UrlContext>(
     }
     if matches!(&context, Value::String(s) if s == b"display") {
         if url.contains(&b'&') {
-            url = normalize_entities(&url, b"html", ctx.url_entity_tables());
+            url = wp_kses_normalize_entities(&url, b"html", ctx.url_entity_tables());
             url = protocols::replace_all(&url, b"&amp;", b"&#038;");
         }
         if url.contains(&b'\'') {
@@ -181,7 +181,7 @@ pub fn esc_url<C: UrlContext>(
             Value::Array(array) => array,
             _ => protocols::allowed_protocols_ref(ctx)?,
         };
-        let good = protocols::bad_protocol(&url, allowed)?;
+        let good = protocols::wp_kses_bad_protocol(&url, allowed)?;
         if !good.eq_ignore_ascii_case(&url) {
             return Ok(Value::String(Vec::new()));
         }

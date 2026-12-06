@@ -2265,18 +2265,28 @@ pub fn link_headers<C: ThemeContext>(
             ),
         ));
     }
-    if main.flags.is_singular
-        && let Some(QueriedObject::Post(post)) = &queried
-    {
-        let shortlink = shortlink(ctx, post)?;
-        if !shortlink.is_empty() && shortlink != b"0" {
-            headers.push((
-                "Link".to_string(),
-                format!("<{}>; rel=shortlink", String::from_utf8_lossy(&shortlink)),
-            ));
-        }
-    }
+    headers.extend(wp_shortlink_header(ctx, main, &queried)?);
     Ok(headers)
+}
+
+/// link-template.php::wp_shortlink_header: `Link: <shortlink>; rel=shortlink` for
+/// the queried post (`wp_get_shortlink( 0, 'query' )`), when there is one.
+pub fn wp_shortlink_header<C: ThemeContext>(
+    ctx: &mut C,
+    main: &WpQuery,
+    queried: &Option<QueriedObject>,
+) -> Result<Option<(String, String)>, ThemeError> {
+    let (true, Some(QueriedObject::Post(post))) = (main.flags.is_singular, queried) else {
+        return Ok(None);
+    };
+    let shortlink = shortlink(ctx, post)?;
+    if shortlink.is_empty() || shortlink == b"0" {
+        return Ok(None);
+    }
+    Ok(Some((
+        "Link".to_string(),
+        format!("<{}>; rel=shortlink", String::from_utf8_lossy(&shortlink)),
+    )))
 }
 
 /// URL path of an option URL with a trailing slash, as

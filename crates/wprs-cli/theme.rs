@@ -653,7 +653,7 @@ fn auto_updates_enable(cli: &mut Cli, args: &[String], assoc: &Assoc) -> Result<
     if count == 0 {
         return Err(cli.error("No themes provided to enable auto-updates for."));
     }
-    wprs_options::site::update(
+    wprs_options::site::update_site_option(
         &mut cli.ctx,
         "auto_update_themes",
         Value::Array(auto_updates),
@@ -701,14 +701,14 @@ fn auto_updates_disable(cli: &mut Cli, args: &[String], assoc: &Assoc) -> Result
         return Err(cli.error("No themes provided to disable auto-updates for."));
     }
     if !auto_updates.is_empty() {
-        wprs_options::site::update(
+        wprs_options::site::update_site_option(
             &mut cli.ctx,
             "auto_update_themes",
             Value::Array(auto_updates),
         )
         .map_err(|e| admin_error(e.to_string()))?;
     } else {
-        wprs_options::site::delete(&mut cli.ctx, "auto_update_themes")
+        wprs_options::site::delete_site_option(&mut cli.ctx, "auto_update_themes")
             .map_err(|e| admin_error(e.to_string()))?;
     }
     report_batch_results(

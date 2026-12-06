@@ -130,6 +130,11 @@ pub fn get_permalink<C: ThemeContext>(ctx: &mut C) -> Result<Vec<u8>, ThemeError
     Ok(content::get_permalink(ctx, &post)?)
 }
 
+/// get_the_permalink(): alias of get_permalink() for the current post.
+pub fn get_the_permalink<C: ThemeContext>(ctx: &mut C) -> Result<Vec<u8>, ThemeError> {
+    get_permalink(ctx)
+}
+
 /// the_permalink(): esc_url( apply_filters( 'the_permalink', ... ) ).
 pub fn the_permalink<C: ThemeContext>(ctx: &mut C) -> Result<(), ThemeError> {
     let permalink = get_permalink(ctx)?;
@@ -1022,4 +1027,82 @@ pub fn get_permalink_of<C: ThemeContext>(ctx: &mut C, post: &Row) -> Result<Vec<
 /// A post row column.
 pub fn field(row: &Row, name: &str) -> Vec<u8> {
     content::field(row, name)
+}
+
+/// the_category( $separator ): echo get_the_category_list( $separator ).
+pub fn the_category<C: ThemeContext>(ctx: &mut C, separator: &[u8]) -> Result<(), ThemeError> {
+    let list = get_the_category_list(ctx, separator)?;
+    echo(ctx, list);
+    Ok(())
+}
+
+/// category_description(): term_description() of the queried category.
+pub fn category_description<C: ThemeContext>(ctx: &mut C) -> Result<Vec<u8>, ThemeError> {
+    crate::query_loop::queried_term_description(ctx)
+}
+
+/// tag_description(): term_description() of the queried tag.
+pub fn tag_description<C: ThemeContext>(ctx: &mut C) -> Result<Vec<u8>, ThemeError> {
+    crate::query_loop::queried_term_description(ctx)
+}
+
+/// get_tag_link( $tag ): get_category_link( $tag ), i.e. get_term_link().
+pub fn get_tag_link<C: ThemeContext>(
+    ctx: &mut C,
+    tag: &wprs_query::Row,
+) -> Result<Vec<u8>, ThemeError> {
+    Ok(wprs_feeds::permalinks::get_term_link(ctx, tag)?)
+}
+
+/// next_comments_link( $label, $max_page ): echo get_next_comments_link().
+pub fn next_comments_link<C: ThemeContext>(
+    ctx: &mut C,
+    label: Option<&str>,
+    max_page: i64,
+) -> Result<(), ThemeError> {
+    if let Some(link) = crate::comments::get_next_comments_link(ctx, label, max_page, None)? {
+        echo(ctx, link);
+    }
+    Ok(())
+}
+
+/// previous_comments_link( $label ): echo get_previous_comments_link().
+pub fn previous_comments_link<C: ThemeContext>(
+    ctx: &mut C,
+    label: Option<&str>,
+) -> Result<(), ThemeError> {
+    if let Some(link) = crate::comments::get_previous_comments_link(ctx, label, None)? {
+        echo(ctx, link);
+    }
+    Ok(())
+}
+
+/// next_post_rel_link( $title, $in_same_term, $excluded_terms, $taxonomy ).
+pub fn next_post_rel_link<C: ThemeContext>(
+    ctx: &mut C,
+    title: &str,
+    in_same_term: bool,
+    excluded_terms: &str,
+    taxonomy: &str,
+) -> Result<(), ThemeError> {
+    let link = crate::adjacent_posts::get_adjacent_post_rel_link(
+        ctx, title, in_same_term, excluded_terms, false, taxonomy,
+    )?;
+    echo(ctx, link.unwrap_or_default());
+    Ok(())
+}
+
+/// prev_post_rel_link( $title, $in_same_term, $excluded_terms, $taxonomy ).
+pub fn prev_post_rel_link<C: ThemeContext>(
+    ctx: &mut C,
+    title: &str,
+    in_same_term: bool,
+    excluded_terms: &str,
+    taxonomy: &str,
+) -> Result<(), ThemeError> {
+    let link = crate::adjacent_posts::get_adjacent_post_rel_link(
+        ctx, title, in_same_term, excluded_terms, true, taxonomy,
+    )?;
+    echo(ctx, link.unwrap_or_default());
+    Ok(())
 }

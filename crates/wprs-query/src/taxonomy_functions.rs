@@ -2737,7 +2737,7 @@ pub fn get_term_link<C: QueryContext + EscapeContext>(
 
     let tax_str = String::from_utf8_lossy(&term_tax);
     let rw = Rewrite::load(ctx)?;
-    let initial_link = match rw.extra_permastruct(&tax_str) {
+    let initial_link = match rw.get_extra_permastruct(&tax_str) {
         Some(ps) => text(ps),
         None => Value::Bool(false),
     };

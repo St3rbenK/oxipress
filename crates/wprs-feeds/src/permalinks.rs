@@ -196,8 +196,11 @@ fn get_post_status_depth<C: FeedContext>(
     }
 }
 
-pub fn force_plain<C: FeedContext>(ctx: &mut C, post: &Row) -> Result<bool, FeedError> {
-    // wp_force_plain_post_permalink reads get_post_status().
+/// link-template.php::wp_force_plain_post_permalink( $post ) (no `$sample`): true
+/// unless the post's status is viewable, or private and readable by the current
+/// user.
+pub fn wp_force_plain_post_permalink<C: FeedContext>(ctx: &mut C, post: &Row) -> Result<bool, FeedError> {
+    // get_post_status_object( get_post_status( $post ) ).
     let status = get_post_status(ctx, post)?;
     let Some(st) = wprs_model::registry::post_status(&status) else {
         return Ok(true);
@@ -264,7 +267,7 @@ fn get_post_link_leavename<C: FeedContext>(
     let structure = filter_lazy(ctx, "pre_post_link", structure, || {
         [crate::content::post_value(post), Value::Bool(leavename)]
     })?;
-    let link = if !structure.is_empty() && !force_plain(ctx, post)? {
+    let link = if !structure.is_empty() && !wp_force_plain_post_permalink(ctx, post)? {
         let tpl = String::from_utf8_lossy(&structure).into_owned();
         let mut category = Vec::new();
         if tpl.contains("%category%") {
@@ -489,9 +492,9 @@ fn _get_page_link_leavename<C: FeedContext>(
     leavename: bool,
 ) -> Result<Vec<u8>, FeedError> {
     let id = post_id(post);
-    let force_plain = force_plain(ctx, post)?;
+    let force_plain = wp_force_plain_post_permalink(ctx, post)?;
     let rw = rewrite(ctx)?;
-    let link = match rw.page_permastruct() {
+    let link = match rw.get_page_permastruct() {
         Some(struct_) if !force_plain => {
             let link = if leavename {
                 struct_.to_string()
@@ -509,7 +512,7 @@ fn _get_page_link_leavename<C: FeedContext>(
 
 pub fn get_attachment_link<C: FeedContext>(ctx: &mut C, post: &Row) -> Result<Vec<u8>, FeedError> {
     let id = post_id(post);
-    let force_plain = force_plain(ctx, post)?;
+    let force_plain = wp_force_plain_post_permalink(ctx, post)?;
     let rw = rewrite(ctx)?;
     let parent_id = int_of(&s(post, "post_parent"));
     let parent = if parent_id != 0 {
@@ -564,7 +567,7 @@ pub fn get_attachment_link<C: FeedContext>(ctx: &mut C, post: &Row) -> Result<Ve
 
 pub fn get_year_link<C: FeedContext>(ctx: &mut C, year: &str) -> Result<Vec<u8>, FeedError> {
     let rw = rewrite(ctx)?;
-    let link = match rw.year_permastruct() {
+    let link = match rw.get_year_permastruct() {
         Some(s_) => {
             let l = s_.replace("%year%", year);
             let l = user_trailingslashit(ctx, l.into_bytes(), "year")?;
@@ -581,7 +584,7 @@ pub fn get_month_link<C: FeedContext>(
     month: i64,
 ) -> Result<Vec<u8>, FeedError> {
     let rw = rewrite(ctx)?;
-    let link = match rw.month_permastruct() {
+    let link = match rw.get_month_permastruct() {
         Some(s_) => {
             let l = s_
                 .replace("%year%", year)
@@ -606,7 +609,7 @@ pub fn get_day_link<C: FeedContext>(
     day: i64,
 ) -> Result<Vec<u8>, FeedError> {
     let rw = rewrite(ctx)?;
-    let link = match rw.date_permastruct() {
+    let link = match rw.get_date_permastruct() {
         Some(s_) => {
             let l = s_
                 .replace("%year%", year)
@@ -680,7 +683,7 @@ pub fn get_term_link<C: FeedContext>(ctx: &mut C, term: &Row) -> Result<Vec<u8>,
     let taxonomy = String::from_utf8_lossy(&s(term, "taxonomy")).into_owned();
     let term_id = int_of(&s(term, "term_id"));
     let termval = term_object(term);
-    let structure = rw.extra_permastruct(&taxonomy).map(str::to_string);
+    let structure = rw.get_extra_permastruct(&taxonomy).map(str::to_string);
     let structure = match apply_filters(
         ctx,
         "pre_term_link",
@@ -745,7 +748,7 @@ pub fn get_term_link<C: FeedContext>(ctx: &mut C, term: &Row) -> Result<Vec<u8>,
     // post-formats.php::_post_format_link, the core `term_link` default.
     let link = if taxonomy == "post_format" {
         let short = slug.replace("post-format-", "");
-        if rw.extra_permastruct(&taxonomy).is_some() {
+        if rw.get_extra_permastruct(&taxonomy).is_some() {
             String::from_utf8_lossy(&link)
                 .replace(&format!("/{slug}"), &format!("/{short}"))
                 .into_bytes()
@@ -782,7 +785,7 @@ pub fn get_author_posts_url<C: FeedContext>(
 ) -> Result<Vec<u8>, FeedError> {
     let rw = rewrite(ctx)?;
     let mut nicename = nicename.to_vec();
-    let link = match rw.author_permastruct() {
+    let link = match rw.get_author_permastruct() {
         None => {
             let mut file = home(ctx, b"/")?;
             file.extend_from_slice(format!("?author={author_id}").as_bytes());
@@ -813,11 +816,11 @@ const DEFAULT_FEED: &str = "rss2";
 pub fn get_feed_link<C: FeedContext>(ctx: &mut C, feed: &str) -> Result<Vec<u8>, FeedError> {
     let rw = rewrite(ctx)?;
     let mut feed = feed.to_string();
-    let output = match (rw.feed_permastruct(), ()) {
+    let output = match (rw.get_feed_permastruct(), ()) {
         (Some(mut permalink), ()) => {
             if feed.contains("comments_") {
                 feed = feed.replace("comments_", "");
-                permalink = rw.comment_feed_permastruct().unwrap_or_default();
+                permalink = rw.get_comment_feed_permastruct().unwrap_or_default();
             }
             if feed == DEFAULT_FEED {
                 feed.clear();
@@ -849,7 +852,7 @@ pub fn get_feed_link<C: FeedContext>(ctx: &mut C, feed: &str) -> Result<Vec<u8>,
 pub fn get_search_link<C: FeedContext>(ctx: &mut C, search: &[u8]) -> Result<Vec<u8>, FeedError> {
     let rw = rewrite(ctx)?;
     let encoded = wprs_formatting::query_arg::urlencode(search);
-    let (link, filter_search) = match rw.search_permastruct() {
+    let (link, filter_search) = match rw.get_search_permastruct() {
         None => {
             let mut path = b"?s=".to_vec();
             path.extend_from_slice(&encoded);
@@ -882,7 +885,7 @@ pub fn get_search_feed_link_for<C: FeedContext>(
 ) -> Result<Vec<u8>, FeedError> {
     let rw = rewrite(ctx)?;
     let link = get_search_link(ctx, search)?;
-    let link = if rw.search_permastruct().is_none() {
+    let link = if rw.get_search_permastruct().is_none() {
         wprs_formatting::query_arg::add_query_arg(
             ctx,
             &[(b"feed".to_vec(), text(feed.as_bytes()))],
@@ -1057,7 +1060,7 @@ pub fn get_search_comments_feed_link<C: FeedContext>(
 ) -> Result<Vec<u8>, FeedError> {
     let rw = rewrite(ctx)?;
     let link = get_search_feed_link_for(ctx, search, feed)?;
-    let (key, value) = if rw.search_permastruct().is_none() {
+    let (key, value) = if rw.get_search_permastruct().is_none() {
         (
             b"feed".to_vec(),
             text(format!("comments-{feed}").as_bytes()),
@@ -1374,7 +1377,7 @@ pub fn get_edit_tag_link<C: FeedContext>(
 /// get_post_permalink( $post ) for the built-in post types, none of which
 /// registers an extra permastruct.
 pub fn get_post_permalink<C: FeedContext>(ctx: &mut C, post: &Row) -> Result<Vec<u8>, FeedError> {
-    let force_plain = force_plain(ctx, post)?;
+    let force_plain = wp_force_plain_post_permalink(ctx, post)?;
     let post_type = s(post, "post_type");
     // An unregistered type reads null properties: not hierarchical, no query var.
     let object = wprs_model::registry::post_type(&post_type);

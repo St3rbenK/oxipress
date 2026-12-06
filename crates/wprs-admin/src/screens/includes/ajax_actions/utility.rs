@@ -1026,6 +1026,6 @@ fn toggle_auto_updates_ajax(ctx: &mut Ctx, request: &Request) -> Result<Response
             updated.insert(Key::Int(next_int), Value::String(asset));
         }
     }
-    wprs_options::site::update(ctx, option, Value::Array(updated)).map_err(|e| e.to_string())?;
+    wprs_options::site::update_site_option(ctx, option, Value::Array(updated)).map_err(|e| e.to_string())?;
     send_json_success_empty(ctx)
 }

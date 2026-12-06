@@ -182,7 +182,7 @@ pub fn no_null(content: &[u8], remove_slash_zero: bool) -> Vec<u8> {
 }
 /// KSES numeric decoding is deliberately byte-oriented: chr() keeps the low
 /// byte, including NUL. It does not perform Unicode entity decoding.
-pub fn decode_entities(content: &[u8]) -> Result<Vec<u8>, ProtocolError> {
+pub fn wp_kses_decode_entities(content: &[u8]) -> Result<Vec<u8>, ProtocolError> {
     fn pass(content: &[u8], hex: bool) -> Result<Vec<u8>, ProtocolError> {
         let mut out = Vec::with_capacity(content.len());
         let mut i = 0;
@@ -244,8 +244,8 @@ pub fn decode_entities_chr_hexdec(hexchars: &[u8]) -> Vec<u8> {
     }
     vec![value as u8]
 }
-pub fn bad_protocol_once2(scheme: &[u8], allowed: &PhpArray) -> Result<Vec<u8>, ProtocolError> {
-    let scheme = decode_entities(scheme)?;
+pub fn wp_kses_bad_protocol_once2(scheme: &[u8], allowed: &PhpArray) -> Result<Vec<u8>, ProtocolError> {
+    let scheme = wp_kses_decode_entities(scheme)?;
     let scheme: Vec<_> = scheme
         .into_iter()
         .filter(|b| !matches!(b, b' ' | b'\t' | b'\n' | b'\r' | b'\x0b' | b'\x0c'))
@@ -313,7 +313,7 @@ pub fn trim(bytes: &[u8]) -> &[u8] {
 }
 /// wp_kses_bad_protocol_once. Feed recursion is iterative here so caller-supplied
 /// nesting cannot consume the worker's call stack. The source count limit stays.
-pub fn bad_protocol_once(
+pub fn wp_kses_bad_protocol_once(
     content: &[u8],
     allowed: &PhpArray,
     mut count: i64,
@@ -346,7 +346,7 @@ pub fn bad_protocol_once(
             break content;
         }
         let rest = trim(&content[at + length..]).to_vec();
-        let protocol = bad_protocol_once2(&content[..at], allowed)?;
+        let protocol = wp_kses_bad_protocol_once2(&content[..at], allowed)?;
         if protocol == b"feed:" {
             if count > 2 {
                 return Ok(Vec::new());
@@ -370,7 +370,7 @@ pub fn bad_protocol_once(
 }
 /// wp_kses_bad_protocol, retaining the exact lower-case http(s) short circuit
 /// and the six-change stripping limit.
-pub fn bad_protocol(content: &[u8], allowed: &PhpArray) -> Result<Vec<u8>, ProtocolError> {
+pub fn wp_kses_bad_protocol(content: &[u8], allowed: &PhpArray) -> Result<Vec<u8>, ProtocolError> {
     let mut content = no_null(content, true);
     if [
         (b"http://".as_slice(), b"http".as_slice()),
@@ -386,7 +386,7 @@ pub fn bad_protocol(content: &[u8], allowed: &PhpArray) -> Result<Vec<u8>, Proto
         return Ok(content);
     }
     for _ in 0..6 {
-        let next = bad_protocol_once(&content, allowed, 1)?;
+        let next = wp_kses_bad_protocol_once(&content, allowed, 1)?;
         if content == next {
             return Ok(content);
         }

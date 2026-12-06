@@ -98,7 +98,7 @@ pub(crate) fn wp_http_validate_url<C: RestContext>(
     let mut allowed = PhpArray::new();
     allowed.insert(Key::Int(0), text(b"http"));
     allowed.insert(Key::Int(1), text(b"https"));
-    let cleaned = wprs_formatting::protocols::bad_protocol(url, &allowed)
+    let cleaned = wprs_formatting::protocols::wp_kses_bad_protocol(url, &allowed)
         .map_err(|e| RestError::Unsupported(e.0.to_string()))?;
     if cleaned.is_empty() || !cleaned.eq_ignore_ascii_case(url) {
         return Ok(None);

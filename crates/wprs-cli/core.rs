@@ -514,9 +514,9 @@ fn multisite_convert_inner(
     wprs_rest::cron_clear_hook(&mut cli.ctx, "recovery_mode_clean_expired_keys")
         .map_err(|e| super::error(&format!("wprs: {e}")))?;
 
-    let _ = wprs_options::site::delete(&mut cli.ctx, "upload_space_check_disabled")
+    let _ = wprs_options::site::delete_site_option(&mut cli.ctx, "upload_space_check_disabled")
         .map_err(|e| super::error(&format!("wprs: {e}")))?;
-    let _ = wprs_options::site::update(&mut cli.ctx, "upload_space_check_disabled", Value::Int(1))
+    let _ = wprs_options::site::update_site_option(&mut cli.ctx, "upload_space_check_disabled", Value::Int(1))
         .map_err(|e| super::error(&format!("wprs: {e}")))?;
 
     let prefix = cli.ctx.database.prefix().to_string();

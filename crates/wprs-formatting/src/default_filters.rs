@@ -71,12 +71,18 @@ pub fn wp_filter_kses<C: KsesContext>(
     slashed: &[u8],
     context: &[u8],
 ) -> Result<Vec<u8>, EscapeError<C::Error>> {
-    let filtered = kses::kses_context(
-        ctx,
-        &stripslashes(slashed),
-        &Value::String(context.to_vec()),
-    )?;
+    let filtered = wp_kses_data(ctx, &stripslashes(slashed), context)?;
     Ok(addslashes(&filtered))
+}
+
+/// kses.php::wp_kses_data: `wp_kses( $data, current_filter() )` on unslashed data,
+/// with the filter name as its context.
+pub fn wp_kses_data<C: KsesContext>(
+    ctx: &mut C,
+    data: &[u8],
+    context: &[u8],
+) -> Result<Vec<u8>, EscapeError<C::Error>> {
+    kses::kses_context(ctx, data, &Value::String(context.to_vec()))
 }
 
 /// apply_filters( 'pre_comment_author_name', $value ): sanitize_text_field,
