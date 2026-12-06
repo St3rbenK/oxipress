@@ -51,12 +51,55 @@ pub(crate) fn permission<C: RestContext>(
     }
 }
 
-/// test_{check}(): the WP_Site_Health result array.
+/// The WP_Site_Health result array of one test, as a REST response.
 pub(crate) fn test<C: RestContext>(ctx: &mut C, check: &str) -> Outcome {
     let result = ctx
         .site_health_test(check)
         .map_err(RestError::Unsupported)?;
     Ok(Ok(RestResponse::new(Value::from_json(result))))
+}
+
+/// `WP_REST_Site_Health_Controller::test_background_updates()`.
+pub(crate) fn test_background_updates<C: RestContext>(ctx: &mut C) -> Outcome {
+    test(ctx, "background_updates")
+}
+
+/// `WP_REST_Site_Health_Controller::test_dotorg_communication()`.
+pub(crate) fn test_dotorg_communication<C: RestContext>(ctx: &mut C) -> Outcome {
+    test(ctx, "dotorg_communication")
+}
+
+/// `WP_REST_Site_Health_Controller::test_loopback_requests()`.
+pub(crate) fn test_loopback_requests<C: RestContext>(ctx: &mut C) -> Outcome {
+    test(ctx, "loopback_requests")
+}
+
+/// `WP_REST_Site_Health_Controller::test_https_status()`.
+pub(crate) fn test_https_status<C: RestContext>(ctx: &mut C) -> Outcome {
+    test(ctx, "https_status")
+}
+
+/// `WP_REST_Site_Health_Controller::test_authorization_header()`.
+pub(crate) fn test_authorization_header<C: RestContext>(ctx: &mut C) -> Outcome {
+    test(ctx, "authorization_header")
+}
+
+/// `WP_REST_Site_Health_Controller::test_page_cache()`.
+pub(crate) fn test_page_cache<C: RestContext>(ctx: &mut C) -> Outcome {
+    test(ctx, "page_cache")
+}
+
+/// The test route's callback (register_routes()).
+fn callback<C: RestContext>(ctx: &mut C, check: &str) -> Outcome {
+    match check {
+        "background_updates" => test_background_updates(ctx),
+        "loopback_requests" => test_loopback_requests(ctx),
+        "https_status" => test_https_status(ctx),
+        "dotorg_communication" => test_dotorg_communication(ctx),
+        "authorization_header" => test_authorization_header(ctx),
+        "page_cache" => test_page_cache(ctx),
+        other => test(ctx, other),
+    }
 }
 
 /// This module's REST handlers (see `crate::handlers`).
@@ -66,7 +109,7 @@ pub(crate) fn handlers<C: RestContext + 'static>() -> Vec<crate::handlers::Handl
         .iter()
         .map(|(route, _)| {
             Handler::new(route, READABLE, |ctx, c| {
-                test(ctx, test_name(c.route).unwrap_or_default())
+                callback(ctx, test_name(c.route).unwrap_or_default())
             })
         })
         .collect();

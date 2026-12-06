@@ -73,14 +73,14 @@ pub(crate) fn serve(ctx: &mut Ctx, query: &str) -> Result<Option<Response>> {
     let request = Request { get, post };
     ajax_prelude(ctx, action)?;
     match action {
-        "widgets-order" => widgets_order(ctx, &request).map(Some),
-        "save-widget" => save_widget(ctx, &request).map(Some),
+        "widgets-order" => wp_ajax_widgets_order(ctx, &request).map(Some),
+        "save-widget" => wp_ajax_save_widget(ctx, &request).map(Some),
         "update-widget" => update_widget(ctx, &request).map(Some),
         "delete-inactive-widgets" => delete_inactive_widgets(ctx, &request).map(Some),
-        "menu-locations-save" => menu_locations_save(ctx, &request).map(Some),
+        "menu-locations-save" => wp_ajax_menu_locations_save(ctx, &request).map(Some),
         "add-menu-item" => add_menu_item(ctx, &request).map(Some),
         "menu-get-metabox" => menu_get_metabox(ctx, &request).map(Some),
-        "menu-quick-search" => menu_quick_search(ctx, &request).map(Some),
+        "menu-quick-search" => wp_ajax_menu_quick_search(ctx, &request).map(Some),
         "query-themes" => query_themes(ctx, &request).map(Some),
         "fetch-list" => fetch_list(ctx, &request).map(Some),
         _ => unreachable!(),
@@ -206,7 +206,8 @@ fn send_json(ctx: &mut Ctx, status: u16, value: &Json) -> Result<Response> {
 // 1. widgets-order
 // =========================================================================
 
-fn widgets_order(ctx: &mut Ctx, request: &Request) -> Result<Response> {
+/// `wp_ajax_widgets_order()`.
+fn wp_ajax_widgets_order(ctx: &mut Ctx, request: &Request) -> Result<Response> {
     if !ajax_nonce_ok(ctx, request, "save-sidebar-widgets", "savewidgets")? {
         return ajax_die(ctx, 403, "-1");
     }
@@ -408,7 +409,8 @@ fn registered_widget_number(settings: &PhpArray, id_base: &str, widget_id: &str)
     None
 }
 
-fn save_widget(ctx: &mut Ctx, request: &Request) -> Result<Response> {
+/// `wp_ajax_save_widget()`.
+fn wp_ajax_save_widget(ctx: &mut Ctx, request: &Request) -> Result<Response> {
     if !ajax_nonce_ok(ctx, request, "save-sidebar-widgets", "savewidgets")? {
         return ajax_die(ctx, 403, "-1");
     }
@@ -1174,7 +1176,8 @@ fn render_core_widget_form(
 // 3. menu-locations-save
 // =========================================================================
 
-fn menu_locations_save(ctx: &mut Ctx, request: &Request) -> Result<Response> {
+/// `wp_ajax_menu_locations_save()`.
+fn wp_ajax_menu_locations_save(ctx: &mut Ctx, request: &Request) -> Result<Response> {
     if !can(ctx, "edit_theme_options", &[])? {
         return ajax_die(ctx, 200, "-1");
     }
@@ -1253,7 +1256,8 @@ fn get_the_title(ctx: &mut Ctx, post: &Row) -> Result<String> {
     ))
 }
 
-fn menu_quick_search(ctx: &mut Ctx, request: &Request) -> Result<Response> {
+/// `wp_ajax_menu_quick_search()`.
+fn wp_ajax_menu_quick_search(ctx: &mut Ctx, request: &Request) -> Result<Response> {
     if !can(ctx, "edit_theme_options", &[])? {
         return ajax_die(ctx, 200, "-1");
     }
