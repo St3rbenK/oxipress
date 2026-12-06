@@ -87,6 +87,12 @@ fn php_gettype(v: &Value) -> &'static str {
     }
 }
 
+/// `filter_var($value, FILTER_VALIDATE_BOOLEAN)` without `FILTER_NULL_ON_FAILURE`.
+fn filter_validate_boolean(value: &[u8]) -> bool {
+    let trimmed = String::from_utf8_lossy(value).trim().to_ascii_lowercase();
+    matches!(trimmed.as_str(), "1" | "true" | "on" | "yes")
+}
+
 fn provider_a_metadata() -> ProviderMetadata {
     ProviderMetadata::new(
         &[
@@ -367,6 +373,23 @@ impl ProviderRegistry {
                 "Provider class must implement {PROVIDER_IFACE}: {cls}"
             )));
         };
+        // Hook up the request authentication instance, using a default if not set.
+        if self
+            .provider_authentication_instances
+            .get(&key(&cls_bytes))
+            .is_none()
+            && let Some(auth) = self.create_default_provider_request_authentication(&cls)?
+        {
+            self.provider_authentication_instances
+                .insert(key(&cls_bytes), auth);
+        }
+        if let Some(auth) = self
+            .provider_authentication_instances
+            .get(&key(&cls_bytes))
+            .cloned()
+        {
+            Self::set_request_authentication_for_provider(&cls, &auth)?;
+        }
         let id = metadata.get_id();
         self.registered_ids_to_class_names
             .insert(key(&id), Value::String(cls_bytes.clone()));
@@ -571,20 +594,110 @@ impl ProviderRegistry {
             return Err(type_error(&f, 2, "requestAuthentication", AUTH_IFACE, a1));
         }
         let cls = self.resolve_provider_class_name(&id_or_cls)?;
-        let cls_str = String::from_utf8_lossy(&cls);
-        let pmeta = test_provider_metadata(&cls_str).expect("registered provider");
-        if matches!(pmeta.get_authentication_method(), Value::Null) {
-            let auth_cls = match a1 {
-                Value::Object { class, .. } => class.clone(),
-                _ => zend_type(a1),
-            };
-            return Err(invalid_arg(format!(
-                "Provider {cls_str} does not expect any authentication, but got {auth_cls}."
-            )));
-        }
         self.provider_authentication_instances
             .insert(key(&cls), a1.clone());
+        Self::set_request_authentication_for_provider(&String::from_utf8_lossy(&cls), a1)
+    }
+
+    /// `ProviderRegistry::setRequestAuthenticationForProvider()`: checks that the provider expects
+    /// authentication and that `auth` is an instance of the method's implementation class
+    /// (`RequestAuthenticationMethod::getImplementationClass()`, always
+    /// `ApiKeyRequestAuthentication`). The registered test providers expose no stateful
+    /// availability / model metadata directory / operations handler instances, so there is
+    /// nothing further to hook the instance into.
+    fn set_request_authentication_for_provider(cls: &str, auth: &Value) -> Result<(), Thrown> {
+        let auth_cls = match auth {
+            Value::Object { class, .. } => class.clone(),
+            _ => zend_type(auth),
+        };
+        let pmeta = test_provider_metadata(cls).expect("registered provider");
+        if matches!(pmeta.get_authentication_method(), Value::Null) {
+            return Err(invalid_arg(format!(
+                "Provider {cls} does not expect any authentication, but got {auth_cls}."
+            )));
+        }
+        let expected = ApiKeyRequestAuthentication::CLASS;
+        if auth_cls != expected {
+            return Err(invalid_arg(format!(
+                "Provider {cls} expects authentication of type {expected}, but got {auth_cls}."
+            )));
+        }
         Ok(())
+    }
+
+    /// `ProviderRegistry::createDefaultProviderRequestAuthentication()`: builds the provider's
+    /// authentication instance from `{PROVIDER_ID}_{FIELD}` environment variables, one per
+    /// property of the implementation class's JSON schema. Returns `None` when the provider
+    /// expects no authentication or a required field is missing. PHP also falls back to a
+    /// `define()`d constant of the same name; there are no PHP constants at runtime here, so only
+    /// the process environment is consulted.
+    fn create_default_provider_request_authentication(
+        &self,
+        cls: &str,
+    ) -> Result<Option<Value>, Thrown> {
+        let Some(pmeta) = test_provider_metadata(cls) else {
+            return Ok(None);
+        };
+        if matches!(pmeta.get_authentication_method(), Value::Null) {
+            return Ok(None);
+        }
+        let provider_id = pmeta.get_id();
+        let schema = ApiKeyRequestAuthentication::get_json_schema();
+        let mut data = PhpArray::new();
+        if let Some(Value::Array(properties)) = get(&schema, "properties") {
+            for (property, details) in properties.iter() {
+                let field = match property {
+                    Key::String(b) => b.clone(),
+                    Key::Int(i) => i.to_string().into_bytes(),
+                };
+                let Some(env_value) = std::env::var_os(Self::get_env_var_name(&provider_id, &field))
+                else {
+                    continue;
+                };
+                let env_value = env_value.to_string_lossy().into_owned().into_bytes();
+                let ty = match details {
+                    Value::Array(d) => get(d, "type").map(Value::to_string_bytes),
+                    _ => None,
+                };
+                let value = match ty.as_deref() {
+                    Some(b"boolean") => Value::Bool(filter_validate_boolean(&env_value)),
+                    Some(b"number") => Value::Int(Value::String(env_value).to_int()),
+                    _ => Value::String(env_value),
+                };
+                data.insert(Key::String(field), value);
+            }
+            if let Some(Value::Array(required)) = get(&schema, "required")
+                && required
+                    .iter()
+                    .any(|(_, r)| data.get(&key(&r.to_string_bytes())).is_none())
+            {
+                return Ok(None);
+            }
+        }
+        Ok(Some(
+            ApiKeyRequestAuthentication::from_array(&data)?.to_value(),
+        ))
+    }
+
+    /// `ProviderRegistry::getEnvVarName()`: `{PROVIDER_ID}_{FIELD}`, each part converted from
+    /// camelCase / kebab-case / snake_case to CONSTANT_CASE.
+    fn get_env_var_name(provider_id: &[u8], field: &[u8]) -> String {
+        fn constant_case(s: &[u8]) -> Vec<u8> {
+            // str_replace('-', '_'), preg_replace('/([a-z])([A-Z])/', '$1_$2'), strtoupper().
+            let mut out = Vec::with_capacity(s.len() + 4);
+            for (i, &b) in s.iter().enumerate() {
+                out.push(if b == b'-' { b'_' } else { b });
+                if b.is_ascii_lowercase() && s.get(i + 1).is_some_and(u8::is_ascii_uppercase) {
+                    out.push(b'_');
+                }
+            }
+            out.make_ascii_uppercase();
+            out
+        }
+        let mut name = constant_case(provider_id);
+        name.push(b'_');
+        name.extend(constant_case(field));
+        String::from_utf8_lossy(&name).into_owned()
     }
 
     pub fn get_provider_request_authentication(&self, args: &[Value]) -> Result<Value, Thrown> {
@@ -801,7 +914,8 @@ impl AiClient {
         ))
     }
 
-    fn validate_model_or_config(v: &Value) -> Result<(), Thrown> {
+    /// `AiClient::validateModelOrConfigParameter()`.
+    fn validate_model_or_config_parameter(v: &Value) -> Result<(), Thrown> {
         if matches!(v, Value::Null)
             || is_class(v, DUMMY_MODEL_CLASS)
             || is_class(v, CAPABLE_MODEL_CLASS)
@@ -818,7 +932,62 @@ impl AiClient {
         )))
     }
 
-    pub fn generate_for(method: &str, cap: Option<&str>, args: &[Value]) -> Result<Value, Thrown> {
+    /// `AiClient::getConfiguredPromptBuilder()`: builds the prompt builder for `$prompt` against
+    /// the (already resolved) registry and applies the model (`usingModel`) or model config
+    /// (`usingModelConfig`); `null` keeps default model discovery.
+    fn get_configured_prompt_builder(
+        prompt: &Value,
+        model_or_cfg: &Value,
+        reg_val: &Value,
+    ) -> Result<PromptBuilder, Thrown> {
+        let dispatcher = Self::get_event_dispatcher();
+        let mut pb = PromptBuilder::new(&[reg_val.clone(), prompt.clone(), dispatcher])?;
+        if is_class(model_or_cfg, DUMMY_MODEL_CLASS) || is_class(model_or_cfg, CAPABLE_MODEL_CLASS)
+        {
+            pb.model = model_or_cfg.clone();
+        } else if let Some(cfg) = ModelConfig::from_value(model_or_cfg) {
+            pb.model_config = cfg;
+        }
+        Ok(pb)
+    }
+
+    /// `AiClient::generateResult($prompt, $modelOrConfig, $registry)`.
+    pub fn generate_result(args: &[Value]) -> Result<Value, Thrown> {
+        Self::generate_for("generateResult", None, args)
+    }
+
+    /// `AiClient::generateTextResult($prompt, $modelOrConfig = null, $registry = null)`.
+    pub fn generate_text_result(args: &[Value]) -> Result<Value, Thrown> {
+        Self::generate_for("generateTextResult", Some("text_generation"), args)
+    }
+
+    /// `AiClient::generateImageResult($prompt, $modelOrConfig = null, $registry = null)`.
+    pub fn generate_image_result(args: &[Value]) -> Result<Value, Thrown> {
+        Self::generate_for("generateImageResult", Some("image_generation"), args)
+    }
+
+    /// `AiClient::convertTextToSpeechResult($prompt, $modelOrConfig = null, $registry = null)`.
+    pub fn convert_text_to_speech_result(args: &[Value]) -> Result<Value, Thrown> {
+        Self::generate_for(
+            "convertTextToSpeechResult",
+            Some("text_to_speech_conversion"),
+            args,
+        )
+    }
+
+    /// `AiClient::generateSpeechResult($prompt, $modelOrConfig = null, $registry = null)`.
+    pub fn generate_speech_result(args: &[Value]) -> Result<Value, Thrown> {
+        Self::generate_for("generateSpeechResult", Some("speech_generation"), args)
+    }
+
+    /// `AiClient::generateVideoResult($prompt, $modelOrConfig = null, $registry = null)`.
+    pub fn generate_video_result(args: &[Value]) -> Result<Value, Thrown> {
+        Self::generate_for("generateVideoResult", Some("video_generation"), args)
+    }
+
+    /// Shared body of the `AiClient::generate*Result()` static methods: validates the
+    /// arguments, configures the prompt builder and generates for `cap`.
+    fn generate_for(method: &str, cap: Option<&str>, args: &[Value]) -> Result<Value, Thrown> {
         let f = format!("{AI_CLIENT_CLASS}::{method}");
         let null = Value::Null;
         let prompt = args.first().unwrap_or(&null);
@@ -834,20 +1003,13 @@ impl AiClient {
                 reg_arg,
             ));
         }
-        Self::validate_model_or_config(model_or_cfg)?;
+        Self::validate_model_or_config_parameter(model_or_cfg)?;
         let reg_val = if matches!(reg_arg, Value::Null) {
             Self::default_registry().to_value()
         } else {
             reg_arg.clone()
         };
-        let dispatcher = Self::get_event_dispatcher();
-        let mut pb = PromptBuilder::new(&[reg_val.clone(), prompt.clone(), dispatcher])?;
-        if is_class(model_or_cfg, DUMMY_MODEL_CLASS) || is_class(model_or_cfg, CAPABLE_MODEL_CLASS)
-        {
-            pb.model = model_or_cfg.clone();
-        } else if let Some(cfg) = ModelConfig::from_value(model_or_cfg) {
-            pb.model_config = cfg;
-        }
+        let mut pb = Self::get_configured_prompt_builder(prompt, model_or_cfg, &reg_val)?;
         // Include output modality for typed methods
         if let Some(c) = cap {
             let modality = match c {
@@ -913,5 +1075,114 @@ impl AiClient {
         Err(invalid_arg(format!(
             "No models found that support {effective_cap} for this prompt."
         )))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn get_env_var_name_matches_php() {
+        let cases: [(&str, &str, &str); 5] = [
+            ("openai", "apiKey", "OPENAI_API_KEY"),
+            ("google-ai", "apiKey", "GOOGLE_AI_API_KEY"),
+            ("myProvider", "api_key", "MY_PROVIDER_API_KEY"),
+            ("test-a", "apiKey", "TEST_A_API_KEY"),
+            ("aBCdE", "x-yZ", "A_BCD_E_X_Y_Z"),
+        ];
+        for (id, field, expected) in cases {
+            assert_eq!(
+                ProviderRegistry::get_env_var_name(id.as_bytes(), field.as_bytes()),
+                expected
+            );
+        }
+    }
+
+    #[test]
+    fn filter_validate_boolean_matches_php() {
+        for (v, expected) in [
+            ("1", true),
+            ("true", true),
+            (" Yes ", true),
+            ("on", true),
+            ("0", false),
+            ("no", false),
+            ("x", false),
+            ("", false),
+        ] {
+            assert_eq!(filter_validate_boolean(v.as_bytes()), expected, "{v:?}");
+        }
+    }
+
+    #[test]
+    fn default_authentication_is_none_without_auth_method() {
+        let reg = ProviderRegistry::new();
+        assert!(
+            reg.create_default_provider_request_authentication(TEST_PROVIDER_B)
+                .unwrap()
+                .is_none()
+        );
+    }
+
+    #[test]
+    fn set_provider_request_authentication_rejects_provider_without_auth() {
+        let mut reg = ProviderRegistry::new();
+        reg.register_provider(&[Value::String(TEST_PROVIDER_B.as_bytes().to_vec())])
+            .unwrap();
+        let auth = ApiKeyRequestAuthentication::new(&[Value::String(b"k".to_vec())], true)
+            .unwrap()
+            .to_value();
+        let err = reg
+            .set_provider_request_authentication(&[Value::String(b"test-b".to_vec()), auth])
+            .unwrap_err();
+        assert_eq!(
+            err.message,
+            "Provider WprsTestProviderB does not expect any authentication, but got WordPress\\AiClient\\Providers\\Http\\DTO\\ApiKeyRequestAuthentication."
+        );
+    }
+
+    #[test]
+    fn ai_client_rejects_invalid_model_or_config() {
+        reset_ai_client();
+        let err = AiClient::generate_text_result(&[Value::String(b"Hi".to_vec()), Value::Int(5)])
+            .unwrap_err();
+        assert_eq!(err.class, crate::ai_client::AI_INVALID_ARG);
+        assert_eq!(
+            err.message,
+            "Parameter must be a ModelInterface instance (specific model), ModelConfig instance (for auto-discovery), or null (default auto-discovery). Received: integer"
+        );
+    }
+
+    #[test]
+    fn ai_client_generate_without_models_fails_discovery() {
+        reset_ai_client();
+        for (result, cap) in [
+            (
+                AiClient::generate_text_result(&[Value::String(b"Hi".to_vec())]),
+                "text_generation",
+            ),
+            (
+                AiClient::generate_image_result(&[Value::String(b"Hi".to_vec())]),
+                "image_generation",
+            ),
+            (
+                AiClient::convert_text_to_speech_result(&[Value::String(b"Hi".to_vec())]),
+                "text_to_speech_conversion",
+            ),
+            (
+                AiClient::generate_speech_result(&[Value::String(b"Hi".to_vec())]),
+                "speech_generation",
+            ),
+            (
+                AiClient::generate_video_result(&[Value::String(b"Hi".to_vec())]),
+                "video_generation",
+            ),
+        ] {
+            assert_eq!(
+                result.unwrap_err().message,
+                format!("No models found that support {cap} for this prompt.")
+            );
+        }
     }
 }

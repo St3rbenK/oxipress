@@ -409,7 +409,7 @@ impl OpenAiTextModel {
         Ok(Json::Object(params))
     }
 
-    pub fn parse_response_choice_tool_call_part(tc: &Json) -> Option<Json> {
+    pub fn parse_response_choice_message_tool_call_part(tc: &Json) -> Option<Json> {
         let obj = tc.as_object()?;
         if let Some(t) = obj.get("type")
             && t.as_str() != Some("function")
@@ -450,7 +450,7 @@ impl OpenAiTextModel {
         }
         if let Some(tcs) = msg.get("tool_calls").and_then(Json::as_array) {
             for (tc_idx, tc) in tcs.iter().enumerate() {
-                let Some(part) = Self::parse_response_choice_tool_call_part(tc) else {
+                let Some(part) = Self::parse_response_choice_message_tool_call_part(tc) else {
                     return Err(response_invalid(
                         &self.provider_name,
                         &format!("choices[{index}].message.tool_calls[{tc_idx}]"),
@@ -511,7 +511,7 @@ impl OpenAiTextModel {
         Ok(json!({"message": message, "finish_reason": finish_reason}))
     }
 
-    pub fn parse_response_to_result(&self, data: &Json) -> Result<Json, AiRuntimeError> {
+    pub fn parse_response_to_generative_ai_result(&self, data: &Json) -> Result<Json, AiRuntimeError> {
         let obj = data.as_object();
         let choices_val = obj.and_then(|o| o.get("choices"));
         let is_missing = match choices_val {
@@ -727,7 +727,7 @@ impl OpenAiImageModel {
         Ok(json!({"file": file, "finish_reason": "stop"}))
     }
 
-    pub fn parse_response_to_result(
+    pub fn parse_response_to_generative_ai_result(
         &self,
         data: &Json,
         expected_mime: &str,
