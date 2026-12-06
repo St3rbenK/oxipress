@@ -3033,7 +3033,7 @@ impl wprs_blocks::render::RenderContext for Ctx {
         block: &wprs_php::Value,
         content: &[u8],
     ) -> Result<Option<Vec<u8>>, wprs_blocks::render::RenderError> {
-        wprs_theme::layout::render(self, block, content)
+        wprs_theme::layout::wp_render_layout_support_flag(self, block, content)
             .map_err(|error| wprs_blocks::render::RenderError::Unsupported(error.to_string()))
     }
 

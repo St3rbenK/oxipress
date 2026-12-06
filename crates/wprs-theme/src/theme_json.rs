@@ -440,7 +440,12 @@ fn inner_block_schemas(
     Some(Value::Object(out))
 }
 
-fn prune(tree: &mut Value, schema: &Value) {
+/// `WP_Theme_JSON::remove_keys_not_in_schema( $tree, $schema )`, in place:
+/// drops keys absent from the schema, non-booleans where it expects a
+/// boolean, and non-arrays where it expects a structure; recurses into
+/// objects (dropping those left empty) and into the items of lists whose
+/// schema gives an item structure at index 0.
+pub fn remove_keys_not_in_schema(tree: &mut Value, schema: &Value) {
     if let Some(map) = tree.as_object_mut() {
         map.retain(|key, value| {
             let Some(rule) = schema.get(key) else {
@@ -454,13 +459,17 @@ fn prune(tree: &mut Value, schema: &Value) {
                     return false;
                 }
                 if let Some(items) = value.as_array_mut() {
-                    if let Some(item_rule) = rule.get(0).or_else(|| rule.get("0")) {
+                    if let Some(item_rule) = rule
+                        .get(0)
+                        .or_else(|| rule.get("0"))
+                        .filter(|r| r.is_object() || r.is_array())
+                    {
                         for item in items {
-                            prune(item, item_rule);
+                            remove_keys_not_in_schema(item, item_rule);
                         }
                     }
                 } else {
-                    prune(value, rule);
+                    remove_keys_not_in_schema(value, rule);
                     if value.as_object().is_some_and(|v| v.is_empty()) {
                         return false;
                     }
@@ -644,6 +653,25 @@ pub(crate) fn migrate(tree: Value, origin: &str) -> Result<Value, ThemeError> {
     migrate_schema(tree, origin)
 }
 
+/// `WP_Theme_JSON::schema_in_root_and_per_origin( $schema )`: the schema
+/// itself (a list schema keeps its numeric keys, here as `"0"`, ...) plus a
+/// copy under each valid origin.
+pub fn schema_in_root_and_per_origin(schema: &Value, c: &Value) -> Value {
+    let mut out = match schema {
+        Value::Object(map) => map.clone(),
+        Value::Array(items) => items
+            .iter()
+            .enumerate()
+            .map(|(i, item)| (i.to_string(), item.clone()))
+            .collect(),
+        _ => serde_json::Map::new(),
+    };
+    for origin in c["VALID_ORIGINS"].as_array().unwrap() {
+        out.insert(origin.as_str().unwrap().to_owned(), schema.clone());
+    }
+    Value::Object(out)
+}
+
 /// WP_Theme_JSON::sanitize: top-level keys, the styles and settings
 /// schemas, and `var:` references.
 pub(crate) fn sanitize(tree: &mut Value, c: &Value, partials: &[Value]) {
@@ -667,10 +695,7 @@ pub(crate) fn sanitize(tree: &mut Value, c: &Value, partials: &[Value]) {
         settings["blocks"][block.name] = block_settings;
     }
     let font_schema = &c["FONT_FAMILY_SCHEMA"];
-    let mut family = json!({"default":font_schema,"blocks":font_schema,"theme":font_schema,"custom":font_schema});
-    // A numeric schema entry permits the unwrapped font family list as well.
-    family["0"] = font_schema[0].clone();
-    settings["typography"]["fontFamilies"] = family;
+    settings["typography"]["fontFamilies"] = schema_in_root_and_per_origin(font_schema, c);
     for (key, schema) in [
         (
             "styles",
@@ -686,7 +711,7 @@ pub(crate) fn sanitize(tree: &mut Value, c: &Value, partials: &[Value]) {
             let viewport = (key == "settings")
                 .then(|| subtree.as_object().and_then(|s| s.get("viewport")).cloned())
                 .flatten();
-            prune(subtree, &schema);
+            remove_keys_not_in_schema(subtree, &schema);
             if let Some(viewport) = viewport
                 && let Some(map) = subtree.as_object_mut()
             {
@@ -1254,6 +1279,57 @@ fn spacing_sizes(scale: &Value) -> Result<Value, ThemeError> {
         index += 1;
     }
     Ok(json!(below))
+}
+
+/// `WP_Theme_JSON::set_spacing_sizes()` (deprecated in 6.6.0) on a theme.json
+/// tree: computes `settings.spacing.spacingSizes.default` from a valid
+/// `settings.spacing.spacingScale`, naming the sizes `1`, `2`, ... when the
+/// scale has 7 or fewer steps. An invalid scale leaves the tree unchanged
+/// (PHP also raises an `E_USER_NOTICE`, which has no channel here).
+pub fn set_spacing_sizes(theme_json: &mut Value) -> Result<(), ThemeError> {
+    use wprs_php::Value as Php;
+    let spacing_scale = get(theme_json, &["settings", "spacing", "spacingScale"]).clone();
+    let isset = |key: &str| spacing_scale.get(key).is_some_and(|v| !v.is_null());
+    let numeric = |key: &str| {
+        spacing_scale
+            .get(key)
+            .and_then(|v| Php::from_json(v.clone()).numeric_value())
+    };
+    let operator = spacing_scale.get("operator").and_then(Value::as_str);
+    let Some(steps) = numeric("steps") else {
+        return Ok(());
+    };
+    if !isset("mediumStep")
+        || !isset("unit")
+        || !isset("operator")
+        || !isset("increment")
+        || numeric("increment").is_none()
+        || numeric("mediumStep").is_none()
+        || !matches!(operator, Some("+" | "*"))
+    {
+        return Ok(());
+    }
+    // `0 === $spacing_scale['steps']`: only the integer zero.
+    if spacing_scale["steps"].as_i64() == Some(0) && spacing_scale["steps"].is_i64() {
+        return Ok(());
+    }
+    let mut spacing_sizes = spacing_sizes(&spacing_scale)?;
+    let few_steps = match steps {
+        Php::Int(n) => n <= 7,
+        Php::Float(f) => f <= 7.0,
+        _ => false,
+    };
+    if few_steps && let Some(sizes) = spacing_sizes.as_array_mut() {
+        for (count, size) in sizes.iter_mut().enumerate() {
+            size["name"] = Value::String((count + 1).to_string());
+        }
+    }
+    set(
+        theme_json,
+        &["settings", "spacing", "spacingSizes", "default"],
+        spacing_sizes,
+    );
+    Ok(())
 }
 
 /// sanitize_title( $spacing_scale['unit'] ): remove_accents and the default
@@ -1949,29 +2025,36 @@ fn php_trim(value: &str) -> &str {
 /// WP_Theme_JSON::get_viewport_breakpoint_value_in_pixels(): a numeric
 /// `px`/`em`/`rem` length (em and rem on a 16px base), else None.
 fn viewport_breakpoint_px(value: &Value) -> Option<f64> {
-    let value = php_trim(value.as_str()?);
-    let (number, unit) = if let Some(number) = value.strip_suffix("rem") {
-        (number, "rem")
-    } else if let Some(number) = value.strip_suffix("px") {
-        (number, "px")
-    } else {
-        (value.strip_suffix("em")?, "em")
-    };
-    // /^(?:\d+|\d*\.\d+)$/ on the number.
-    let (whole, fraction) = match number.split_once('.') {
-        Some((whole, fraction)) => (whole, Some(fraction)),
-        None => (number, None),
-    };
-    let digits = |s: &str| s.bytes().all(|b| b.is_ascii_digit());
-    let valid = match fraction {
-        None => !whole.is_empty() && digits(whole),
-        Some(fraction) => digits(whole) && !fraction.is_empty() && digits(fraction),
-    };
-    if !valid {
+    if !is_valid_viewport_breakpoint_size(value) {
         return None;
     }
+    let value = php_trim(value.as_str()?);
+    let (number, unit) = match value.strip_suffix("rem") {
+        Some(number) => (number, "rem"),
+        None => (&value[..value.len() - 2], &value[value.len() - 2..]),
+    };
     let number: f64 = number.parse().ok()?;
     Some(if unit == "px" { number } else { number * 16.0 })
+}
+
+/// `WP_Theme_JSON::is_valid_viewport_breakpoint_size( $value )`: a string
+/// matching `/^(?:\d+|\d*\.\d+)(?:px|em|rem)$/` once trimmed.
+pub fn is_valid_viewport_breakpoint_size(value: &Value) -> bool {
+    let Some(value) = value.as_str() else {
+        return false;
+    };
+    let value = php_trim(value);
+    let Some(number) = ["rem", "px", "em"]
+        .iter()
+        .find_map(|unit| value.strip_suffix(unit))
+    else {
+        return false;
+    };
+    let digits = |s: &str| s.bytes().all(|b| b.is_ascii_digit());
+    match number.split_once('.') {
+        Some((whole, fraction)) => digits(whole) && !fraction.is_empty() && digits(fraction),
+        None => !number.is_empty() && digits(number),
+    }
 }
 
 /// WP_Theme_JSON::sanitize_viewport_settings().
@@ -2895,8 +2978,71 @@ mod cache_tests {
 
 #[cfg(test)]
 mod viewport_tests {
-    use super::{migrate, sanitize_viewport_settings, viewport_media_queries};
+    use super::{
+        constants, is_valid_viewport_breakpoint_size, migrate, remove_keys_not_in_schema,
+        sanitize_viewport_settings, schema_in_root_and_per_origin, set_spacing_sizes,
+        viewport_media_queries,
+    };
     use serde_json::json;
+
+    /// Expected values from the pinned WP_Theme_JSON under PHP.
+    #[test]
+    fn viewport_breakpoint_sizes() {
+        for (value, valid) in [
+            (json!("768px"), true),
+            (json!(" 48em "), true),
+            (json!("1.5rem"), true),
+            (json!(".5px"), true),
+            (json!("5.px"), false),
+            (json!("10vw"), false),
+            (json!(""), false),
+            (json!(null), false),
+            (json!(600), false),
+            (json!("600"), false),
+        ] {
+            assert_eq!(is_valid_viewport_breakpoint_size(&value), valid, "{value}");
+        }
+    }
+
+    #[test]
+    fn removes_keys_not_in_schema() {
+        let mut tree = json!({"a": true, "b": "x", "c": {"d": 1, "e": 2}, "f": [{"g": 1, "h": 2}], "i": {"x": 1}, "j": [1, 2]});
+        let schema = json!({"a": true, "b": true, "c": {"d": null}, "f": [{"g": null}], "i": {"y": null}, "j": [true]});
+        remove_keys_not_in_schema(&mut tree, &schema);
+        assert_eq!(
+            tree,
+            json!({"a": true, "c": {"d": 1}, "f": [{"g": 1}], "j": [1, 2]})
+        );
+    }
+
+    #[test]
+    fn schema_per_origin() {
+        let schema = schema_in_root_and_per_origin(&json!([{"name": null}]), constants());
+        assert_eq!(schema["0"], json!({"name": null}));
+        for origin in ["default", "blocks", "theme", "custom"] {
+            assert_eq!(schema[origin], json!([{"name": null}]));
+        }
+    }
+
+    #[test]
+    fn deprecated_set_spacing_sizes() {
+        let mut tree = json!({"settings": {"spacing": {"spacingScale": {
+            "operator": "*", "increment": 1.5, "steps": 3, "mediumStep": 1.5, "unit": "rem"
+        }}}});
+        set_spacing_sizes(&mut tree).unwrap();
+        let sizes = &tree["settings"]["spacing"]["spacingSizes"]["default"];
+        assert_eq!(
+            sizes,
+            &json!([
+                {"name": "1", "slug": "40", "size": "1rem"},
+                {"name": "2", "slug": "50", "size": "1.5rem"},
+                {"name": "3", "slug": "60", "size": "2.25rem"}
+            ])
+        );
+        let mut invalid = json!({"settings": {"spacing": {"spacingScale": {"steps": 3}}}});
+        set_spacing_sizes(&mut invalid).unwrap();
+        assert!(invalid["settings"]["spacing"].get("spacingSizes").is_none());
+    }
 
     #[test]
     fn sanitizes_like_wp_theme_json() {

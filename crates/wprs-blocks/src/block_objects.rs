@@ -331,6 +331,30 @@ pub fn wp_register_block_metadata_collection<C: HookContext>(
     registry.register_collection(ctx, path, manifest, default_roots, notices);
 }
 
+/// `blocks/index.php::wp_register_core_block_metadata_collection()`: registers
+/// `BLOCKS_PATH` (`ABSPATH . WPINC . '/blocks/'`) as a metadata collection
+/// with its `blocks-json.php` manifest. As in PHP, registration fails (with a
+/// notice) when that manifest file is not on disk; the Rust runtime itself
+/// reads core block metadata from the compiled-in block.json files.
+pub fn wp_register_core_block_metadata_collection<C: HookContext>(
+    registry: &mut BlockMetadataRegistry,
+    ctx: &mut C,
+    abspath: &str,
+    default_roots: &[String],
+    notices: &mut Vec<DoingItWrong>,
+) {
+    let blocks_path = format!("{}/wp-includes/blocks/", abspath.trim_end_matches('/'));
+    let manifest = format!("{blocks_path}blocks-json.php");
+    wp_register_block_metadata_collection(
+        registry,
+        ctx,
+        &blocks_path,
+        &manifest,
+        default_roots,
+        notices,
+    );
+}
+
 // ============================================================================
 // 2. WP_Block_Supports
 // ============================================================================
@@ -831,7 +855,10 @@ impl BlockInstance {
             let Some(Value::String(source_name)) = binding_arr.get(&key("source")) else {
                 continue;
             };
-            let Some(source) = bindings_registry.get_registered(source_name).cloned() else {
+            let Some(source) =
+                crate::registries::get_block_bindings_source(bindings_registry, source_name)
+                    .cloned()
+            else {
                 continue;
             };
             if let Value::Array(uses_ctx) = &source.uses_context {

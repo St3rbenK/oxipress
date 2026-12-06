@@ -56,21 +56,8 @@ pub fn render<C: ThemeContext>(ctx: &mut C, block: &Block) -> Result<Vec<u8>, Th
     }
     ctx.theme_state().unique_id += 1;
     let input_id = format!("wp-block-search__input-{}", ctx.theme_state().unique_id);
-    let mut classnames: Vec<&str> = Vec::new();
-    match position.as_slice() {
-        b"button-inside" => classnames.push("wp-block-search__button-inside"),
-        b"button-outside" => classnames.push("wp-block-search__button-outside"),
-        b"no-button" => classnames.push("wp-block-search__no-button"),
-        _ => {}
-    }
+    let classnames = classnames_for_block_core_search(block);
     let use_icon = attr(block, "buttonUseIcon");
-    if use_icon.is_some() && !position.is_empty() && position != b"no-button" {
-        classnames.push(if use_icon.as_ref().is_some_and(Value::to_bool) {
-            "wp-block-search__icon-button"
-        } else {
-            "wp-block-search__text-button"
-        });
-    }
     let show_label = !empty(&attr(block, "showLabel"));
     let show_button = position != b"no-button";
     let label_empty = label_attr.is_empty() || label_attr == b"0";
@@ -201,7 +188,7 @@ pub fn render<C: ThemeContext>(ctx: &mut C, block: &Block) -> Result<Vec<u8>, Th
         b"</div>",
     ]
     .concat();
-    let attributes = wrapper(ctx, block, classnames.join(" ").as_bytes())?;
+    let attributes = wrapper(ctx, block, classnames.as_bytes())?;
     let tag_name = text(attr(block, "tagName"));
     if tag_name == b"search" {
         return unsupported("search element wrapper");
@@ -226,6 +213,37 @@ pub fn render<C: ThemeContext>(ctx: &mut C, block: &Block) -> Result<Vec<u8>, Th
         b"</form>",
     ]
     .concat())
+}
+
+/// `classnames_for_block_core_search( $attributes )`: the wrapper classes for
+/// the button position and the icon/text button choice.
+fn classnames_for_block_core_search(block: &Block) -> String {
+    let mut classnames: Vec<&str> = Vec::new();
+    let position = attr(block, "buttonPosition");
+    let position_set = !empty(&position);
+    let position = text(position);
+    if position_set {
+        match position.as_slice() {
+            b"button-inside" => classnames.push("wp-block-search__button-inside"),
+            b"button-outside" => classnames.push("wp-block-search__button-outside"),
+            b"no-button" => classnames.push("wp-block-search__no-button"),
+            b"button-only" => {
+                classnames.push("wp-block-search__button-only wp-block-search__searchfield-hidden")
+            }
+            _ => {}
+        }
+    }
+    if let Some(use_icon) = attr(block, "buttonUseIcon").filter(|v| !matches!(v, Value::Null))
+        && position_set
+        && position != b"no-button"
+    {
+        classnames.push(if use_icon.to_bool() {
+            "wp-block-search__icon-button"
+        } else {
+            "wp-block-search__text-button"
+        });
+    }
+    classnames.join(" ")
 }
 
 fn esc<C: ThemeContext>(ctx: &mut C, value: &[u8]) -> Result<Vec<u8>, ThemeError> {

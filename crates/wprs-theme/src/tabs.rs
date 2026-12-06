@@ -74,7 +74,7 @@ fn tabs_list<C: ThemeContext>(ctx: &mut C) -> Result<Vec<Vec<u8>>, ThemeError> {
 }
 
 /// block_core_tabs_render_block_callback.
-pub fn tabs<C: ThemeContext>(
+pub fn block_core_tabs_render_block_callback<C: ThemeContext>(
     ctx: &mut C,
     block: &Block,
     content: &[u8],
@@ -128,7 +128,7 @@ pub fn tabs<C: ThemeContext>(
 }
 
 /// block_core_tab_list_render_callback.
-pub fn tab_list<C: ThemeContext>(
+pub fn block_core_tab_list_render_callback<C: ThemeContext>(
     ctx: &mut C,
     block: &Block,
     content: &[u8],
@@ -227,8 +227,8 @@ pub fn tab_panel<C: ThemeContext>(ctx: &mut C, content: &[u8]) -> Result<Vec<u8>
 pub(crate) fn renderers<C: crate::ThemeContext>() -> Vec<crate::blocks::Renderer<C>> {
     use crate::blocks::Renderer;
     vec![
-        Renderer::new(b"core/tabs", tabs),
-        Renderer::new(b"core/tab-list", tab_list),
+        Renderer::new(b"core/tabs", block_core_tabs_render_block_callback),
+        Renderer::new(b"core/tab-list", block_core_tab_list_render_callback),
         Renderer::new(b"core/tab-panel", |ctx, _, inner| tab_panel(ctx, inner)),
     ]
 }

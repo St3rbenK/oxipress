@@ -543,16 +543,9 @@ pub fn page_list<C: ThemeContext>(ctx: &mut C, block: &Block) -> Result<Vec<u8>,
     }
 }
 
-/// WP_Navigation_Block_Renderer::get_classes( $attributes ).
-fn navigation_classes(block: &Block, is_responsive: bool) -> Result<Vec<u8>, ThemeError> {
-    let (color_classes, _) = navigation_css_colors(block)?;
-    let (font_classes, _) = navigation_css_font_sizes(block)?;
-    let mut parts: Vec<Vec<u8>> = Vec::new();
-    parts.extend(color_classes);
-    parts.extend(font_classes);
-    if is_responsive {
-        parts.push(b"is-responsive".to_vec());
-    }
+/// `WP_Navigation_Block_Renderer::get_layout_class( $attributes )`: the
+/// `items-justified-*`, ` is-vertical` and ` no-wrap` layout classes.
+fn get_layout_class(block: &Block) -> Vec<u8> {
     let mut layout_class = Vec::new();
     if let Some(Value::String(justify)) = attribute(block, &["layout", "justifyContent"])
         && matches!(
@@ -570,6 +563,20 @@ fn navigation_classes(block: &Block, is_responsive: bool) -> Result<Vec<u8>, The
     {
         layout_class.extend(b" no-wrap");
     }
+    layout_class
+}
+
+/// WP_Navigation_Block_Renderer::get_classes( $attributes ).
+fn navigation_classes(block: &Block, is_responsive: bool) -> Result<Vec<u8>, ThemeError> {
+    let (color_classes, _) = navigation_css_colors(block)?;
+    let (font_classes, _) = navigation_css_font_sizes(block)?;
+    let mut parts: Vec<Vec<u8>> = Vec::new();
+    parts.extend(color_classes);
+    parts.extend(font_classes);
+    if is_responsive {
+        parts.push(b"is-responsive".to_vec());
+    }
+    let layout_class = get_layout_class(block);
     if !layout_class.is_empty() {
         parts.push(layout_class);
     }
@@ -619,6 +626,85 @@ fn unique_navigation_name<C: ThemeContext>(
     }
 }
 
+/// `blocks/navigation.php::block_core_navigation_get_submenu_visibility(
+/// $attributes )`: 'hover', 'click' or 'always'.
+pub(crate) fn block_core_navigation_get_submenu_visibility(nav: &Block) -> Vec<u8> {
+    crate::navigation_items::submenu_visibility(
+        attribute(nav, &["openSubmenusOnClick"]),
+        attribute(nav, &["submenuVisibility"]),
+    )
+}
+
+/// `WP_Navigation_Block_Renderer::is_responsive( $attributes )`: an
+/// `overlayMenu` other than 'never' (the attributes carry the block.json
+/// default 'mobile'), or the legacy `isResponsive` flag.
+fn is_responsive(nav: &Block) -> bool {
+    string(nav, "overlayMenu").as_deref() != Some(b"never")
+        || attribute(nav, &["isResponsive"]).is_some_and(Value::to_bool)
+}
+
+/// `WP_Navigation_Block_Renderer::is_interactive( $attributes, $inner_blocks )`,
+/// given `has_submenus( $inner_blocks )` (PHP memoizes it in a static).
+fn is_interactive(nav: &Block, has_submenus: bool) -> bool {
+    let open_on_click = block_core_navigation_get_submenu_visibility(nav) == b"click";
+    let show_submenu_icon = attribute(nav, &["showSubmenuIcon"]).is_none_or(Value::to_bool);
+    (has_submenus && (open_on_click || show_submenu_icon)) || is_responsive(nav)
+}
+
+/// `WP_Navigation_Block_Renderer::handle_view_script_module_loading()`.
+fn handle_view_script_module_loading<C: ThemeContext>(
+    ctx: &mut C,
+    nav: &Block,
+    has_submenus: bool,
+) {
+    if is_interactive(nav, has_submenus) {
+        crate::script_modules::enqueue(ctx, "@wordpress/block-library/navigation/view");
+    }
+}
+
+/// `WP_Navigation_Block_Renderer::get_nav_element_directives( $is_interactive )`:
+/// the overlay's Interactivity API attributes on the nav element.
+fn get_nav_element_directives<C: ThemeContext>(
+    ctx: &mut C,
+    is_interactive: bool,
+) -> Result<Vec<u8>, ThemeError> {
+    if !is_interactive {
+        return Ok(Vec::new());
+    }
+    let menu_label = wprs_feeds::i18n::translate(ctx, "Menu")?;
+    let menu_json = php_json_string(&menu_label);
+    Ok(format!(
+        "\n\t\t data-wp-interactive=\"core/navigation\" data-wp-context='{{\"overlayOpenedBy\":{{\"click\":false,\"hover\":false,\"focus\":false}},\"type\":\"overlay\",\"roleAttribute\":\"\",\"ariaLabel\":{menu_json}}}'"
+    )
+    .into_bytes())
+}
+
+/// `WP_Navigation_Block_Renderer::get_responsive_container_classes(
+/// $is_hidden_by_default, $has_custom_overlay, $colors )`, given the
+/// overlay color classes of block_core_navigation_build_css_colors().
+fn get_responsive_container_classes(
+    is_hidden_by_default: bool,
+    has_custom_overlay: bool,
+    overlay_css_classes: &[Vec<u8>],
+) -> Vec<Vec<u8>> {
+    let mut classes = vec![b"wp-block-navigation__responsive-container".to_vec()];
+    if is_hidden_by_default {
+        classes.push(b"hidden-by-default".to_vec());
+    }
+    if has_custom_overlay {
+        classes.push(b"disable-default-overlay".to_vec());
+    } else {
+        // The custom overlay is responsible for its own colors.
+        classes.push(overlay_css_classes.join(&b' '));
+    }
+    classes
+}
+
+/// `WP_Navigation_Block_Renderer::get_inner_blocks_from_fallback( $attributes )`.
+fn get_inner_blocks_from_fallback<C: ThemeContext>(ctx: &mut C) -> Result<Vec<Block>, ThemeError> {
+    fallback_blocks(ctx)
+}
+
 /// WP_Navigation_Block_Renderer::render( $attributes, $content, $block ).
 pub fn render_navigation<C: ThemeContext>(
     ctx: &mut C,
@@ -664,24 +750,16 @@ pub fn render_navigation<C: ThemeContext>(
         std::borrow::Cow::Borrowed(block)
     };
     let nav = nav.as_ref();
-    let is_responsive = string(nav, "overlayMenu").as_deref() != Some(b"never")
-        || attribute(nav, &["isResponsive"]).is_some_and(Value::to_bool);
+    let is_responsive = is_responsive(nav);
     let (children, from_inline) = inner_blocks(ctx, nav)?;
     // Prevent navigation blocks referencing themselves from rendering.
     if block_tree_has_block_type(&children, b"core/navigation") {
         return Ok(Vec::new());
     }
     let has_sub = has_submenus(ctx, &children)?;
-    let visibility = crate::navigation_items::submenu_visibility(
-        attribute(nav, &["openSubmenusOnClick"]),
-        attribute(nav, &["submenuVisibility"]),
-    );
-    let show_submenu_icon = attribute(nav, &["showSubmenuIcon"]).is_none_or(Value::to_bool);
-    let is_interactive =
-        (has_sub && (visibility == b"click" || show_submenu_icon)) || is_responsive;
-    if is_interactive {
-        crate::script_modules::enqueue(ctx, "@wordpress/block-library/navigation/view");
-    }
+    let visibility = block_core_navigation_get_submenu_visibility(nav);
+    let is_interactive = is_interactive(nav, has_sub);
+    handle_view_script_module_loading(ctx, nav, has_sub);
     let classes = navigation_classes(nav, is_responsive)?;
     let styles = navigation_styles(nav)?;
     let is_within_overlay =
@@ -699,15 +777,9 @@ pub fn render_navigation<C: ThemeContext>(
         &styles,
         (!name.is_empty() && name != b"0").then_some(name.as_slice()),
     )?;
-    if is_responsive && is_interactive {
-        let menu_label = wprs_feeds::i18n::translate(ctx, "Menu")?;
-        let menu_json = php_json_string(&menu_label);
-        attrs.extend(
-            format!(
-                " \n\t\t data-wp-interactive=\"core/navigation\" data-wp-context='{{\"overlayOpenedBy\":{{\"click\":false,\"hover\":false,\"focus\":false}},\"type\":\"overlay\",\"roleAttribute\":\"\",\"ariaLabel\":{menu_json}}}'"
-            )
-            .as_bytes(),
-        );
+    if is_responsive {
+        attrs.push(b' ');
+        attrs.extend(get_nav_element_directives(ctx, is_interactive)?);
     }
     // get_inner_blocks_html().
     let container = wrapper_attributes(
@@ -721,7 +793,8 @@ pub fn render_navigation<C: ThemeContext>(
     let rendered = render_children(ctx, context_source, &children, from_inline)?;
     let mut inner_html = group_list_items(&container, rendered);
     if has_sub && is_interactive {
-        inner_html = add_directives_to_submenu(inner_html, visibility == b"hover");
+        inner_html =
+            block_core_navigation_add_directives_to_submenu(inner_html, visibility == b"hover");
     }
     let body = if is_responsive {
         responsive_container_markup(ctx, nav, inner_html, is_interactive)?
@@ -934,20 +1007,13 @@ fn responsive_container_markup<C: ThemeContext>(
     } else {
         "wp-block-navigation__responsive-container-open"
     };
-    let mut overlay_classes = b"wp-block-navigation__responsive-container".to_vec();
-    if always {
-        overlay_classes.extend(b" hidden-by-default");
-    }
-    // block_core_navigation_build_css_colors overlay halves: the classes are
-    // imploded into one entry of $responsive_container_classes unless a custom
-    // overlay template part is active.
+    // block_core_navigation_build_css_colors overlay halves.
     let (overlay_css_classes, overlay_inline) = overlay_css_colors(block)?;
-    if has_custom_overlay {
-        overlay_classes.extend(b" disable-default-overlay");
-    } else if !overlay_css_classes.is_empty() {
-        overlay_classes.push(b' ');
-        overlay_classes.extend(overlay_css_classes.join(&b' '));
-    }
+    // esc_attr( trim( implode( ' ', $responsive_container_classes ) ) ).
+    let overlay_classes =
+        get_responsive_container_classes(always, has_custom_overlay, &overlay_css_classes)
+            .join(&b' ');
+    let overlay_classes = overlay_classes.trim_ascii().to_vec();
     // get_overlay_inline_styles(): esc_attr( safecss_filter_attr( ... ) ).
     let overlay_style = if has_custom_overlay {
         String::new()
@@ -1094,7 +1160,39 @@ pub(crate) fn group_list_items(container: &[u8], rendered: Vec<Vec<u8>>) -> Vec<
     pages
 }
 
-pub(crate) const SUBMENU_ICON: &[u8] = b"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"12\" height=\"12\" viewBox=\"0 0 12 12\" fill=\"none\" aria-hidden=\"true\" focusable=\"false\"><path d=\"M1.50002 4L6.00002 8L10.5 4\" stroke-width=\"1.5\"></path></svg>";
+const SUBMENU_ICON: &[u8] = b"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"12\" height=\"12\" viewBox=\"0 0 12 12\" fill=\"none\" aria-hidden=\"true\" focusable=\"false\"><path d=\"M1.50002 4L6.00002 8L10.5 4\" stroke-width=\"1.5\"></path></svg>";
+
+/// `blocks/navigation-link/shared/render-submenu-icon.php::
+/// block_core_shared_navigation_render_submenu_icon()`: the chevron SVG.
+pub fn block_core_shared_navigation_render_submenu_icon() -> &'static [u8] {
+    SUBMENU_ICON
+}
+
+/// `blocks/navigation-submenu.php::block_core_navigation_submenu_render_submenu_icon()`,
+/// deprecated in 7.0.0 for block_core_shared_navigation_render_submenu_icon().
+pub fn block_core_navigation_submenu_render_submenu_icon<C: ThemeContext>(ctx: &mut C) -> Vec<u8> {
+    wprs_hooks::deprecated_function(
+        ctx,
+        b"block_core_navigation_submenu_render_submenu_icon",
+        b"7.0.0",
+        b"block_core_shared_navigation_render_submenu_icon()",
+        false,
+    );
+    block_core_shared_navigation_render_submenu_icon().to_vec()
+}
+
+/// `blocks/navigation-link.php::block_core_navigation_link_render_submenu_icon()`,
+/// deprecated in 7.0.0 for block_core_shared_navigation_render_submenu_icon().
+pub fn block_core_navigation_link_render_submenu_icon<C: ThemeContext>(ctx: &mut C) -> Vec<u8> {
+    wprs_hooks::deprecated_function(
+        ctx,
+        b"block_core_navigation_link_render_submenu_icon",
+        b"7.0.0",
+        b"block_core_shared_navigation_render_submenu_icon()",
+        false,
+    );
+    block_core_shared_navigation_render_submenu_icon().to_vec()
+}
 
 /// block_core_page_list_render_nested_page_list.
 fn render_pages<C: ThemeContext>(
@@ -1174,7 +1272,7 @@ fn render_pages<C: ThemeContext>(
             out.extend_from_slice(b"\" class=\" wp-block-navigation-item__content wp-block-navigation-submenu__toggle\" aria-expanded=\"false\">");
             out.extend_from_slice(&rendered_title);
             out.extend_from_slice(b"</button><span class=\"wp-block-page-list__submenu-icon wp-block-navigation__submenu-icon\">");
-            out.extend_from_slice(SUBMENU_ICON);
+            out.extend_from_slice(block_core_shared_navigation_render_submenu_icon());
             out.extend_from_slice(b"</span>");
         } else {
             out.extend_from_slice(b"<a class=\"wp-block-pages-list__item__link");
@@ -1196,7 +1294,7 @@ fn render_pages<C: ThemeContext>(
                 out.extend_from_slice(b"<button aria-label=\"");
                 out.extend_from_slice(&escaped(ctx, aria_label.as_deref().unwrap_or(b""))?);
                 out.extend_from_slice(b"\" class=\"wp-block-navigation__submenu-icon wp-block-navigation-submenu__toggle\" aria-expanded=\"false\">");
-                out.extend_from_slice(SUBMENU_ICON);
+                out.extend_from_slice(block_core_shared_navigation_render_submenu_icon());
                 out.extend_from_slice(b"</button>");
             }
             out.extend_from_slice(b"<ul class=\"wp-block-navigation__submenu-container\">");
@@ -1249,7 +1347,10 @@ fn has_page_submenus<C: ThemeContext>(ctx: &mut C) -> Result<bool, ThemeError> {
 /// block_core_navigation_add_directives_to_submenu: the pointer directives
 /// only for hover visibility. The recursion in PHP shares one tag
 /// processor, so it visits every has-child item in order.
-pub(crate) fn add_directives_to_submenu(html: Vec<u8>, open_on_hover: bool) -> Vec<u8> {
+pub(crate) fn block_core_navigation_add_directives_to_submenu(
+    html: Vec<u8>,
+    open_on_hover: bool,
+) -> Vec<u8> {
     use wprs_html::tag_processor::{AttributeValue, Query};
     let query = |tag: &[u8], class: &[u8]| Query {
         tag_name: Some(tag.to_vec()),
@@ -1325,13 +1426,24 @@ fn inner_blocks<C: ThemeContext>(
                 return Ok((stored_navigation_blocks(ctx, post)?, false));
             }
             // Unpublished: it returns null and the fallback renders.
-            Some(_) => return Ok((fallback_blocks(ctx)?, false)),
+            Some(_) => return Ok((get_inner_blocks_from_fallback(ctx)?, false)),
         }
     }
     if blocks.is_empty() {
-        return Ok((fallback_blocks(ctx)?, false));
+        return Ok((get_inner_blocks_from_fallback(ctx)?, false));
     }
     Ok((blocks, true))
+}
+
+/// `blocks/navigation.php::block_core_navigation_filter_out_empty_blocks(
+/// $parsed_blocks )`: drops the null (freeform whitespace) blocks.
+pub(crate) fn block_core_navigation_filter_out_empty_blocks(
+    parsed_blocks: Vec<Block>,
+) -> Vec<Block> {
+    parsed_blocks
+        .into_iter()
+        .filter(|b| b.name.is_some())
+        .collect()
 }
 
 /// parse_blocks() of a wp_navigation post without null blocks, after the
@@ -1341,7 +1453,7 @@ fn stored_navigation_blocks<C: ThemeContext>(
     post: &wprs_query::Row,
 ) -> Result<Vec<Block>, ThemeError> {
     let parsed = wprs_blocks::Parser::new(&content::field(post, "post_content")).parse();
-    let parsed: Vec<Block> = parsed.into_iter().filter(|b| b.name.is_some()).collect();
+    let parsed = block_core_navigation_filter_out_empty_blocks(parsed);
     if ctx.hooks().has("hooked_block_types", None, None).to_bool() {
         return unsupported("hooked blocks in navigation menus");
     }

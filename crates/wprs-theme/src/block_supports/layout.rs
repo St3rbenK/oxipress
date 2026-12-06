@@ -512,7 +512,9 @@ fn add_classes_to_first_tag(content: &[u8], classes: &[&[u8]]) -> Vec<u8> {
     tags.get_updated_html()
 }
 
-pub fn render<C: ThemeContext>(
+/// `block-supports/layout.php::wp_render_layout_support_flag( $block_content, $block )`:
+/// the layout container class names and styles. `None` refuses.
+pub fn wp_render_layout_support_flag<C: ThemeContext>(
     ctx: &mut C,
     value: &Value,
     content: &[u8],

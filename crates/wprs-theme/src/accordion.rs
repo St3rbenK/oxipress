@@ -49,7 +49,7 @@ pub fn render<C: ThemeContext>(
 }
 
 /// block_core_accordion_item_render.
-pub fn item<C: ThemeContext>(
+pub fn block_core_accordion_item_render<C: ThemeContext>(
     ctx: &mut C,
     block: &Block,
     content: &[u8],
@@ -115,6 +115,6 @@ pub(crate) fn renderers<C: crate::ThemeContext>() -> Vec<crate::blocks::Renderer
     use crate::blocks::Renderer;
     vec![
         Renderer::new(b"core/accordion", render),
-        Renderer::new(b"core/accordion-item", item),
+        Renderer::new(b"core/accordion-item", block_core_accordion_item_render),
     ]
 }

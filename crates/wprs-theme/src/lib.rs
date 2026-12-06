@@ -129,6 +129,11 @@ mod tabs;
 mod tag_cloud;
 #[path = "template/api.rs"]
 pub mod template_api;
+pub use navigation::{
+    block_core_navigation_link_render_submenu_icon,
+    block_core_navigation_submenu_render_submenu_icon,
+    block_core_shared_navigation_render_submenu_icon,
+};
 pub use tag_cloud::php_float;
 pub mod template;
 mod term_blocks;

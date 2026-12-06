@@ -318,7 +318,7 @@ pub fn submenu<C: ThemeContext>(
             html.extend(
                 [
                     b"<span class=\"wp-block-navigation__submenu-icon\">".as_slice(),
-                    crate::navigation::SUBMENU_ICON,
+                    crate::navigation::block_core_shared_navigation_render_submenu_icon(),
                     b"</span>",
                 ]
                 .concat(),
@@ -365,7 +365,7 @@ pub fn submenu<C: ThemeContext>(
         }
         html.extend(b"</a>");
         if has_children && show {
-            html.extend([b"<button aria-label=\"".as_slice(), &escaped(ctx, &aria)?, b"\" class=\"wp-block-navigation__submenu-icon wp-block-navigation-submenu__toggle\" aria-expanded=\"false\">", crate::navigation::SUBMENU_ICON, b"</button>"].concat());
+            html.extend([b"<button aria-label=\"".as_slice(), &escaped(ctx, &aria)?, b"\" class=\"wp-block-navigation__submenu-icon wp-block-navigation-submenu__toggle\" aria-expanded=\"false\">", crate::navigation::block_core_shared_navigation_render_submenu_icon(), b"</button>"].concat());
         }
     }
     if has_children {
