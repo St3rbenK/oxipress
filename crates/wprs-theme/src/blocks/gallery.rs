@@ -242,7 +242,7 @@ fn dynamic_content<C: ThemeContext>(
     source: &Value,
     content: &[u8],
 ) -> Result<Option<Vec<u8>>, ThemeError> {
-    let ids = resolve_dynamic_source(ctx, source)?;
+    let ids = block_core_gallery_resolve_dynamic_source(ctx, source)?;
     if ids.is_empty() {
         return Ok(None);
     }
@@ -268,7 +268,9 @@ fn dynamic_content<C: ThemeContext>(
     ];
     let mut images = Vec::new();
     for id in ids {
-        images.extend(render_dynamic_image(ctx, block, id, &provided)?);
+        images.extend(block_core_gallery_render_dynamic_image(
+            ctx, block, id, &provided,
+        )?);
     }
     let mut classes = b"wp-block-gallery has-nested-images".to_vec();
     match attribute(block, &["columns"]) {
@@ -293,7 +295,7 @@ fn dynamic_content<C: ThemeContext>(
 }
 
 /// block_core_gallery_resolve_dynamic_source: the ordered image attachment IDs.
-fn resolve_dynamic_source<C: ThemeContext>(
+fn block_core_gallery_resolve_dynamic_source<C: ThemeContext>(
     ctx: &mut C,
     source: &Value,
 ) -> Result<Vec<i64>, ThemeError> {
@@ -350,7 +352,7 @@ fn resolve_dynamic_source<C: ThemeContext>(
 }
 
 /// block_core_gallery_dynamic_image_link_attributes.
-fn dynamic_image_link_attributes<C: ThemeContext>(
+fn block_core_gallery_dynamic_image_link_attributes<C: ThemeContext>(
     ctx: &mut C,
     block: &Block,
     id: i64,
@@ -394,7 +396,7 @@ fn dynamic_image_link_attributes<C: ThemeContext>(
 
 /// block_core_gallery_render_dynamic_image: one core/image block rendered
 /// through the block pipeline with the gallery's image context.
-fn render_dynamic_image<C: ThemeContext>(
+fn block_core_gallery_render_dynamic_image<C: ThemeContext>(
     ctx: &mut C,
     block: &Block,
     id: i64,
@@ -429,7 +431,7 @@ fn render_dynamic_image<C: ThemeContext>(
     attrs.insert(key("id"), Value::Int(id));
     attrs.insert(key("data-id"), text(id.to_string().as_bytes()));
     attrs.insert(key("sizeSlug"), Value::String(size_slug.clone()));
-    for (name, value) in dynamic_image_link_attributes(ctx, block, id)? {
+    for (name, value) in block_core_gallery_dynamic_image_link_attributes(ctx, block, id)? {
         attrs.insert(key(name), value);
     }
     if let Some(ratio) = &ratio {

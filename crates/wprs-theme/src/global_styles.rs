@@ -25,24 +25,7 @@ pub(crate) fn resolved<C: ThemeContext>(ctx: &mut C) -> Result<Arc<ResolvedData>
                 .stylesheet
         }
     };
-    let mut user_data = Value::Null;
-    let posts = crate::template::published_theme_posts(ctx, stylesheet)?;
-    if let Some(content) = posts
-        .iter()
-        .find(|row| wprs_query::wp_query::post_field(row, "post_type") == Some(b"wp_global_styles"))
-        .and_then(|row| wprs_query::wp_query::post_field(row, "post_content"))
-    {
-        let user: Value = serde_json::from_slice(content)
-            .map_err(|_| ThemeError::Unsupported("invalid user global styles JSON".into()))?;
-        if user["isGlobalStylesUserThemeJSON"] == Value::Bool(true) {
-            user_data = user;
-        }
-    }
-    // This marker is removed by theme.json normalization. Remove it before
-    // keying the cache so both style readers share the same resolved tree.
-    if let Some(object) = user_data.as_object_mut() {
-        object.shift_remove("isGlobalStylesUserThemeJSON");
-    }
+    let user_data = get_user_data(ctx, stylesheet)?;
     let resolved = match classic {
         Some(_) => {
             let supports = crate::classic::supports::theme_json_data(ctx)?;
@@ -53,6 +36,36 @@ pub(crate) fn resolved<C: ThemeContext>(ctx: &mut C) -> Result<Arc<ResolvedData>
     ctx.theme_state().global_data = Some(Arc::clone(resolved.data()));
     ctx.theme_state().features.get_mut::<ResolvedState>().data = Some(Arc::clone(&resolved));
     Ok(resolved)
+}
+
+/// `WP_Theme_JSON_Resolver::get_user_data()`: the user origin config from
+/// the theme's published `wp_global_styles` post. Only content flagged with
+/// a truthy `isGlobalStylesUserThemeJSON` (i.e. escaped on save) is used,
+/// with the flag removed; anything else yields an empty config (`null`).
+/// PHP reports undecodable JSON through `wp_trigger_error` and falls back
+/// to the empty config, as here. The returned tree is the `$config` PHP
+/// wraps in `new WP_Theme_JSON( $config, 'custom' )`; the resolvers
+/// normalize it (and refuse `wp_theme_json_data_user` callbacks).
+pub fn get_user_data<C: ThemeContext>(ctx: &mut C, stylesheet: &str) -> Result<Value, ThemeError> {
+    let posts = crate::template::published_theme_posts(ctx, stylesheet)?;
+    let Some(content) = posts
+        .iter()
+        .find(|row| wprs_query::wp_query::post_field(row, "post_type") == Some(b"wp_global_styles"))
+        .and_then(|row| wprs_query::wp_query::post_field(row, "post_content"))
+    else {
+        return Ok(Value::Null);
+    };
+    let Ok(mut decoded) = serde_json::from_slice::<Value>(content) else {
+        return Ok(Value::Null);
+    };
+    let flagged = decoded
+        .get("isGlobalStylesUserThemeJSON")
+        .is_some_and(|flag| !crate::stylesheet::json_empty(flag));
+    let Some(object) = decoded.as_object_mut().filter(|_| flagged) else {
+        return Ok(Value::Null);
+    };
+    object.shift_remove("isGlobalStylesUserThemeJSON");
+    Ok(decoded)
 }
 
 pub fn data<C: ThemeContext>(ctx: &mut C) -> Result<Arc<Value>, ThemeError> {

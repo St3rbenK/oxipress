@@ -212,24 +212,30 @@ fn set(declarations: &mut Vec<(Vec<u8>, Value)>, property: &[u8], value: Value) 
     }
 }
 
-/// wp_get_block_state_style_rules for one state.
-fn state_rules(
-    rules: &mut Vec<Rule>,
-    state: &str,
-    state_style: &PhpArray,
+/// wp_get_block_state_style_rules( $state_styles, $block_type, $rules_group ):
+/// the CSS rules of each `state => style` entry (empty styles are skipped),
+/// grouped by the block's feature selectors.
+fn wp_get_block_state_style_rules(
+    state_styles: &[(&str, &PhpArray)],
     block_type: &BlockType,
     rules_group: Option<&str>,
-) -> Result<(), ThemeError> {
-    for group in style_groups(state_style, &block_type.selectors)? {
-        add_rule(
-            rules,
-            state,
-            group.selector.as_deref(),
-            &group.style,
-            rules_group,
-        )?;
+) -> Result<Vec<Rule>, ThemeError> {
+    let mut rules = Vec::new();
+    for (state, state_style) in state_styles {
+        if state_style.is_empty() {
+            continue;
+        }
+        for group in style_groups(state_style, &block_type.selectors)? {
+            add_rule(
+                &mut rules,
+                state,
+                group.selector.as_deref(),
+                &group.style,
+                rules_group,
+            )?;
+        }
     }
-    Ok(())
+    Ok(rules)
 }
 
 /// `isset( $d[$p] ) && '' !== $d[$p]`.
@@ -324,7 +330,7 @@ fn php_trim(s: &str) -> &str {
 }
 
 /// wp_build_state_selector.
-fn build_selector(base: &str, block_selector: Option<&str>, state: &str) -> String {
+fn wp_build_state_selector(base: &str, block_selector: Option<&str>, state: &str) -> String {
     let Some(block_selector) = block_selector.filter(|s| !php_trim(s).is_empty()) else {
         return format!("{base}{state}");
     };
@@ -361,7 +367,7 @@ fn declarations_json(declarations: &[(Vec<u8>, Value)]) -> Result<Json, ThemeErr
 }
 
 /// wp_get_block_state_unique_class: md5 of wp_json_encode().
-fn unique_class(block_name: &str, rules: &[Rule]) -> Result<String, ThemeError> {
+fn wp_get_block_state_unique_class(block_name: &str, rules: &[Rule]) -> Result<String, ThemeError> {
     let mut list = Vec::new();
     for rule in rules {
         let mut entry = Map::new();
@@ -514,7 +520,11 @@ pub fn render<C: ThemeContext>(
     let mut rules = Vec::new();
     for state in pseudo {
         if let Some(state_style) = non_empty_array(style.get_bytes(state.as_bytes())) {
-            state_rules(&mut rules, state, state_style, block_type, None)?;
+            rules.extend(wp_get_block_state_style_rules(
+                &[(state, state_style)],
+                block_type,
+                None,
+            )?);
         }
     }
     for (breakpoint, media_query) in queries.iter().map(|(b, q)| (*b, q.as_str())) {
@@ -527,29 +537,32 @@ pub fn render<C: ThemeContext>(
             root.remove_bytes(state.as_bytes());
         }
         if !root.is_empty() {
-            state_rules(&mut rules, "", &root, block_type, Some(media_query))?;
+            rules.extend(wp_get_block_state_style_rules(
+                &[("", &root)],
+                block_type,
+                Some(media_query),
+            )?);
         }
         if let Some(elements) = non_empty_array(viewport.get_bytes(b"elements")) {
             element_rules(&mut rules, elements, block_type, media_query)?;
         }
         for state in pseudo {
             if let Some(state_style) = non_empty_array(viewport.get_bytes(state.as_bytes())) {
-                state_rules(
-                    &mut rules,
-                    state,
-                    state_style,
+                rules.extend(wp_get_block_state_style_rules(
+                    &[(state, state_style)],
                     block_type,
                     Some(media_query),
-                )?;
+                )?);
             }
         }
     }
     if rules.is_empty() {
         return Ok(Some(content.to_vec()));
     }
-    let class = unique_class(block_type.name, &rules)?;
+    let class = wp_get_block_state_unique_class(block_type.name, &rules)?;
     for rule in &rules {
-        let selector = build_selector(&format!(".{class}"), rule.selector.as_deref(), &rule.state);
+        let selector =
+            wp_build_state_selector(&format!(".{class}"), rule.selector.as_deref(), &rule.state);
         let group = rule.rules_group.as_deref().unwrap_or("");
         let important = style_engine::declarations_object(
             ctx,
@@ -577,9 +590,9 @@ mod tests {
 
     #[test]
     fn scopes_block_selectors() {
-        assert_eq!(build_selector(".c", None, ":hover"), ".c:hover");
+        assert_eq!(wp_build_state_selector(".c", None, ":hover"), ".c:hover");
         assert_eq!(
-            build_selector(
+            wp_build_state_selector(
                 ".c",
                 Some(".wp-block-button .wp-block-button__link"),
                 ":hover"
@@ -587,11 +600,14 @@ mod tests {
             ".c .wp-block-button__link:hover"
         );
         assert_eq!(
-            build_selector(".c", Some(".wp-block-image img, .wp-block-image .x"), ""),
+            wp_build_state_selector(".c", Some(".wp-block-image img, .wp-block-image .x"), ""),
             ".c img, .c .x"
         );
-        assert_eq!(build_selector(".c", Some("[data-x] a"), ""), ".c a");
-        assert_eq!(build_selector(".c", Some(":is(a,b)"), ""), ".c");
+        assert_eq!(
+            wp_build_state_selector(".c", Some("[data-x] a"), ""),
+            ".c a"
+        );
+        assert_eq!(wp_build_state_selector(".c", Some(":is(a,b)"), ""), ".c");
     }
 
     #[test]

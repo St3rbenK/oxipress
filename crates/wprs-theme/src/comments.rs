@@ -1012,7 +1012,7 @@ pub(crate) fn number_format_i18n(n: i64) -> String {
 }
 
 /// block_core_comment_template_render_comments.
-fn render_comments<C: ThemeContext>(
+fn block_core_comment_template_render_comments<C: ThemeContext>(
     ctx: &mut C,
     block: &Block,
     threads: &[Thread],
@@ -1038,13 +1038,18 @@ fn render_comments<C: ThemeContext>(
             let depth = ctx.theme_state().comments.depth;
             if depth < thread_depth {
                 ctx.theme_state().comments.depth += 1;
-                let inner = render_comments(ctx, block, &thread.children);
+                let inner =
+                    block_core_comment_template_render_comments(ctx, block, &thread.children);
                 ctx.theme_state().comments.depth -= 1;
                 html.extend(b"<ol>");
                 html.extend(inner?);
                 html.extend(b"</ol>");
             } else {
-                html.extend(render_comments(ctx, block, &thread.children)?);
+                html.extend(block_core_comment_template_render_comments(
+                    ctx,
+                    block,
+                    &thread.children,
+                )?);
             }
         }
         out.extend(b"<li id=\"comment-");
@@ -1075,7 +1080,7 @@ pub fn template<C: ThemeContext>(ctx: &mut C, block: &Block) -> Result<Vec<u8>, 
         threads.reverse();
     }
     let attributes = wrapper(ctx, block, b"")?;
-    let content = render_comments(ctx, block, &threads)?;
+    let content = block_core_comment_template_render_comments(ctx, block, &threads)?;
     Ok([b"<ol ".as_slice(), &attributes, b">", &content, b"</ol>"].concat())
 }
 
@@ -2620,7 +2625,10 @@ pub fn numbers<C: ThemeContext>(ctx: &mut C, block: &Block) -> Result<Vec<u8>, T
 }
 
 /// _get_comment_reply_id.
-pub(crate) fn _get_comment_reply_id<C: ThemeContext>(ctx: &mut C, post: &Row) -> Result<i64, ThemeError> {
+pub(crate) fn _get_comment_reply_id<C: ThemeContext>(
+    ctx: &mut C,
+    post: &Row,
+) -> Result<i64, ThemeError> {
     let get = get_params(ctx)?;
     let Some(value) = get.get(&key("replytocom")) else {
         return Ok(0);

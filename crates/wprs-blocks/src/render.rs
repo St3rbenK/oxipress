@@ -566,10 +566,8 @@ fn block_attr<'a>(block: &'a Block, path: &[&str]) -> Option<&'a Value> {
     registry::array_get(attrs, path)
 }
 
-fn attrs_class_with_prefix<'a>(block: &'a Block, prefix: &[u8]) -> Option<&'a [u8]> {
-    let Some(Value::String(class)) = block_attr(block, &["className"]) else {
-        return None;
-    };
+/// strtok( $class, " \t\f\r\n" ) for the first class token with a prefix.
+fn class_token_with_prefix<'a>(class: &'a [u8], prefix: &[u8]) -> Option<&'a [u8]> {
     if !wprs_php::contains_bytes(class, prefix) {
         return None;
     }
@@ -577,6 +575,13 @@ fn attrs_class_with_prefix<'a>(block: &'a Block, prefix: &[u8]) -> Option<&'a [u
         .split(|c| b" \t\x0c\r\n".contains(c))
         .filter(|t| !t.is_empty())
         .find(|t| t.starts_with(prefix))
+}
+
+fn attrs_class_with_prefix<'a>(block: &'a Block, prefix: &[u8]) -> Option<&'a [u8]> {
+    let Some(Value::String(class)) = block_attr(block, &["className"]) else {
+        return None;
+    };
+    class_token_with_prefix(class, prefix)
 }
 
 #[inline]
@@ -891,38 +896,10 @@ fn apply_default_render_block_data<'a, C: RenderContext>(
     // 3. block_core_navigation_typographic_presets_backcompatibility
     if block.name.as_deref() == Some(b"core/navigation")
         && block_attr(&block, &["style", "typography"]).is_some()
+        && let Some(attrs) =
+            block_core_navigation_typographic_presets_backcompatibility(&block.attrs)?
     {
-        for (property, prefix) in [
-            ("fontStyle", b"var:preset|font-style|".as_slice()),
-            ("fontWeight", b"var:preset|font-weight|"),
-            ("textDecoration", b"var:preset|text-decoration|"),
-            ("textTransform", b"var:preset|text-transform|"),
-        ] {
-            let value = block_attr(&block, &["style", "typography", property]);
-            if empty(value) {
-                continue;
-            }
-            let updated = match value {
-                Some(Value::String(v)) => {
-                    let stripped = v.strip_prefix(prefix).unwrap_or(v.as_slice());
-                    let final_val = if property == "textDecoration" && stripped == b"strikethrough"
-                    {
-                        b"line-through".as_slice()
-                    } else {
-                        stripped
-                    };
-                    (final_val != v.as_slice()).then(|| final_val.to_vec())
-                }
-                _ => return unsupported("navigation typographic preset migration"),
-            };
-            if let Some(new_val) = updated
-                && let Value::Array(attrs) = &mut block.to_mut().attrs
-                && let Some(Value::Array(style)) = attrs.get_mut_bytes(b"style")
-                && let Some(Value::Array(typography)) = style.get_mut_bytes(b"typography")
-            {
-                typography.insert(key(property), Value::String(new_val));
-            }
-        }
+        block.to_mut().attrs = attrs;
     }
     // 4. block_core_query_disable_enhanced_pagination
     if block.name.as_deref() == Some(b"core/query")
@@ -1076,9 +1053,7 @@ fn apply_default_render_block_filters<C: RenderContext>(
         content = add_first_class_owned(content, &class_name);
     }
     // 4. wp_render_elements_class_name
-    if let Some(class) = attrs_class_with_prefix(block, b"wp-elements-") {
-        content = add_first_class_owned(content, class);
-    }
+    content = wp_render_elements_class_name(content, block_attr(block, &["className"]));
     // 5. wp_render_layout_support_flag
     let supports_layout = block_has_support(block_type, &["layout"], false)
         || block_has_support(block_type, &["__experimentalLayout"], false);
@@ -1160,19 +1135,8 @@ fn apply_default_render_block_filters<C: RenderContext>(
         }
     }
     // 10. wp_render_block_style_variation_class_name
-    if !content.is_empty()
-        && content != b"0"
-        && let Some(Value::String(class)) = block_attr(block, &["className"])
-        && !class.is_empty()
-        && class != b"0"
-        && wprs_php::contains_bytes(class, b"is-style-")
-    {
-        let found = wprs_php::pcre::preg_match(b"/\\bis-style-(\\S+?--\\d+)\\b/", class)
-            .map_err(|e| RenderError::Unsupported(format!("{e:?}")))?;
-        if let Some(Some((start, end))) = found.and_then(|groups| groups.first().copied()) {
-            content = add_first_class_owned(content, &class[start..end]);
-        }
-    }
+    content =
+        wp_render_block_style_variation_class_name(content, block_attr(block, &["className"]))?;
     // 11. wp_render_block_visibility_support
     if let Some(t) = block_type {
         let visibility = block_attr(block, &["metadata", "blockVisibility"]);
@@ -1531,45 +1495,13 @@ fn render_rest_fast<C: RenderContext>(
             Some(b"core/image") if fast.image_default && ctx.theme_has_theme_json() => true,
             Some(b"core/paragraph") if fast.paragraph_default => {
                 if !content.is_empty() && content != b"0" {
-                    let ws = content
-                        .iter()
-                        .position(|&b| !b.is_ascii_whitespace())
-                        .unwrap_or(content.len());
-                    if content[ws..].starts_with(b"<p>") {
-                        let mut out = Vec::with_capacity(content.len() + 27);
-                        out.extend_from_slice(&content[..ws]);
-                        out.extend_from_slice(b"<p class=\"wp-block-paragraph\">");
-                        out.extend_from_slice(&content[ws + 3..]);
-                        content = out;
-                    } else {
-                        let mut processor = TagProcessor::new(content);
-                        let query = wprs_html::tag_processor::Query {
-                            tag_name: Some(b"p".to_vec()),
-                            ..Default::default()
-                        };
-                        if processor.next_tag(Some(&query)) {
-                            processor.add_class(b"wp-block-paragraph");
-                        }
-                        content = processor.get_updated_html();
-                    }
+                    content = block_core_paragraph_add_class(&content);
                 }
                 true
             }
             Some(b"core/details") if fast.details_default => {
-                if !block_attr(block, &["showContent"]).is_some_and(Value::to_bool) {
-                    let mut tags = TagProcessor::new(content);
-                    let query = wprs_html::tag_processor::Query {
-                        tag_name: Some(b"IMG".to_vec()),
-                        ..Default::default()
-                    };
-                    while tags.next_tag(Some(&query)) {
-                        tags.set_attribute(
-                            b"fetchpriority",
-                            wprs_html::tag_processor::AttributeValue::Text(b"low".to_vec()),
-                        );
-                    }
-                    content = tags.get_updated_html();
-                }
+                let show_content = block_attr(block, &["showContent"]).is_some_and(Value::to_bool);
+                content = block_core_details_set_img_fetchpriority_low(&content, show_content);
                 true
             }
             _ => false,
@@ -2522,6 +2454,165 @@ fn presets_class_name(block: &Value) -> Result<Vec<u8>, RenderError> {
     Ok(format!("wp-settings-{}", wprs_php::functions::md5_hex(&serialized)).into_bytes())
 }
 
+/// `block-supports/layout.php::wp_add_parent_layout_to_parsed_block(
+/// $parsed_block, $source_block, $parent_block )`, given the parent's
+/// `parsed_block`: copies its `layout` attribute to `parentLayout`.
+pub fn wp_add_parent_layout_to_parsed_block(
+    mut parsed_block: Value,
+    parent_parsed_block: Option<&Value>,
+) -> Value {
+    if let Some(layout) = parent_parsed_block
+        .and_then(|parent| attr(parent, &["layout"]))
+        .filter(|v| !matches!(v, Value::Null))
+        && let Value::Array(fields) = &mut parsed_block
+    {
+        fields.insert(key("parentLayout"), layout.clone());
+    }
+    parsed_block
+}
+
+/// `block-supports/elements.php::wp_render_elements_class_name( $block_content,
+/// $block )`, given `$block['attrs']['className']`: adds its first
+/// `wp-elements-*` class token to the first tag.
+pub fn wp_render_elements_class_name(
+    block_content: Vec<u8>,
+    class_name_attr: Option<&Value>,
+) -> Vec<u8> {
+    let Some(Value::String(class)) = class_name_attr else {
+        return block_content;
+    };
+    match class_token_with_prefix(class, b"wp-elements-") {
+        Some(matched) => add_first_class_owned(block_content, matched),
+        None => block_content,
+    }
+}
+
+/// `block-supports/block-style-variations.php::wp_render_block_style_variation_class_name(
+/// $block_content, $block )`, given `$block['attrs']['className']`: adds the
+/// `is-style-{variation}--{n}` instance class set by render_block_data to
+/// the first tag.
+pub fn wp_render_block_style_variation_class_name(
+    block_content: Vec<u8>,
+    class_name_attr: Option<&Value>,
+) -> Result<Vec<u8>, RenderError> {
+    if block_content.is_empty() || block_content == b"0" {
+        return Ok(block_content);
+    }
+    let Some(Value::String(class)) = class_name_attr else {
+        return Ok(block_content);
+    };
+    if class.is_empty() || class == b"0" || !wprs_php::contains_bytes(class, b"is-style-") {
+        return Ok(block_content);
+    }
+    let found = wprs_php::pcre::preg_match(b"/\\bis-style-(\\S+?--\\d+)\\b/", class)
+        .map_err(|e| RenderError::Unsupported(format!("{e:?}")))?;
+    match found.and_then(|groups| groups.first().copied()) {
+        Some(Some((start, end))) => Ok(add_first_class_owned(block_content, &class[start..end])),
+        _ => Ok(block_content),
+    }
+}
+
+/// `blocks/navigation.php::block_core_navigation_typographic_presets_backcompatibility(
+/// $parsed_block )` on a `core/navigation` block's attributes: strips the
+/// `var:preset|font-style|`-style prefixes from the typography style values
+/// (and maps `strikethrough` to `line-through`). `None` when nothing changes.
+pub fn block_core_navigation_typographic_presets_backcompatibility(
+    attrs: &Value,
+) -> Result<Option<Value>, RenderError> {
+    let Value::Array(fields) = attrs else {
+        return Ok(None);
+    };
+    let mut changed: Option<PhpArray> = None;
+    for (property, prefix) in [
+        ("fontStyle", b"var:preset|font-style|".as_slice()),
+        ("fontWeight", b"var:preset|font-weight|"),
+        ("textDecoration", b"var:preset|text-decoration|"),
+        ("textTransform", b"var:preset|text-transform|"),
+    ] {
+        let value = registry::array_get(fields, &["style", "typography", property]);
+        if empty(value) {
+            continue;
+        }
+        let updated = match value {
+            Some(Value::String(v)) => {
+                let stripped = v.strip_prefix(prefix).unwrap_or(v.as_slice());
+                let final_val = if property == "textDecoration" && stripped == b"strikethrough" {
+                    b"line-through".as_slice()
+                } else {
+                    stripped
+                };
+                (final_val != v.as_slice()).then(|| final_val.to_vec())
+            }
+            _ => return unsupported("navigation typographic preset migration"),
+        };
+        if let Some(new_val) = updated {
+            let attrs = changed.get_or_insert_with(|| fields.clone());
+            if let Some(Value::Array(style)) = attrs.get_mut_bytes(b"style")
+                && let Some(Value::Array(typography)) = style.get_mut_bytes(b"typography")
+            {
+                typography.insert(key(property), Value::String(new_val));
+            }
+        }
+    }
+    Ok(changed.map(Value::Array))
+}
+
+/// `blocks/paragraph.php::block_core_paragraph_add_class( $block_content )`:
+/// adds `wp-block-paragraph` to the first `<p>` tag. Empty (and `'0'`)
+/// content is returned unchanged.
+pub fn block_core_paragraph_add_class(block_content: &[u8]) -> Vec<u8> {
+    if block_content.is_empty() || block_content == b"0" {
+        return block_content.to_vec();
+    }
+    // A leading bare `<p>`: what the tag processor would write, without
+    // tokenizing the whole paragraph.
+    let ws = block_content
+        .iter()
+        .position(|&b| !b.is_ascii_whitespace())
+        .unwrap_or(block_content.len());
+    if block_content[ws..].starts_with(b"<p>") {
+        let mut out = Vec::with_capacity(block_content.len() + 27);
+        out.extend_from_slice(&block_content[..ws]);
+        out.extend_from_slice(b"<p class=\"wp-block-paragraph\">");
+        out.extend_from_slice(&block_content[ws + 3..]);
+        return out;
+    }
+    let mut processor = TagProcessor::new(block_content.to_vec());
+    let query = wprs_html::tag_processor::Query {
+        tag_name: Some(b"p".to_vec()),
+        ..Default::default()
+    };
+    if processor.next_tag(Some(&query)) {
+        processor.add_class(b"wp-block-paragraph");
+    }
+    processor.get_updated_html()
+}
+
+/// `blocks/details.php::block_core_details_set_img_fetchpriority_low(
+/// $block_content, $block )`: a Details block closed by default
+/// (`$block['attrs']['showContent']` falsy) gets `fetchpriority="low"` on
+/// every `IMG`.
+pub fn block_core_details_set_img_fetchpriority_low(
+    block_content: &[u8],
+    show_content: bool,
+) -> Vec<u8> {
+    if show_content {
+        return block_content.to_vec();
+    }
+    let mut tags = TagProcessor::new(block_content.to_vec());
+    let query = wprs_html::tag_processor::Query {
+        tag_name: Some(b"IMG".to_vec()),
+        ..Default::default()
+    };
+    while tags.next_tag(Some(&query)) {
+        tags.set_attribute(
+            b"fetchpriority",
+            wprs_html::tag_processor::AttributeValue::Text(b"low".to_vec()),
+        );
+    }
+    tags.get_updated_html()
+}
+
 fn block_of(args: &[Value]) -> &Value {
     args.get(1).unwrap_or(&Value::Null)
 }
@@ -2538,13 +2629,7 @@ fn class_with_prefix<'a>(block: &'a Value, prefix: &[u8]) -> Option<&'a [u8]> {
     let Some(Value::String(class)) = attr(block, &["className"]) else {
         return None;
     };
-    if !wprs_php::contains_bytes(class, prefix) {
-        return None;
-    }
-    class
-        .split(|c| b" \t\x0c\r\n".contains(c))
-        .filter(|t| !t.is_empty())
-        .find(|t| t.starts_with(prefix))
+    class_token_with_prefix(class, prefix)
 }
 
 /// default-filters.php / block-supports registrations on the render hooks,
@@ -2578,21 +2663,11 @@ pub fn register_defaults<C: RenderContext + 'static>(registry: &mut Registry<C>)
                 Some(Value::String(content)) => content.clone(),
                 _ => return Ok(Value::String(Vec::new())),
             };
-            if attr(block_of(a), &["showContent"]).is_some_and(Value::to_bool) {
-                return Ok(Value::String(content));
-            }
-            let mut tags = TagProcessor::new(content);
-            let query = wprs_html::tag_processor::Query {
-                tag_name: Some(b"IMG".to_vec()),
-                ..Default::default()
-            };
-            while tags.next_tag(Some(&query)) {
-                tags.set_attribute(
-                    b"fetchpriority",
-                    wprs_html::tag_processor::AttributeValue::Text(b"low".to_vec()),
-                );
-            }
-            Ok(Value::String(tags.get_updated_html()))
+            let show_content = attr(block_of(a), &["showContent"]).is_some_and(Value::to_bool);
+            Ok(Value::String(block_core_details_set_img_fetchpriority_low(
+                &content,
+                show_content,
+            )))
         },
     );
     // block-supports/duotone.php, loaded after layout.php.
@@ -2664,9 +2739,11 @@ pub fn register_defaults<C: RenderContext + 'static>(registry: &mut Registry<C>)
         "wp_render_elements_class_name",
         10,
         2,
-        |_, a| match class_with_prefix(block_of(a), b"wp-elements-") {
-            None => Ok(Value::String(content_of(a))),
-            Some(class) => Ok(add_first_class(content_slice(a), class)),
+        |_, a| {
+            Ok(Value::String(wp_render_elements_class_name(
+                content_of(a),
+                attr(block_of(a), &["className"]),
+            )))
         },
     );
     add(
@@ -2791,27 +2868,10 @@ pub fn register_defaults<C: RenderContext + 'static>(registry: &mut Registry<C>)
         10,
         2,
         |_, a| {
-            let slice = content_slice(a);
-            let block = block_of(a);
-            if slice.is_empty() || slice == b"0" {
-                return Ok(Value::String(slice.to_vec()));
-            }
-            let Some(Value::String(class)) = attr(block, &["className"]) else {
-                return Ok(Value::String(slice.to_vec()));
-            };
-            if class.is_empty() || class == b"0" || !wprs_php::contains_bytes(class, b"is-style-") {
-                return Ok(Value::String(slice.to_vec()));
-            }
-            let found = wprs_php::pcre::preg_match(b"/\\bis-style-(\\S+?--\\d+)\\b/", class)
-                .map_err(|e| RenderError::Unsupported(format!("{e:?}")))?;
-            let Some(Some((start, end))) = found.and_then(|groups| groups.first().copied()) else {
-                return Ok(Value::String(slice.to_vec()));
-            };
-            let mut tags = wprs_html::tag_processor::TagProcessor::new(slice.to_vec());
-            if tags.next_tag(None) {
-                tags.add_class(&class[start..end]);
-            }
-            Ok(Value::String(tags.get_updated_html()))
+            Ok(Value::String(wp_render_block_style_variation_class_name(
+                content_slice(a).to_vec(),
+                attr(block_of(a), &["className"]),
+            )?))
         },
     );
     add(
@@ -2927,15 +2987,7 @@ pub fn register_defaults<C: RenderContext + 'static>(registry: &mut Registry<C>)
             if slice.is_empty() || slice == b"0" {
                 return Ok(a.first().cloned().unwrap_or(Value::Null));
             }
-            let mut processor = TagProcessor::new(slice.to_vec());
-            let query = wprs_html::tag_processor::Query {
-                tag_name: Some(b"p".to_vec()),
-                ..Default::default()
-            };
-            if processor.next_tag(Some(&query)) {
-                processor.add_class(b"wp-block-paragraph");
-            }
-            Ok(Value::String(processor.get_updated_html()))
+            Ok(Value::String(block_core_paragraph_add_class(slice)))
         },
     );
 
@@ -3035,37 +3087,12 @@ pub fn register_defaults<C: RenderContext + 'static>(registry: &mut Registry<C>)
                 return Ok(first.clone());
             }
             let mut block = first.clone();
-            for (property, prefix) in [
-                ("fontStyle", b"var:preset|font-style|".as_slice()),
-                ("fontWeight", b"var:preset|font-weight|"),
-                ("textDecoration", b"var:preset|text-decoration|"),
-                ("textTransform", b"var:preset|text-transform|"),
-            ] {
-                let value = attr(&block, &["style", "typography", property]);
-                if empty(value) {
-                    continue;
-                }
-                let updated = match value {
-                    Some(Value::String(v)) => {
-                        let stripped = v.strip_prefix(prefix).unwrap_or(v.as_slice());
-                        let final_val =
-                            if property == "textDecoration" && stripped == b"strikethrough" {
-                                b"line-through".as_slice()
-                            } else {
-                                stripped
-                            };
-                        (final_val != v.as_slice()).then(|| final_val.to_vec())
-                    }
-                    _ => return unsupported("navigation typographic preset migration"),
-                };
-                if let Some(new_val) = updated
-                    && let Value::Array(fields) = &mut block
-                    && let Some(Value::Array(attrs)) = fields.get_mut_bytes(b"attrs")
-                    && let Some(Value::Array(style)) = attrs.get_mut_bytes(b"style")
-                    && let Some(Value::Array(typography)) = style.get_mut_bytes(b"typography")
-                {
-                    typography.insert(key(property), Value::String(new_val));
-                }
+            if let Value::Array(fields) = &mut block
+                && let Some(attrs) = fields.get_bytes(b"attrs")
+                && let Some(attrs) =
+                    block_core_navigation_typographic_presets_backcompatibility(attrs)?
+            {
+                fields.insert(key("attrs"), attrs);
             }
             Ok(block)
         },
@@ -3111,19 +3138,12 @@ pub fn register_defaults<C: RenderContext + 'static>(registry: &mut Registry<C>)
         10,
         3,
         |_, a| {
-            let first = a.first().unwrap_or(&Value::Null);
-            if let Some(Value::Object { properties, .. }) = a.get(2)
-                && let Some(parent) = properties.get_bytes(b"parsed_block")
-                && let Some(layout) =
-                    attr(parent, &["layout"]).filter(|v| !matches!(v, Value::Null))
-            {
-                let mut block = first.clone();
-                if let Value::Array(fields) = &mut block {
-                    fields.insert(key("parentLayout"), layout.clone());
-                }
-                return Ok(block);
-            }
-            Ok(first.clone())
+            let first = a.first().cloned().unwrap_or(Value::Null);
+            let parent = match a.get(2) {
+                Some(Value::Object { properties, .. }) => properties.get_bytes(b"parsed_block"),
+                _ => None,
+            };
+            Ok(wp_add_parent_layout_to_parsed_block(first, parent))
         },
     );
     add(
@@ -3189,7 +3209,9 @@ pub fn register_defaults<C: RenderContext + 'static>(registry: &mut Registry<C>)
             let Some(Value::Array(c)) = a.first() else {
                 return Ok(Value::Array(PhpArray::new()));
             };
-            Ok(Value::Array(_block_template_render_without_post_block_context(c)))
+            Ok(Value::Array(
+                _block_template_render_without_post_block_context(c),
+            ))
         },
     );
     add(
@@ -3507,4 +3529,115 @@ pub fn _block_template_render_without_post_block_context(context: &PhpArray) -> 
         context.remove_bytes(b"postType");
     }
     context
+}
+
+#[cfg(test)]
+mod core_block_filter_tests {
+    use super::*;
+
+    fn s(v: &str) -> Value {
+        Value::String(v.as_bytes().to_vec())
+    }
+
+    #[test]
+    fn paragraph_and_details_filters() {
+        assert_eq!(
+            block_core_paragraph_add_class(b"\n<p>Hi</p>\n"),
+            b"\n<p class=\"wp-block-paragraph\">Hi</p>\n".to_vec()
+        );
+        assert_eq!(
+            block_core_paragraph_add_class(b"<p class=\"x\">Hi</p>"),
+            b"<p class=\"x wp-block-paragraph\">Hi</p>".to_vec()
+        );
+        assert_eq!(block_core_paragraph_add_class(b"0"), b"0".to_vec());
+        let html = b"<details><img src=\"a\"><p><img src=\"b\"></p></details>";
+        assert_eq!(
+            block_core_details_set_img_fetchpriority_low(html, false),
+            b"<details><img fetchpriority=\"low\" src=\"a\"><p><img fetchpriority=\"low\" src=\"b\"></p></details>".to_vec()
+        );
+        assert_eq!(
+            block_core_details_set_img_fetchpriority_low(html, true),
+            html.to_vec()
+        );
+    }
+
+    /// Expected value from the pinned blocks/navigation.php under PHP.
+    #[test]
+    fn navigation_typographic_presets() {
+        let mut typography = PhpArray::new();
+        typography.insert(key("fontStyle"), s("var:preset|font-style|italic"));
+        typography.insert(
+            key("textDecoration"),
+            s("var:preset|text-decoration|strikethrough"),
+        );
+        typography.insert(key("textTransform"), s("uppercase"));
+        let mut style = PhpArray::new();
+        style.insert(key("typography"), Value::Array(typography));
+        let mut attrs = PhpArray::new();
+        attrs.insert(key("style"), Value::Array(style));
+        let updated =
+            block_core_navigation_typographic_presets_backcompatibility(&Value::Array(attrs))
+                .unwrap()
+                .expect("changed");
+        let Value::Array(updated) = updated else {
+            panic!("array")
+        };
+        let get = |p: &str| registry::array_get(&updated, &["style", "typography", p]).cloned();
+        assert_eq!(get("fontStyle"), Some(s("italic")));
+        assert_eq!(get("textDecoration"), Some(s("line-through")));
+        assert_eq!(get("textTransform"), Some(s("uppercase")));
+        assert_eq!(
+            block_core_navigation_typographic_presets_backcompatibility(&Value::Array(
+                PhpArray::new()
+            ))
+            .unwrap(),
+            None
+        );
+    }
+
+    #[test]
+    fn class_name_render_filters() {
+        assert_eq!(
+            wp_render_elements_class_name(b"<div>x</div>".to_vec(), Some(&s("a wp-elements-1 b"))),
+            b"<div class=\"wp-elements-1\">x</div>".to_vec()
+        );
+        assert_eq!(
+            wp_render_elements_class_name(b"<div>x</div>".to_vec(), Some(&s("a b"))),
+            b"<div>x</div>".to_vec()
+        );
+        assert_eq!(
+            wp_render_block_style_variation_class_name(
+                b"<div>x</div>".to_vec(),
+                Some(&s("is-style-outline is-style-outline--3"))
+            )
+            .unwrap(),
+            b"<div class=\"is-style-outline--3\">x</div>".to_vec()
+        );
+        assert_eq!(
+            wp_render_block_style_variation_class_name(b"".to_vec(), Some(&s("is-style-a--1")))
+                .unwrap(),
+            Vec::<u8>::new()
+        );
+    }
+
+    #[test]
+    fn parent_layout() {
+        let mut layout = PhpArray::new();
+        layout.insert(key("type"), s("flex"));
+        let mut attrs = PhpArray::new();
+        attrs.insert(key("layout"), Value::Array(layout.clone()));
+        let mut parent = PhpArray::new();
+        parent.insert(key("attrs"), Value::Array(attrs));
+        let child = Value::Array(PhpArray::new());
+        let Value::Array(out) =
+            wp_add_parent_layout_to_parsed_block(child.clone(), Some(&Value::Array(parent)))
+        else {
+            panic!("array")
+        };
+        assert_eq!(out.get_bytes(b"parentLayout"), Some(&Value::Array(layout)));
+        assert_eq!(
+            wp_add_parent_layout_to_parsed_block(child.clone(), None),
+            child
+        );
+    }
 }

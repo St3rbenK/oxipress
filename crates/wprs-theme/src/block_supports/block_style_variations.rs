@@ -3,7 +3,7 @@ use crate::{ThemeContext, ThemeError};
 use wprs_php::{Key, PhpArray, Value};
 
 /// wp_get_block_style_variation_name_from_class.
-fn names(classes: &[u8]) -> Result<Vec<String>, ThemeError> {
+fn wp_get_block_style_variation_name_from_class(classes: &[u8]) -> Result<Vec<String>, ThemeError> {
     if !wprs_php::contains_bytes(classes, b"is-style-") {
         return Ok(Vec::new());
     }
@@ -28,7 +28,7 @@ pub fn apply<C: ThemeContext>(ctx: &mut C, block: Value) -> Result<Value, ThemeE
         },
         _ => return Ok(Value::Array(parsed)),
     };
-    let variations = names(&class)?;
+    let variations = wp_get_block_style_variation_name_from_class(&class)?;
     if variations.is_empty() {
         return Ok(Value::Array(parsed));
     }
@@ -67,4 +67,19 @@ pub fn apply<C: ThemeContext>(ctx: &mut C, block: Value) -> Result<Value, ThemeE
     }
     let _ = PhpArray::new;
     Ok(Value::Array(parsed))
+}
+
+#[cfg(test)]
+mod tests {
+    /// Expected value from the pinned block-style-variations.php under PHP.
+    #[test]
+    fn variation_names_from_class() {
+        assert_eq!(
+            super::wp_get_block_style_variation_name_from_class(
+                b"foo is-style-default is-style-outline is-style-big-3 bar"
+            )
+            .unwrap(),
+            vec!["outline".to_string(), "big-3".to_string()]
+        );
+    }
 }

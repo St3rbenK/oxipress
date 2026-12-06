@@ -557,6 +557,38 @@ pub const DYNAMIC: &[&str] = &[
     "core/widget-group",
 ];
 
+/// `wp-includes/blocks/require-static-blocks.php`: folders of the static core
+/// blocks register_core_block_types_from_metadata() registers.
+pub const STATIC_BLOCK_FOLDERS: &[&str] = &[
+    "accordion-heading",
+    "accordion-panel",
+    "audio",
+    "buttons",
+    "code",
+    "column",
+    "columns",
+    "embed",
+    "freeform",
+    "group",
+    "html",
+    "list-item",
+    "math",
+    "missing",
+    "more",
+    "nextpage",
+    "preformatted",
+    "pullquote",
+    "quote",
+    "separator",
+    "social-links",
+    "spacer",
+    "tab-panels",
+    "table",
+    "terms-query",
+    "text-columns",
+    "verse",
+];
+
 /// Core blocks registered from PHP without a block.json (deprecated aliases).
 pub const WITHOUT_METADATA: &[&str] = &["core/post-comments"];
 

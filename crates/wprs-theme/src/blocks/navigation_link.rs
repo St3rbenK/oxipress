@@ -100,7 +100,7 @@ pub(crate) fn render<C: ThemeContext>(ctx: &mut C, block: &Block) -> Result<Vec<
             .is_some_and(|value| value.to_bool())
         {
             html.extend(b"<span class=\"wp-block-navigation__submenu-icon\">");
-            html.extend(crate::navigation::SUBMENU_ICON);
+            html.extend(crate::navigation::block_core_shared_navigation_render_submenu_icon());
             html.extend(b"</span>");
         }
         html.extend(b"<ul class=\"wp-block-navigation__submenu-container\">");

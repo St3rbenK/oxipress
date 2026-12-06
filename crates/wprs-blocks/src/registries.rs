@@ -952,6 +952,33 @@ impl BlockBindingsRegistry {
     }
 }
 
+/// `block-bindings.php::unregister_block_bindings_source( string $source_name )`
+///
+/// Returns the unregistered source, or `None` (with a `_doing_it_wrong` notice)
+/// when it was not registered.
+pub fn unregister_block_bindings_source(
+    registry: &mut BlockBindingsRegistry,
+    source_name: &[u8],
+    notices: &mut Vec<DoingItWrong>,
+) -> Option<BlockBindingsSource> {
+    registry.unregister(source_name, notices)
+}
+
+/// `block-bindings.php::get_all_registered_block_bindings_sources()`
+pub fn get_all_registered_block_bindings_sources(
+    registry: &BlockBindingsRegistry,
+) -> &[(Vec<u8>, BlockBindingsSource)] {
+    registry.get_all_registered()
+}
+
+/// `block-bindings.php::get_block_bindings_source( string $source_name )`
+pub fn get_block_bindings_source<'a>(
+    registry: &'a BlockBindingsRegistry,
+    source_name: &[u8],
+) -> Option<&'a BlockBindingsSource> {
+    registry.get_registered(source_name)
+}
+
 /// `block-bindings.php::get_block_bindings_supported_attributes( $block_type )`
 pub fn get_block_bindings_supported_attributes<C: HookContext>(
     ctx: &mut C,
@@ -1591,4 +1618,46 @@ pub fn unregister_block_type(
     notices: &mut Vec<DoingItWrong>,
 ) -> Option<DynamicBlockType> {
     registry.unregister(name, notices)
+}
+
+#[cfg(test)]
+mod block_bindings_function_tests {
+    use super::*;
+
+    #[test]
+    fn registry_functions() {
+        let mut registry = BlockBindingsRegistry::new();
+        let mut notices = Vec::new();
+        let mut props = PhpArray::new();
+        props.insert(key("label"), Value::String(b"Source".to_vec()));
+        props.insert(key("get_value_callback"), Value::String(b"cb".to_vec()));
+        assert!(
+            registry
+                .register(b"plugin/source", &props, |_| true, &mut notices)
+                .is_some()
+        );
+        assert_eq!(
+            get_all_registered_block_bindings_sources(&registry).len(),
+            1
+        );
+        assert_eq!(
+            get_block_bindings_source(&registry, b"plugin/source").map(|s| s.name.clone()),
+            Some(b"plugin/source".to_vec())
+        );
+        assert!(get_block_bindings_source(&registry, b"plugin/other").is_none());
+        assert!(
+            unregister_block_bindings_source(&mut registry, b"plugin/source", &mut notices)
+                .is_some()
+        );
+        assert!(notices.is_empty());
+        assert!(
+            unregister_block_bindings_source(&mut registry, b"plugin/source", &mut notices)
+                .is_none()
+        );
+        assert_eq!(
+            notices[0].message,
+            "Block binding \"plugin/source\" not found."
+        );
+        assert!(get_all_registered_block_bindings_sources(&registry).is_empty());
+    }
 }

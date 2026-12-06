@@ -180,6 +180,79 @@ pub(crate) fn variables_with(data: &Value, scope: Option<&str>) -> Result<String
     Ok(css)
 }
 
+/// `WP_Theme_JSON::get_preset_classes( $setting_nodes, $origins )`: the
+/// preset classes of every setting node that has a selector.
+pub fn get_preset_classes(
+    theme_json: &Value,
+    setting_nodes: &Value,
+    origins: &[&str],
+) -> Result<String, ThemeError> {
+    let mut preset_rules = String::new();
+    for metadata in setting_nodes.as_array().into_iter().flatten() {
+        let Some(selector) = metadata["selector"].as_str() else {
+            continue;
+        };
+        let path: Vec<String> = metadata["path"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|k| k.as_str().map(str::to_owned))
+            .collect();
+        let node = path_get(theme_json, &path);
+        preset_rules.push_str(&compute_preset_classes(node, selector, origins)?);
+    }
+    Ok(preset_rules)
+}
+
+/// `WP_Theme_JSON::compute_preset_classes( $settings, $selector, $origins )`:
+/// `.has-$slug-color`-style classes for the presets of one setting node. A
+/// block-level selector is wrapped in `:where()` to keep 0-1-0 specificity.
+pub fn compute_preset_classes(
+    settings: &Value,
+    selector: &str,
+    origins: &[&str],
+) -> Result<String, ThemeError> {
+    let c = theme_json::constants();
+    let selector = if Some(selector) == c["ROOT_BLOCK_SELECTOR"].as_str()
+        || Some(selector) == c["ROOT_CSS_PROPERTIES_SELECTOR"].as_str()
+    {
+        ""
+    } else {
+        selector
+    };
+    let mut stylesheet = String::new();
+    for preset in c["PRESETS_METADATA"].as_array().unwrap() {
+        let Some(classes) = preset["classes"].as_object().filter(|m| !m.is_empty()) else {
+            continue;
+        };
+        let slugs = get_settings_slugs(settings, preset, Some(origins))?;
+        let slugs: Vec<&str> = slugs
+            .as_object()
+            .map(|m| m.keys().map(String::as_str).collect())
+            .unwrap_or_default();
+        let css_vars = preset["css_vars"].as_str().unwrap_or_default();
+        for (class, property) in classes {
+            for slug in &slugs {
+                let css_var = replace_slug_in_string(css_vars, slug);
+                let class_name = replace_slug_in_string(class, slug);
+                let new_selector = if selector.is_empty() {
+                    class_name
+                } else {
+                    format!(":where({selector}){class_name}")
+                };
+                stylesheet.push_str(&to_ruleset(
+                    &new_selector,
+                    &[(
+                        property.as_str().unwrap_or_default(),
+                        format!("var({css_var}) !important"),
+                    )],
+                ));
+            }
+        }
+    }
+    Ok(stylesheet)
+}
+
 /// Utility classes referencing the variables above. Block rules use :where()
 /// so their specificity matches global preset classes in the pinned release.
 pub fn presets(data: &Value) -> Result<String, ThemeError> {
@@ -189,58 +262,31 @@ pub fn presets(data: &Value) -> Result<String, ThemeError> {
 /// get_stylesheet( array( 'presets' ), null, $options ); see variables_with.
 pub(crate) fn presets_with(data: &Value, scope: Option<&str>) -> Result<String, ThemeError> {
     let c = theme_json::constants();
-    let mut nodes = vec![(None, &data["settings"])];
+    // get_setting_nodes(), with get_stylesheet's `scope` applied.
+    let mut setting_nodes = vec![serde_json::json!({
+        "path": ["settings"],
+        "selector": node_selector(None, scope),
+    })];
     if let Some(blocks) = data["settings"]["blocks"].as_object() {
-        nodes.extend(
-            blocks
-                .iter()
-                .map(|(name, node)| (Some(name.as_str()), node)),
-        );
+        setting_nodes.extend(blocks.keys().map(|name| {
+            serde_json::json!({
+                "path": ["settings", "blocks", name],
+                "selector": node_selector(Some(name), scope),
+            })
+        }));
     }
-    let mut css = String::new();
-    for (block, node) in nodes {
-        // compute_preset_classes drops the bare root selector (`:root`).
-        let root = Some(node_selector(block, scope)).filter(|s| s != ":root");
-        for preset in c["PRESETS_METADATA"].as_array().unwrap() {
-            let Some(classes) = preset["classes"].as_object() else {
-                continue;
-            };
-            let path = preset["path"].as_array().unwrap();
-            let values = path
-                .iter()
-                .fold(node, |value, key| &value[key.as_str().unwrap()]);
-            let mut slugs = Vec::new();
-            for origin in c["VALID_ORIGINS"].as_array().unwrap() {
-                if let Some(items) = values[origin.as_str().unwrap()].as_array() {
-                    for item in items {
-                        if let Some(slug) = scalar(&item["slug"]) {
-                            let slug = kebab(&slug)?;
-                            if !slugs.contains(&slug) {
-                                slugs.push(slug);
-                            }
-                        }
-                    }
-                }
-            }
-            for (class, property) in classes {
-                for slug in &slugs {
-                    let class = class.replace("$slug", slug);
-                    let selector = root
-                        .as_ref()
-                        .map_or_else(|| class.clone(), |root| format!(":where({root}){class}"));
-                    let variable = preset["css_vars"].as_str().unwrap().replace("$slug", slug);
-                    css.push_str(&format!(
-                        "{selector}{{{}: var({variable}) !important;}}",
-                        property.as_str().unwrap()
-                    ));
-                }
-            }
-        }
-    }
-    Ok(css)
+    let origins: Vec<&str> = c["VALID_ORIGINS"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(Value::as_str)
+        .collect();
+    get_preset_classes(data, &Value::Array(setting_nodes), &origins)
 }
 
-fn ruleset(selector: &str, declarations: &[(&str, String)]) -> String {
+/// `WP_Theme_JSON::to_ruleset( $selector, $declarations )`: the CSS rule
+/// `selector{name: value;...}`, or `''` without declarations.
+pub fn to_ruleset(selector: &str, declarations: &[(&str, String)]) -> String {
     if declarations.is_empty() {
         return String::new();
     }
@@ -343,11 +389,11 @@ fn root_layout_with(data: &Value, base_layout_styles: bool) -> Result<String, Th
                 format!(":where(.is-layout-{kind})")
             };
             if matches!(kind, "flow" | "constrained") {
-                css.push_str(&ruleset(
+                css.push_str(&to_ruleset(
                     &format!("{prefix} > :first-child"),
                     &[("margin-block-start", "0".into())],
                 ));
-                css.push_str(&ruleset(
+                css.push_str(&to_ruleset(
                     &format!("{prefix} > :last-child"),
                     &[("margin-block-end", "0".into())],
                 ));
@@ -356,9 +402,9 @@ fn root_layout_with(data: &Value, base_layout_styles: bool) -> Result<String, Th
                     decls.push(("margin-block-start", gap.clone()));
                 }
                 decls.push(("margin-block-end", "0".into()));
-                css.push_str(&ruleset(&format!("{prefix} > *"), &decls));
+                css.push_str(&to_ruleset(&format!("{prefix} > *"), &decls));
             } else if is_safe_css_declaration("gap", &gap)? {
-                css.push_str(&ruleset(&prefix, &[("gap", gap.clone())]));
+                css.push_str(&to_ruleset(&prefix, &[("gap", gap.clone())]));
             }
         }
     }
@@ -395,10 +441,10 @@ fn root_layout_with(data: &Value, base_layout_styles: bool) -> Result<String, Th
                 ],
             ),
         ] {
-            css.push_str(&ruleset(&format!("{prefix}{suffix}"), &values));
+            css.push_str(&to_ruleset(&format!("{prefix}{suffix}"), &values));
         }
         if kind == "constrained" && (content.is_some() || wide.is_some()) {
-            css.push_str(&ruleset(
+            css.push_str(&to_ruleset(
                 &format!("{prefix} > :where(:not(.alignleft):not(.alignright):not(.alignfull))"),
                 &[
                     ("max-width", "var(--wp--style--global--content-size)".into()),
@@ -406,13 +452,13 @@ fn root_layout_with(data: &Value, base_layout_styles: bool) -> Result<String, Th
                     ("margin-right", "auto !important".into()),
                 ],
             ));
-            css.push_str(&ruleset(
+            css.push_str(&to_ruleset(
                 &format!("{prefix} > .alignwide"),
                 &[("max-width", "var(--wp--style--global--wide-size)".into())],
             ));
         } else if kind == "constrained" {
             // Size declarations disappear, but the alignment rule remains.
-            css.push_str(&ruleset(
+            css.push_str(&to_ruleset(
                 &format!("{prefix} > :where(:not(.alignleft):not(.alignright):not(.alignfull))"),
                 &[
                     ("margin-left", "auto !important".into()),
@@ -421,26 +467,26 @@ fn root_layout_with(data: &Value, base_layout_styles: bool) -> Result<String, Th
             ));
         }
     }
-    css.push_str(&ruleset(
+    css.push_str(&to_ruleset(
         "body .is-layout-flex",
         &[("display", "flex".into())],
     ));
-    css.push_str(&ruleset(
+    css.push_str(&to_ruleset(
         ".is-layout-flex",
         &[
             ("flex-wrap", "wrap".into()),
             ("align-items", "center".into()),
         ],
     ));
-    css.push_str(&ruleset(
+    css.push_str(&to_ruleset(
         ".is-layout-flex > :is(*, div)",
         &[("margin", "0".into())],
     ));
-    css.push_str(&ruleset(
+    css.push_str(&to_ruleset(
         "body .is-layout-grid",
         &[("display", "grid".into())],
     ));
-    css.push_str(&ruleset(
+    css.push_str(&to_ruleset(
         ".is-layout-grid > :is(*, div)",
         &[("margin", "0".into())],
     ));
@@ -468,18 +514,13 @@ fn declarations(
         {
             continue;
         }
-        let mut value = path
+        let path: Vec<String> = path
             .as_array()
             .unwrap()
             .iter()
-            .fold(node, |value, key| &value[key.as_str().unwrap()])
-            .clone();
-        if let Some(reference) = value["ref"].as_str() {
-            let referenced = reference.split('.').fold(data, |value, key| &value[key]);
-            if referenced.is_string() || referenced["url"].is_string() {
-                value = referenced.clone();
-            }
-        }
+            .map(|k| k.as_str().unwrap().to_owned())
+            .collect();
+        let mut value = get_property_value(node, &path, data);
         if property == "--wp--style--root--padding" && value.is_string() {
             continue;
         }
@@ -516,7 +557,7 @@ pub fn body(data: &Value) -> Result<String, ThemeError> {
         .iter()
         .any(|(name, _)| matches!(name.as_str(), "background" | "background-image"))
     {
-        css.push_str(&ruleset(
+        css.push_str(&to_ruleset(
             "html",
             &[(
                 "min-height",
@@ -528,7 +569,7 @@ pub fn body(data: &Value) -> Result<String, ThemeError> {
         .iter()
         .map(|(name, value)| (name.as_str(), value.clone()))
         .collect();
-    css.push_str(&ruleset("body", &borrowed));
+    css.push_str(&to_ruleset("body", &borrowed));
     Ok(css)
 }
 
@@ -690,32 +731,48 @@ struct BlockMeta {
 }
 
 fn block_meta(name: &str) -> BlockMeta {
-    let c = theme_json::constants();
     let metadata = registry::metadata(name).unwrap_or(&Value::Null);
     let root = selector(name);
-    let has_selectors = metadata["selectors"]
+    BlockMeta {
+        selectors: get_block_selectors(metadata, &root),
+        elements: get_block_element_selectors(&root),
+        selector: root,
+    }
+}
+
+/// `WP_Theme_JSON::get_block_selectors( $block_type, $root_selector )` over
+/// the block's metadata: its selectors API map, else the root selector plus
+/// the legacy `supports.*.__experimentalSelector` feature selectors.
+pub fn get_block_selectors(metadata: &Value, root_selector: &str) -> Value {
+    if metadata["selectors"]
         .as_object()
-        .is_some_and(|m| !m.is_empty());
-    let selectors = if has_selectors {
-        metadata["selectors"].clone()
-    } else {
-        let mut map = serde_json::Map::new();
-        map.insert("root".into(), Value::String(root.clone()));
-        for (key, feature) in c["BLOCK_SUPPORT_FEATURE_LEVEL_SELECTORS"]
-            .as_object()
-            .unwrap()
-        {
-            if let Some(relative) = metadata["supports"][key]["__experimentalSelector"].as_str() {
-                map.insert(
-                    feature.as_str().unwrap().into(),
-                    serde_json::json!({"root": scope_selector(&root, relative)}),
-                );
-            }
+        .is_some_and(|m| !m.is_empty())
+    {
+        return metadata["selectors"].clone();
+    }
+    let c = theme_json::constants();
+    let mut map = serde_json::Map::new();
+    map.insert("root".into(), Value::String(root_selector.to_owned()));
+    for (key, feature) in c["BLOCK_SUPPORT_FEATURE_LEVEL_SELECTORS"]
+        .as_object()
+        .unwrap()
+    {
+        if let Some(relative) = metadata["supports"][key]["__experimentalSelector"].as_str() {
+            map.insert(
+                feature.as_str().unwrap().into(),
+                serde_json::json!({"root": scope_selector(root_selector, relative)}),
+            );
         }
-        Value::Object(map)
-    };
+    }
+    Value::Object(map)
+}
+
+/// `WP_Theme_JSON::get_block_element_selectors( $root_selector )`: each
+/// element's selector under every part of a (compound) block selector.
+pub fn get_block_element_selectors(root_selector: &str) -> serde_json::Map<String, Value> {
+    let c = theme_json::constants();
     let mut elements = serde_json::Map::new();
-    let block_selectors: Vec<&str> = root.split(',').collect();
+    let block_selectors: Vec<&str> = root_selector.split(',').collect();
     for (name, element) in c["ELEMENTS"].as_object().unwrap() {
         let element = element.as_str().unwrap();
         let mut parts = Vec::new();
@@ -728,11 +785,7 @@ fn block_meta(name: &str) -> BlockMeta {
         }
         elements.insert(name.clone(), Value::String(parts.join(",")));
     }
-    BlockMeta {
-        selector: root,
-        selectors,
-        elements,
-    }
+    elements
 }
 
 fn path_get<'a>(tree: &'a Value, path: &[String]) -> &'a Value {
@@ -792,6 +845,29 @@ fn background_image(value: Value, gradient: &Value) -> Result<Value, ThemeError>
 }
 
 /// WP_Theme_JSON::compute_style_properties for a non-root node.
+/// `WP_Theme_JSON::get_property_value( $styles, $path, $theme_json )`: the
+/// style value at `path`, `''` when unset, with a `{ "ref": "a.b" }` value
+/// replaced by the (string, or `url`-bearing) value it points to in the
+/// tree. PHP's `_doing_it_wrong` for a ref pointing at another ref has no
+/// notice channel here; the unresolved ref is kept, as in PHP.
+pub fn get_property_value(styles: &Value, path: &[String], theme_json: &Value) -> Value {
+    let mut value = path_get(styles, path).clone();
+    if value.is_null() || value == "" {
+        return Value::String(String::new());
+    }
+    if let Some(reference) = value.get("ref").filter(|_| value.is_object()) {
+        let value_path: Vec<String> = reference
+            .as_str()
+            .map(|r| r.split('.').map(str::to_owned).collect())
+            .unwrap_or_default();
+        let ref_value = path_get(theme_json, &value_path);
+        if !php_empty(ref_value) && (ref_value.is_string() || ref_value["url"].is_string()) {
+            value = ref_value.clone();
+        }
+    }
+    value
+}
+
 /// Where a WP_Theme_JSON built for a block style variation instance keeps
 /// wp_get_global_settings() (the merged settings), which PHP functions such
 /// as wp_get_typography_font_size_value fall back to. The merged tree is
@@ -818,16 +894,7 @@ fn compute_style_properties(
             .iter()
             .map(|k| k.as_str().unwrap().to_owned())
             .collect();
-        let mut value = path_get(styles, &path).clone();
-        if let Some(reference) = value.get("ref").and_then(Value::as_str) {
-            let referenced = path_get(
-                data,
-                &reference.split('.').map(str::to_owned).collect::<Vec<_>>(),
-            );
-            if !php_empty(referenced) && (referenced.is_string() || referenced["url"].is_string()) {
-                value = referenced.clone();
-            }
-        }
+        let mut value = get_property_value(styles, &path, data);
         if property == "background-image" {
             value = background_image(value, &styles["background"]["gradient"])?;
         }
@@ -944,7 +1011,7 @@ fn owned_ruleset(selector: &str, declarations: &[(String, String)]) -> String {
         .iter()
         .map(|(n, v)| (n.as_str(), v.clone()))
         .collect();
-    ruleset(selector, &borrowed)
+    to_ruleset(selector, &borrowed)
 }
 
 /// WP_Theme_JSON::process_blocks_custom_css.
@@ -1687,7 +1754,7 @@ fn block_layout_styles(
             } else {
                 format!(":where({selector}.{class}{suffix})")
             };
-            css.push_str(&ruleset(&layout_selector, &declarations));
+            css.push_str(&to_ruleset(&layout_selector, &declarations));
         }
     }
     Ok(css)
@@ -2013,6 +2080,34 @@ fn pseudo_feature_selectors(selectors: &Value, pseudo: &str) -> Value {
 }
 
 /// WP_Theme_JSON::get_styles_for_block for a non-root node.
+/// `WP_Theme_JSON::update_separator_declarations( $declarations )`: a
+/// separator with only a background color also gets it as text `color`.
+pub fn update_separator_declarations(mut declarations: Declarations) -> Declarations {
+    let mut background_color = String::new();
+    let mut border_color_matches = false;
+    let mut text_color_matches = false;
+    for (name, value) in &declarations {
+        if name == "background-color" && !php_truthy_str(&background_color) {
+            background_color = value.clone();
+        } else if name == "border-color" {
+            border_color_matches = true;
+        } else if name == "color" {
+            text_color_matches = true;
+        }
+        if php_truthy_str(&background_color) && border_color_matches && text_color_matches {
+            break;
+        }
+    }
+    if php_truthy_str(&background_color) && !border_color_matches && !text_color_matches {
+        declarations.push(("color".into(), background_color));
+    }
+    declarations
+}
+
+fn php_truthy_str(value: &str) -> bool {
+    !value.is_empty() && value != "0"
+}
+
 fn styles_for_node(meta: &StyleNode, data: &Value) -> Result<String, ThemeError> {
     let c = theme_json::constants();
     let mut node = path_get(data, &meta.path).clone();
@@ -2057,18 +2152,7 @@ fn styles_for_node(meta: &StyleNode, data: &Value) -> Result<String, ThemeError>
         false
     });
     if selector == ".wp-block-separator" {
-        let background = declarations
-            .iter()
-            .find(|(n, _)| n == "background-color")
-            .map(|(_, v)| v.clone());
-        let border = declarations.iter().any(|(n, _)| n == "border-color");
-        let color = declarations.iter().any(|(n, _)| n == "color");
-        if let Some(background) = background.filter(|b| !b.is_empty())
-            && !border
-            && !color
-        {
-            declarations.push(("color".into(), background));
-        }
+        declarations = update_separator_declarations(declarations);
     }
     let element_only = current_element.as_ref().is_some_and(|e| {
         c["ELEMENTS"][e.as_str()].as_str() == Some(selector)
@@ -2577,8 +2661,10 @@ fn variation_rules(meta: &StyleNode, data: &Value) -> Result<String, ThemeError>
     Ok(rules)
 }
 
-/// wp_resolve_block_style_variation_ref_values.
-fn resolve_variation_refs(value: &mut Value, theme_json: &Value) {
+/// `block-supports/block-style-variations.php::wp_resolve_block_style_variation_ref_values(
+/// &$variation_data, $theme_json )`: replaces `{ "ref": "a.b" }` values with
+/// the tree value they point to, dropping refs that are invalid or unresolved.
+fn wp_resolve_block_style_variation_ref_values(value: &mut Value, theme_json: &Value) {
     let Some(map) = value.as_object_mut() else {
         return;
     };
@@ -2606,7 +2692,7 @@ fn resolve_variation_refs(value: &mut Value, theme_json: &Value) {
                 }
             }
         } else {
-            resolve_variation_refs(child, theme_json);
+            wp_resolve_block_style_variation_ref_values(child, theme_json);
         }
     }
 }
@@ -2623,7 +2709,7 @@ pub fn variation_instance_styles(
     theme_json: &Value,
 ) -> Result<String, ThemeError> {
     let mut variation = variation.clone();
-    resolve_variation_refs(&mut variation, theme_json);
+    wp_resolve_block_style_variation_ref_values(&mut variation, theme_json);
     let Some(map) = variation.as_object_mut() else {
         return Ok(String::new());
     };
@@ -2673,26 +2759,33 @@ pub fn variation_instance_styles(
     // layout rules).
     let scope = format!(".is-style-{instance}");
     let mut css = String::new();
-    for mut node in style_nodes_with(&data, true)? {
-        node.selector = scope_selector(&scope, &node.selector);
-        if let Some(features) = node.selectors.as_object_mut() {
-            for value in features.values_mut() {
-                match value {
-                    Value::String(selector) => *selector = scope_selector(&scope, selector),
-                    Value::Object(subfeatures) => {
-                        for sub in subfeatures.values_mut() {
-                            if let Value::String(selector) = sub {
-                                *selector = scope_selector(&scope, selector);
-                            }
-                        }
-                    }
-                    _ => {}
-                }
-            }
-        }
+    for node in style_nodes_with(&data, true)? {
+        let node = scope_style_node_selectors(&scope, node);
         css.push_str(&styles_for_node(&node, &data)?);
     }
     Ok(css)
+}
+
+/// `WP_Theme_JSON::scope_style_node_selectors( $scope, $node )`: scopes the
+/// node selector and its feature (and subfeature) selectors.
+fn scope_style_node_selectors(scope: &str, mut node: StyleNode) -> StyleNode {
+    node.selector = scope_selector(scope, &node.selector);
+    if let Some(features) = node.selectors.as_object_mut() {
+        for value in features.values_mut() {
+            match value {
+                Value::String(selector) => *selector = scope_selector(scope, selector),
+                Value::Object(subfeatures) => {
+                    for sub in subfeatures.values_mut() {
+                        if let Value::String(selector) = sub {
+                            *selector = scope_selector(scope, selector);
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+    node
 }
 
 /// The block's duotone selector as WP_Theme_JSON::get_blocks_metadata
@@ -3796,13 +3889,126 @@ mod block_name_from_path_tests {
     #[test]
     fn follows_wordpress() {
         assert_eq!(
-            wp_get_block_name_from_theme_json_path(&path(&["styles", "blocks", "core/paragraph", "elements"])),
+            wp_get_block_name_from_theme_json_path(&path(&[
+                "styles",
+                "blocks",
+                "core/paragraph",
+                "elements"
+            ])),
             "core/paragraph"
         );
         assert_eq!(
             wp_get_block_name_from_theme_json_path(&path(&["styles", "elements", "core/button"])),
             "core/button"
         );
-        assert_eq!(wp_get_block_name_from_theme_json_path(&path(&["styles", "blocks", "x"])), "");
+        assert_eq!(
+            wp_get_block_name_from_theme_json_path(&path(&["styles", "blocks", "x"])),
+            ""
+        );
+    }
+}
+
+#[cfg(test)]
+mod theme_json_method_tests {
+    use super::*;
+    use serde_json::json;
+
+    /// Expected values from the pinned WP_Theme_JSON under PHP.
+    #[test]
+    fn rulesets_and_separator_declarations() {
+        assert_eq!(
+            to_ruleset(".a", &[("color", "red".into()), ("margin", "0".into())]),
+            ".a{color: red;margin: 0;}"
+        );
+        assert_eq!(to_ruleset(".a", &[]), "");
+        let decl = |pairs: &[(&str, &str)]| -> Declarations {
+            pairs
+                .iter()
+                .map(|(n, v)| ((*n).to_owned(), (*v).to_owned()))
+                .collect()
+        };
+        assert_eq!(
+            update_separator_declarations(decl(&[
+                ("background-color", "red"),
+                ("border-width", "1px")
+            ])),
+            decl(&[
+                ("background-color", "red"),
+                ("border-width", "1px"),
+                ("color", "red")
+            ])
+        );
+        assert_eq!(
+            update_separator_declarations(decl(&[("background-color", "red"), ("color", "blue")])),
+            decl(&[("background-color", "red"), ("color", "blue")])
+        );
+    }
+
+    #[test]
+    fn preset_classes() {
+        let settings = json!({
+            "color": {"palette": {
+                "theme": [{"slug": "primaryColor", "color": "#000"}],
+                "default": [{"slug": "black", "color": "#000"}]
+            }},
+            "typography": {"fontSizes": {"theme": [{"slug": "small", "size": "12px"}]}}
+        });
+        assert_eq!(
+            compute_preset_classes(&settings, ":root", &["default", "theme"]).unwrap(),
+            ".has-black-color{color: var(--wp--preset--color--black) !important;}.has-primary-color-color{color: var(--wp--preset--color--primary-color) !important;}.has-black-background-color{background-color: var(--wp--preset--color--black) !important;}.has-primary-color-background-color{background-color: var(--wp--preset--color--primary-color) !important;}.has-black-border-color{border-color: var(--wp--preset--color--black) !important;}.has-primary-color-border-color{border-color: var(--wp--preset--color--primary-color) !important;}.has-small-font-size{font-size: var(--wp--preset--font-size--small) !important;}"
+        );
+        let block = ".wp-block-button .wp-block-button__link";
+        assert_eq!(
+            compute_preset_classes(&settings, block, &["theme"]).unwrap(),
+            ":where(.wp-block-button .wp-block-button__link).has-primary-color-color{color: var(--wp--preset--color--primary-color) !important;}:where(.wp-block-button .wp-block-button__link).has-primary-color-background-color{background-color: var(--wp--preset--color--primary-color) !important;}:where(.wp-block-button .wp-block-button__link).has-primary-color-border-color{border-color: var(--wp--preset--color--primary-color) !important;}:where(.wp-block-button .wp-block-button__link).has-small-font-size{font-size: var(--wp--preset--font-size--small) !important;}"
+        );
+        let tree = json!({"settings": settings});
+        let nodes = json!([{"path": ["settings"], "selector": block}, {"path": ["settings"], "selector": null}]);
+        assert_eq!(
+            get_preset_classes(&tree, &nodes, &["theme"]).unwrap(),
+            compute_preset_classes(&tree["settings"], block, &["theme"]).unwrap()
+        );
+    }
+
+    #[test]
+    fn block_element_selectors() {
+        let h1 = get_block_element_selectors("h1");
+        assert_eq!(h1["h1"], "h1");
+        assert_eq!(h1["h2"], "h1 h2");
+        assert_eq!(h1["link"], "h1 a:where(:not(.wp-element-button))");
+        let compound = get_block_element_selectors(".wp-block-a, .wp-block-b");
+        assert_eq!(
+            compound["link"],
+            ".wp-block-a a:where(:not(.wp-element-button)), .wp-block-b a:where(:not(.wp-element-button))"
+        );
+        assert_eq!(
+            compound["button"],
+            ".wp-block-a .wp-element-button, .wp-block-a .wp-block-button__link, .wp-block-b .wp-element-button,  .wp-block-b .wp-block-button__link"
+        );
+        assert_eq!(compound["cite"], ".wp-block-a cite, .wp-block-b cite");
+        assert_eq!(
+            get_block_selectors(&json!({"selectors": {"root": ".x"}}), ".y"),
+            json!({"root": ".x"})
+        );
+        assert_eq!(get_block_selectors(&json!({}), ".y"), json!({"root": ".y"}));
+    }
+
+    #[test]
+    fn property_value_resolves_refs() {
+        let tree = json!({"styles": {"color": {"background": "#fff"}}});
+        let styles = json!({"color": {"text": {"ref": "styles.color.background"}, "background": {"ref": "styles.missing"}}});
+        let path = |p: &[&str]| p.iter().map(|s| (*s).to_owned()).collect::<Vec<_>>();
+        assert_eq!(
+            get_property_value(&styles, &path(&["color", "text"]), &tree),
+            json!("#fff")
+        );
+        assert_eq!(
+            get_property_value(&styles, &path(&["color", "background"]), &tree),
+            json!({"ref": "styles.missing"})
+        );
+        assert_eq!(
+            get_property_value(&styles, &path(&["color", "gradient"]), &tree),
+            json!("")
+        );
     }
 }

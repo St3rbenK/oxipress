@@ -38,12 +38,12 @@ fn int_var<C: ThemeContext>(ctx: &mut C, name: &str) -> i64 {
 }
 
 /// block_core_breadcrumbs_is_paged.
-fn is_paged<C: ThemeContext>(ctx: &mut C) -> bool {
+fn block_core_breadcrumbs_is_paged<C: ThemeContext>(ctx: &mut C) -> bool {
     int_var(ctx, "paged") > 1
 }
 
 /// block_core_breadcrumbs_create_page_number_item.
-fn page_number_item<C: ThemeContext>(ctx: &mut C, var: &str) -> Item {
+fn block_core_breadcrumbs_create_page_number_item<C: ThemeContext>(ctx: &mut C, var: &str) -> Item {
     let paged = int_var(ctx, var);
     let n = crate::comments::number_format_i18n(paged);
     if var == "cpage" {
@@ -53,7 +53,7 @@ fn page_number_item<C: ThemeContext>(ctx: &mut C, var: &str) -> Item {
 }
 
 /// block_core_breadcrumbs_create_item.
-fn create_item<C: ThemeContext>(
+fn block_core_breadcrumbs_create_item<C: ThemeContext>(
     ctx: &mut C,
     label: Vec<u8>,
     paged: bool,
@@ -67,7 +67,10 @@ fn create_item<C: ThemeContext>(
 }
 
 /// block_core_breadcrumbs_get_post_title.
-fn post_title<C: ThemeContext>(ctx: &mut C, post: &Row) -> Result<Vec<u8>, ThemeError> {
+fn block_core_breadcrumbs_get_post_title<C: ThemeContext>(
+    ctx: &mut C,
+    post: &Row,
+) -> Result<Vec<u8>, ThemeError> {
     let title = content::get_the_title(ctx, post)?;
     Ok(if title.is_empty() {
         wprs_feeds::i18n::translate(ctx, "(no title)")?.into_bytes()
@@ -113,7 +116,7 @@ fn get_term<C: ThemeContext>(
 }
 
 /// block_core_breadcrumbs_get_term_ancestors_items.
-fn term_ancestors<C: ThemeContext>(
+fn block_core_breadcrumbs_get_term_ancestors_items<C: ThemeContext>(
     ctx: &mut C,
     term_id: i64,
     taxonomy: &str,
@@ -143,7 +146,10 @@ fn term_ancestors<C: ThemeContext>(
 }
 
 /// block_core_breadcrumbs_get_archive_breadcrumbs.
-fn archive_items<C: ThemeContext>(ctx: &mut C, main: &WpQuery) -> Result<Vec<Item>, ThemeError> {
+fn block_core_breadcrumbs_get_archive_breadcrumbs<C: ThemeContext>(
+    ctx: &mut C,
+    main: &WpQuery,
+) -> Result<Vec<Item>, ThemeError> {
     let mut items = Vec::new();
     if main.flags.is_date {
         let mut year = strval(&query_var(ctx, "year"))?;
@@ -157,7 +163,7 @@ fn archive_items<C: ThemeContext>(ctx: &mut C, main: &WpQuery) -> Result<Vec<Ite
                 day = Value::String(m.iter().skip(6).take(2).copied().collect()).to_int();
             }
         }
-        let paged = is_paged(ctx);
+        let paged = block_core_breadcrumbs_is_paged(ctx);
         if Value::String(year.clone()).to_bool() {
             let year_text = String::from_utf8_lossy(&year).into_owned();
             if Value::String(month.clone()).to_bool() {
@@ -177,29 +183,43 @@ fn archive_items<C: ThemeContext>(ctx: &mut C, main: &WpQuery) -> Result<Vec<Ite
                 if day != 0 {
                     let url = permalinks::get_month_link(ctx, &year_text, month_number)?;
                     items.push(item(name.into_bytes(), Some(url)));
-                    items.push(create_item(ctx, day.to_string().into_bytes(), paged)?);
+                    items.push(block_core_breadcrumbs_create_item(
+                        ctx,
+                        day.to_string().into_bytes(),
+                        paged,
+                    )?);
                 } else {
-                    items.push(create_item(ctx, name.into_bytes(), paged)?);
+                    items.push(block_core_breadcrumbs_create_item(
+                        ctx,
+                        name.into_bytes(),
+                        paged,
+                    )?);
                 }
             } else {
-                items.push(create_item(ctx, year, paged)?);
+                items.push(block_core_breadcrumbs_create_item(ctx, year, paged)?);
             }
         }
         if paged {
-            items.push(page_number_item(ctx, "paged"));
+            items.push(block_core_breadcrumbs_create_page_number_item(ctx, "paged"));
         }
         return Ok(items);
     }
     let Some(queried) = wprs_query::wp_query::get_queried_object(ctx, main)?.0 else {
         return Ok(items);
     };
-    let paged = is_paged(ctx);
+    let paged = block_core_breadcrumbs_is_paged(ctx);
     match queried {
         QueriedObject::Term(term) => {
             let taxonomy = String::from_utf8_lossy(&content::field(&term, "taxonomy")).into_owned();
             let id = Value::String(content::field(&term, "term_id")).to_int();
-            items.extend(term_ancestors(ctx, id, &taxonomy)?);
-            items.push(create_item(ctx, content::field(&term, "name"), paged)?);
+            items.extend(block_core_breadcrumbs_get_term_ancestors_items(
+                ctx, id, &taxonomy,
+            )?);
+            items.push(block_core_breadcrumbs_create_item(
+                ctx,
+                content::field(&term, "name"),
+                paged,
+            )?);
         }
         _ if main.flags.is_post_type_archive => {
             return unsupported("breadcrumbs post type archives");
@@ -213,18 +233,18 @@ fn archive_items<C: ThemeContext>(ctx: &mut C, main: &WpQuery) -> Result<Vec<Ite
                 .into_iter()
                 .next()
                 .unwrap_or_default();
-            items.push(create_item(ctx, name, paged)?);
+            items.push(block_core_breadcrumbs_create_item(ctx, name, paged)?);
         }
         _ => {}
     }
     if paged {
-        items.push(page_number_item(ctx, "paged"));
+        items.push(block_core_breadcrumbs_create_page_number_item(ctx, "paged"));
     }
     Ok(items)
 }
 
 /// block_core_breadcrumbs_get_terms_breadcrumbs.
-fn terms_items<C: ThemeContext>(
+fn block_core_breadcrumbs_get_terms_breadcrumbs<C: ThemeContext>(
     ctx: &mut C,
     id: i64,
     post_type: &str,
@@ -252,9 +272,50 @@ fn terms_items<C: ThemeContext>(
     let mut items = Vec::new();
     if let Some((taxonomy, term)) = found {
         let term_id = Value::String(content::field(&term, "term_id")).to_int();
-        items.extend(term_ancestors(ctx, term_id, taxonomy)?);
+        items.extend(block_core_breadcrumbs_get_term_ancestors_items(
+            ctx, term_id, taxonomy,
+        )?);
         let url = permalinks::get_term_link(ctx, &term)?;
         items.push(item(content::field(&term, "name"), Some(url)));
+    }
+    Ok(items)
+}
+
+/// block_core_breadcrumbs_get_hierarchical_post_type_breadcrumbs: the
+/// post's ancestors (outermost first) as linked items.
+fn block_core_breadcrumbs_get_hierarchical_post_type_breadcrumbs<C: ThemeContext>(
+    ctx: &mut C,
+    target: i64,
+) -> Result<Vec<Item>, ThemeError> {
+    let mut items = Vec::new();
+    // get_post_ancestors( $post_id ), outermost first.
+    let mut ancestors = Vec::new();
+    if let Some(start) = load_post(ctx, target)? {
+        let first = parent(&start);
+        if first != 0 && first != target {
+            ancestors.push(first);
+            let mut id = first;
+            while let Some(ancestor) = load_post(ctx, id)? {
+                let next = parent(&ancestor);
+                if next == 0 || next == target || ancestors.contains(&next) {
+                    break;
+                }
+                id = next;
+                ancestors.push(id);
+            }
+        }
+    }
+    for ancestor in ancestors.into_iter().rev() {
+        let Some(row) = load_post(ctx, ancestor)? else {
+            return unsupported("breadcrumbs ancestor that does not load");
+        };
+        let label = block_core_breadcrumbs_get_post_title(ctx, &row)?;
+        let url = content::get_permalink(ctx, &row)?;
+        items.push(Item {
+            label,
+            url: Some(url),
+            allow_html: true,
+        });
     }
     Ok(items)
 }
@@ -325,48 +386,22 @@ fn singular_items<C: ThemeContext>(
         let home = permalinks::untrailingslashit(content::home_url(ctx, b"")?);
         if !link.is_empty() && home != permalinks::untrailingslashit(link.clone()) {
             let label = match &posts_page {
-                Some(page) => post_title(ctx, page)?,
+                Some(page) => block_core_breadcrumbs_get_post_title(ctx, page)?,
                 None => b"Posts".to_vec(),
             };
             items.push(item(label, Some(link)));
         }
     }
     if !show_terms {
-        // get_post_ancestors( $post_id ), outermost first.
-        let mut ancestors = Vec::new();
-        if let Some(start) = load_post(ctx, target)? {
-            let first = parent(&start);
-            if first != 0 && first != target {
-                ancestors.push(first);
-                let mut id = first;
-                while let Some(ancestor) = load_post(ctx, id)? {
-                    let next = parent(&ancestor);
-                    if next == 0 || next == target || ancestors.contains(&next) {
-                        break;
-                    }
-                    id = next;
-                    ancestors.push(id);
-                }
-            }
-        }
-        for ancestor in ancestors.into_iter().rev() {
-            let Some(row) = load_post(ctx, ancestor)? else {
-                return unsupported("breadcrumbs ancestor that does not load");
-            };
-            let label = post_title(ctx, &row)?;
-            let url = content::get_permalink(ctx, &row)?;
-            items.push(Item {
-                label,
-                url: Some(url),
-                allow_html: true,
-            });
-        }
+        items.extend(block_core_breadcrumbs_get_hierarchical_post_type_breadcrumbs(ctx, target)?);
     } else {
-        items.extend(terms_items(ctx, target, &post_type)?);
+        items.extend(block_core_breadcrumbs_get_terms_breadcrumbs(
+            ctx, target, &post_type,
+        )?);
     }
     let cpage = int_var(ctx, "cpage") > 1;
     let paged = int_var(ctx, "page") > 1 || cpage;
-    let title = post_title(ctx, &post)?;
+    let title = block_core_breadcrumbs_get_post_title(ctx, &post)?;
     if paged {
         let url = content::get_permalink(ctx, &post)?;
         items.push(Item {
@@ -374,7 +409,10 @@ fn singular_items<C: ThemeContext>(
             url: Some(url),
             allow_html: true,
         });
-        items.push(page_number_item(ctx, if cpage { "cpage" } else { "page" }));
+        items.push(block_core_breadcrumbs_create_page_number_item(
+            ctx,
+            if cpage { "cpage" } else { "page" },
+        ));
     } else {
         items.push(Item {
             label: title,
@@ -404,28 +442,28 @@ pub fn render<C: ThemeContext>(ctx: &mut C, block: &Block) -> Result<Vec<u8>, Th
             let home = content::home_url(ctx, b"/")?;
             items.push(item(home_label, Some(home)));
         } else {
-            let paged = is_paged(ctx);
-            items.push(create_item(ctx, home_label, paged)?);
+            let paged = block_core_breadcrumbs_is_paged(ctx);
+            items.push(block_core_breadcrumbs_create_item(ctx, home_label, paged)?);
         }
     }
     if is_home {
         if page_for_posts.to_bool() {
             let label = match load_post(ctx, page_for_posts.to_int())? {
-                Some(page) => post_title(ctx, &page)?,
+                Some(page) => block_core_breadcrumbs_get_post_title(ctx, &page)?,
                 None => return unsupported("breadcrumbs with a missing page_for_posts"),
             };
-            let paged = is_paged(ctx);
-            items.push(create_item(ctx, label, paged)?);
+            let paged = block_core_breadcrumbs_is_paged(ctx);
+            items.push(block_core_breadcrumbs_create_item(ctx, label, paged)?);
         }
-        if is_paged(ctx) {
-            items.push(page_number_item(ctx, "paged"));
+        if block_core_breadcrumbs_is_paged(ctx) {
+            items.push(block_core_breadcrumbs_create_page_number_item(ctx, "paged"));
         }
     } else if front {
         if int_var(ctx, "page") > 1 {
-            items.push(page_number_item(ctx, "page"));
+            items.push(block_core_breadcrumbs_create_page_number_item(ctx, "page"));
         }
     } else if main.flags.is_search {
-        let paged = is_paged(ctx);
+        let paged = block_core_breadcrumbs_is_paged(ctx);
         // get_search_query(): esc_attr of the filtered `s` query var.
         let search = match query_var(ctx, "s") {
             Value::String(s) => s,
@@ -441,15 +479,15 @@ pub fn render<C: ThemeContext>(ctx: &mut C, block: &Block) -> Result<Vec<u8>, Th
         let tpl = wprs_feeds::i18n::translate(ctx, "Search results for: \"%s\"")?;
         let label =
             wprs_feeds::i18n::sprintf_str(&tpl, &[&String::from_utf8_lossy(&trimmed)]).into_bytes();
-        items.push(create_item(ctx, label, paged)?);
+        items.push(block_core_breadcrumbs_create_item(ctx, label, paged)?);
         if paged {
-            items.push(page_number_item(ctx, "paged"));
+            items.push(block_core_breadcrumbs_create_page_number_item(ctx, "paged"));
         }
     } else if main.flags.is_404 {
         let not_found = wprs_feeds::i18n::translate(ctx, "Page not found")?.into_bytes();
         items.push(item(not_found, None));
     } else if main.flags.is_archive {
-        items.extend(archive_items(ctx, &main)?);
+        items.extend(block_core_breadcrumbs_get_archive_breadcrumbs(ctx, &main)?);
     } else {
         match singular_items(ctx, &attrs, &page_for_posts)? {
             Some(found) => items.extend(found),

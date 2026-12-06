@@ -236,6 +236,101 @@ pub(crate) fn wrapper_with_aria<C: ThemeContext>(
     wrapper_attributes(ctx, block, extra, b"", aria)
 }
 
+/// `block-supports/align.php::wp_apply_alignment_support( $block_type,
+/// $block_attributes )`: the `align{$align}` class. Attributes reach the
+/// supports schema-validated, so `align` is a string when present.
+pub(crate) fn wp_apply_alignment_support(
+    block_type: Option<&registry::BlockType>,
+    block: &Block,
+) -> Option<Vec<u8>> {
+    if !registry::block_has_support(block_type, &["align"], false) {
+        return None;
+    }
+    string(block, "align").map(|align| [b"align".as_slice(), &align].concat())
+}
+
+/// `block-supports/custom-classname.php::wp_apply_custom_classname_support(
+/// $block_type, $block_attributes )`: the `className` attribute as a class.
+pub(crate) fn wp_apply_custom_classname_support(
+    block_type: Option<&registry::BlockType>,
+    block: &Block,
+) -> Option<Vec<u8>> {
+    if !registry::block_has_support(block_type, &["customClassName"], true) {
+        return None;
+    }
+    string(block, "className")
+}
+
+/// `block-supports/generated-classname.php::wp_get_block_default_classname(
+/// $block_name )`: `wp-block-{name}` with `/` as `-` and a leading `core-`
+/// dropped, through the `block_default_classname` filter.
+pub(crate) fn wp_get_block_default_classname<C: ThemeContext>(
+    ctx: &mut C,
+    block_name: &[u8],
+) -> Value {
+    let dashed: Vec<u8> = block_name
+        .iter()
+        .map(|&b| if b == b'/' { b'-' } else { b })
+        .collect();
+    let short = dashed.strip_prefix(b"core-").unwrap_or(&dashed);
+    let classname = [b"wp-block-".as_slice(), short].concat();
+    if !ctx.hooks().observes_filter("block_default_classname") {
+        ctx.hooks()
+            .record_unobserved_filter("block_default_classname");
+        return Value::String(classname);
+    }
+    apply_filters(
+        ctx,
+        "block_default_classname",
+        Value::String(classname),
+        &[Value::String(block_name.to_vec())],
+    )
+}
+
+/// `block-supports/generated-classname.php::wp_apply_generated_classname_support(
+/// $block_type )`: the block's default class name, when truthy.
+pub(crate) fn wp_apply_generated_classname_support<C: ThemeContext>(
+    ctx: &mut C,
+    block_type: Option<&registry::BlockType>,
+    block_name: &[u8],
+) -> Result<Option<Vec<u8>>, ThemeError> {
+    if !registry::block_has_support(block_type, &["className"], true) {
+        return Ok(None);
+    }
+    match wp_get_block_default_classname(ctx, block_name) {
+        Value::String(s) if !s.is_empty() && s != b"0" => Ok(Some(s)),
+        Value::String(_) | Value::Null | Value::Bool(false) => Ok(None),
+        _ => unsupported("block_default_classname coercion"),
+    }
+}
+
+/// `block-supports/anchor.php::wp_apply_anchor_support( $block_type,
+/// $block_attributes )`: a non-empty string `anchor` as the element `id`.
+pub(crate) fn wp_apply_anchor_support(
+    block_type: Option<&registry::BlockType>,
+    block: &Block,
+) -> Option<Vec<u8>> {
+    if !registry::block_has_support(block_type, &["anchor"], false) {
+        return None;
+    }
+    string(block, "anchor").filter(|anchor| !anchor.is_empty())
+}
+
+/// `block-supports/aria-label.php::wp_apply_aria_label_support( $block_type,
+/// $block_attributes )`: the `ariaLabel` attribute as `aria-label`, unless
+/// the block skips its serialization.
+pub(crate) fn wp_apply_aria_label_support(
+    block_type: Option<&registry::BlockType>,
+    block: &Block,
+) -> Option<Vec<u8>> {
+    if !registry::block_has_support(block_type, &["ariaLabel"], false)
+        || registry::should_skip_serialization(block_type, "ariaLabel", None)
+    {
+        return None;
+    }
+    string(block, "ariaLabel")
+}
+
 /// get_block_wrapper_attributes( array( 'class' => $extra, 'style' =>
 /// $extra_style, 'aria-label' => $aria ) ).
 pub(crate) fn wrapper_attributes<C: ThemeContext>(
@@ -267,40 +362,9 @@ pub(crate) fn wrapper_attributes<C: ThemeContext>(
     if !extra.is_empty() {
         class_parts.push(extra.to_vec());
     }
-    if !attrs_empty {
-        if registry::block_has_support(block_type, &["align"], false)
-            && let Some(align) = string(block, "align")
-        {
-            class_parts.push([b"align".as_slice(), &align].concat());
-        }
-        if registry::block_has_support(block_type, &["customClassName"], true)
-            && let Some(class) = string(block, "className")
-        {
-            class_parts.push(class);
-        }
-    }
-    if registry::block_has_support(block_type, &["className"], true) {
-        let short = name.strip_prefix(b"core/").unwrap_or(name);
-        let mut generated = Vec::with_capacity(9 + short.len());
-        generated.extend_from_slice(b"wp-block-");
-        generated.extend_from_slice(short);
-        if !ctx.hooks().observes_filter("block_default_classname") {
-            ctx.hooks()
-                .record_unobserved_filter("block_default_classname");
-            class_parts.push(generated);
-        } else {
-            match apply_filters(
-                ctx,
-                "block_default_classname",
-                Value::String(generated),
-                &[Value::String(name.to_vec())],
-            ) {
-                Value::String(s) if !s.is_empty() => class_parts.push(s),
-                Value::String(_) | Value::Null | Value::Bool(false) => (),
-                _ => return unsupported("block_default_classname coercion"),
-            }
-        }
-    }
+    class_parts.extend(wp_apply_alignment_support(block_type, block));
+    class_parts.extend(wp_apply_custom_classname_support(block_type, block));
+    class_parts.extend(wp_apply_generated_classname_support(ctx, block_type, name)?);
     for class in [colors.class, typography.class, border.class] {
         if !class.is_empty() {
             class_parts.push(class);
@@ -375,23 +439,13 @@ pub(crate) fn wrapper_attributes<C: ThemeContext>(
     out.extend_from_slice(b"class=\"");
     out.extend_from_slice(&escaped_classes);
     out.push(b'"');
-    if !attrs_empty
-        && registry::block_has_support(block_type, &["anchor"], false)
-        && let Some(anchor) = string(block, "anchor")
-    {
+    if let Some(anchor) = wp_apply_anchor_support(block_type, block) {
         let escaped_anchor = escaped(ctx, &anchor)?;
         out.extend_from_slice(b" id=\"");
         out.extend_from_slice(&escaped_anchor);
         out.push(b'"');
     }
-    let stored_aria = if !attrs_empty
-        && registry::block_has_support(block_type, &["ariaLabel"], false)
-        && !registry::should_skip_serialization(block_type, "ariaLabel", None)
-    {
-        string(block, "ariaLabel")
-    } else {
-        None
-    };
+    let stored_aria = wp_apply_aria_label_support(block_type, block);
     if let Some(aria) = aria
         .filter(|aria| !aria.is_empty())
         .or(stored_aria.as_deref())
@@ -435,6 +489,69 @@ pub(crate) fn wrap(tag: &str, attrs: &[u8], content: &[u8]) -> Vec<u8> {
         b">",
     ]
     .concat()
+}
+
+/// `blocks/image.php::block_core_image_extract_empty_figcaption_element()`
+/// (a method of the render callback's anonymous tag processor class), with
+/// the processor on a `FIGCAPTION` opener: skips comments, and when the next
+/// token closes the figcaption returns the (start, length) span of the empty
+/// element, else `None`.
+fn block_core_image_extract_empty_figcaption_element(
+    processor: &mut wprs_html::tag_processor::TagProcessor,
+) -> Option<(usize, usize)> {
+    let opener = processor.current_token_span();
+    while processor.next_token() && processor.get_token_name().as_deref() == Some(b"#comment") {}
+    if processor.get_tag().as_deref() != Some(b"FIGCAPTION") || !processor.is_tag_closer() {
+        return None;
+    }
+    let ((start, _), (closer_start, closer_length)) = (opener?, processor.current_token_span()?);
+    Some((start, closer_start + closer_length - start))
+}
+
+/// `blocks/image.php::block_core_image_get_lightbox_settings( $block )`: the
+/// block's `lightbox` attribute, else `wp_get_global_settings( array(
+/// 'lightbox' ), array( 'block_name' => 'core/image' ) )`, falling back to
+/// the top-level `lightbox` setting. A classic theme reads the 'theme'
+/// origin (core and theme supports, no user styles), where neither key
+/// carries `enabled`: `None` there. Global settings come back as a PHP
+/// array of their `enabled` and `allowEditing` keys.
+fn block_core_image_get_lightbox_settings<C: ThemeContext>(
+    ctx: &mut C,
+    block: &Block,
+) -> Result<Option<Value>, ThemeError> {
+    match attribute(block, &["lightbox"]) {
+        Some(Value::Null) | None => {}
+        Some(settings) => return Ok(Some(settings.clone())),
+    }
+    if crate::classic::loaded(ctx).is_some() {
+        return Ok(None);
+    }
+    let data = crate::global_styles::data(ctx)?;
+    let settings = &data["settings"];
+    let block_level = &settings["blocks"]["core/image"]["lightbox"];
+    let lightbox = if !block_level.is_null() {
+        block_level
+    } else if !settings["lightbox"].is_null() {
+        &settings["lightbox"]
+    } else {
+        // The whole settings tree: `enabled` is a top-level setting key
+        // only in a theme that defines one.
+        settings
+    };
+    let mut out = wprs_php::PhpArray::new();
+    if let Some(enabled) = lightbox.get("enabled") {
+        out.insert(
+            wprs_php::Key::from_bytes(b"enabled".to_vec()),
+            Value::from_json(enabled.clone()),
+        );
+    }
+    if let Some(allow) = lightbox.get("allowEditing") {
+        out.insert(
+            wprs_php::Key::from_bytes(b"allowEditing".to_vec()),
+            Value::from_json(allow.clone()),
+        );
+    }
+    Ok(Some(Value::Array(out)))
 }
 
 pub fn render<C: ThemeContext>(
@@ -649,22 +766,7 @@ pub fn render<C: ThemeContext>(
             if processor.next_tag(Some(&figcaption))
                 && attribute(block, &["caption"]).is_none_or(|c| !c.to_bool())
             {
-                // block_core_image_extract_empty_figcaption_element: skip
-                // comments; only a directly following closer is empty. The
-                // span is taken from the bookmarks before the queued <img>
-                // updates are applied, and is cut from the updated output as
-                // image.php does.
-                let opener = processor.current_token_span();
-                while processor.next_token()
-                    && processor.get_token_name().as_deref() == Some(b"#comment")
-                {}
-                if processor.get_tag().as_deref() == Some(b"FIGCAPTION")
-                    && processor.is_tag_closer()
-                    && let (Some((start, _)), Some((closer_start, closer_length))) =
-                        (opener, processor.current_token_span())
-                {
-                    figcaption_span = Some((start, closer_start + closer_length - start));
-                }
+                figcaption_span = block_core_image_extract_empty_figcaption_element(&mut processor);
             }
             // block_core_image_get_lightbox_settings: the block's `lightbox`
             // attribute, else the theme's settings. The lightbox renders
@@ -674,50 +776,21 @@ pub fn render<C: ThemeContext>(
                 Some(Value::String(d)) => d != b"none",
                 Some(_) => true,
             };
-            match attribute(block, &["lightbox"]) {
-                Some(Value::Array(settings)) => {
-                    let enabled = settings.get(&wprs_php::Key::from_bytes(b"enabled".to_vec()));
-                    // add_filter / remove_filter( 'render_block_core/image',
-                    // 'block_core_image_render_lightbox', 15 ).
-                    let lightbox = matches!(enabled, Some(Value::Bool(true))) && !linked;
-                    if lightbox {
-                        crate::script_modules::enqueue(ctx, "@wordpress/block-library/image/view");
-                    }
-                    ctx.theme_state().lightbox_filter = lightbox;
-                }
-                Some(Value::Null) | None => {
-                    // wp_get_global_settings( array( 'lightbox' ), array(
-                    // 'block_name' => 'core/image' ) ): the block-level value,
-                    // else the whole settings tree, whose top-level
-                    // `lightbox` is then read. A classic theme reads the
-                    // 'theme' origin (core and theme supports, no user
-                    // styles), where neither key carries `enabled`.
-                    let enabled = if crate::classic::loaded(ctx).is_some() {
-                        false
-                    } else {
-                        let data = crate::global_styles::data(ctx)?;
-                        let settings = &data["settings"];
-                        let block_level = &settings["blocks"]["core/image"]["lightbox"];
-                        let lightbox = if !block_level.is_null() {
-                            block_level
-                        } else if !settings["lightbox"].is_null() {
-                            &settings["lightbox"]
-                        } else {
-                            // The whole settings tree: `enabled` is a
-                            // top-level setting key only in a theme that
-                            // defines one.
-                            settings
-                        };
-                        lightbox["enabled"] == serde_json::Value::Bool(true)
-                    };
-                    let lightbox = enabled && !linked;
-                    if lightbox {
-                        crate::script_modules::enqueue(ctx, "@wordpress/block-library/image/view");
-                    }
-                    ctx.theme_state().lightbox_filter = lightbox;
-                }
+            let enabled = match block_core_image_get_lightbox_settings(ctx, block)? {
+                Some(Value::Array(settings)) => matches!(
+                    settings.get(&wprs_php::Key::from_bytes(b"enabled".to_vec())),
+                    Some(Value::Bool(true))
+                ),
+                None | Some(Value::Null) => false,
                 Some(_) => return unsupported("non-array image lightbox attributes"),
+            };
+            // add_filter / remove_filter( 'render_block_core/image',
+            // 'block_core_image_render_lightbox', 15 ).
+            let lightbox = enabled && !linked;
+            if lightbox {
+                crate::script_modules::enqueue(ctx, "@wordpress/block-library/image/view");
             }
+            ctx.theme_state().lightbox_filter = lightbox;
             let output = processor.get_updated_html();
             match figcaption_span {
                 // substr( $output, 0, $start ) . substr( $output, $start + $length ).
