@@ -906,6 +906,29 @@ impl WpRestAttachmentsController {
         args
     }
 
+    /// `WP_REST_Attachments_Controller::get_edit_media_item_args()`: the
+    /// `/media/{id}/edit` route's `src`, `modifiers` and legacy crop/rotation
+    /// arguments, plus the `caption`, `description`, `title`, `post` and
+    /// `alt_text` update arguments that rest_get_endpoint_args_for_schema()
+    /// derives from the item schema (WP_REST_Server::EDITABLE) when present.
+    pub fn get_edit_media_item_args<C: RestContext>(
+        &mut self,
+        ctx: &mut C,
+    ) -> Result<PhpArray, RestError> {
+        let mut args = edit_media_item_base_args();
+        let schema = self.get_item_schema(ctx)?;
+        let update_item_args = crate::rest_misc::rest_get_endpoint_args_for_schema(&schema, false);
+        for name in ["caption", "description", "title", "post", "alt_text"] {
+            if let Some(arg) = update_item_args
+                .get(&key(name))
+                .filter(|v| !matches!(v, Value::Null))
+            {
+                args.insert(key(name), arg.clone());
+            }
+        }
+        Ok(args)
+    }
+
     /// Validates the `url` argument callback registered by `get_endpoint_args_for_item_schema`.
     pub fn validate_url_arg<C: RestContext>(&self, ctx: &mut C, url: &str) -> Value {
         if wprs_http_client::validate::wp_http_validate_url(ctx, url).is_none() {
@@ -2958,5 +2981,164 @@ impl WpRestAttachmentsController {
         let mut resp_req = PhpArray::new();
         put(&mut resp_req, "context", text("edit"));
         self.prepare_item_for_response(ctx, attachment_id, &resp_req, uploads_basedir)
+    }
+}
+
+/// The literal part of get_edit_media_item_args() (before the update
+/// arguments taken from the item schema).
+fn edit_media_item_base_args() -> PhpArray {
+    let flip = serde_json::json!({
+        "title": "Flip",
+        "properties": {
+            "type": {"description": "Flip type.", "type": "string", "enum": ["flip"]},
+            "args": {
+                "description": "Flip arguments.",
+                "type": "object",
+                "required": ["flip"],
+                "properties": {
+                    "flip": {
+                        "description": "Flip direction.",
+                        "type": "object",
+                        "required": ["horizontal", "vertical"],
+                        "properties": {
+                            "horizontal": {
+                                "description": "Whether to flip in the horizontal direction.",
+                                "type": "boolean"
+                            },
+                            "vertical": {
+                                "description": "Whether to flip in the vertical direction.",
+                                "type": "boolean"
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    });
+    let rotation = serde_json::json!({
+        "title": "Rotation",
+        "properties": {
+            "type": {"description": "Rotation type.", "type": "string", "enum": ["rotate"]},
+            "args": {
+                "description": "Rotation arguments.",
+                "type": "object",
+                "required": ["angle"],
+                "properties": {
+                    "angle": {
+                        "description": "Angle to rotate clockwise in degrees.",
+                        "type": "number"
+                    }
+                }
+            }
+        }
+    });
+    let crop = serde_json::json!({
+        "title": "Crop",
+        "properties": {
+            "type": {"description": "Crop type.", "type": "string", "enum": ["crop"]},
+            "args": {
+                "description": "Crop arguments.",
+                "type": "object",
+                "required": ["left", "top", "width", "height"],
+                "properties": {
+                    "left": {
+                        "description": "Horizontal position from the left to begin the crop as a percentage of the image width.",
+                        "type": "number"
+                    },
+                    "top": {
+                        "description": "Vertical position from the top to begin the crop as a percentage of the image height.",
+                        "type": "number"
+                    },
+                    "width": {
+                        "description": "Width of the crop as a percentage of the image width.",
+                        "type": "number"
+                    },
+                    "height": {
+                        "description": "Height of the crop as a percentage of the image height.",
+                        "type": "number"
+                    }
+                }
+            }
+        }
+    });
+    let percentage = |description: &str| {
+        serde_json::json!({
+            "description": description,
+            "type": "number",
+            "minimum": 0,
+            "maximum": 100
+        })
+    };
+    let args = serde_json::json!({
+        "src": {
+            "description": "URL to the edited image file.",
+            "type": "string",
+            "format": "uri",
+            "required": true
+        },
+        // The `modifiers` param takes precedence over the older format.
+        "modifiers": {
+            "description": "Array of image edits.",
+            "type": "array",
+            "minItems": 1,
+            "items": {
+                "description": "Image edit.",
+                "type": "object",
+                "required": ["type", "args"],
+                "oneOf": [flip, rotation, crop]
+            }
+        },
+        "rotation": {
+            "description": "The amount to rotate the image clockwise in degrees. DEPRECATED: Use `modifiers` instead.",
+            "type": "integer",
+            "minimum": 0,
+            "exclusiveMinimum": true,
+            "maximum": 360,
+            "exclusiveMaximum": true
+        },
+        "x": percentage("As a percentage of the image, the x position to start the crop from. DEPRECATED: Use `modifiers` instead."),
+        "y": percentage("As a percentage of the image, the y position to start the crop from. DEPRECATED: Use `modifiers` instead."),
+        "width": percentage("As a percentage of the image, the width to crop the image to. DEPRECATED: Use `modifiers` instead."),
+        "height": percentage("As a percentage of the image, the height to crop the image to. DEPRECATED: Use `modifiers` instead.")
+    });
+    match Value::from_json(args) {
+        Value::Array(args) => args,
+        _ => unreachable!("a JSON object"),
+    }
+}
+
+#[cfg(test)]
+mod edit_media_item_args_tests {
+    use super::*;
+
+    /// The literal arguments match the pinned WordPress route index for the
+    /// edit route (get_data_for_route adds `required: false` to optional ones).
+    #[test]
+    fn base_args_match_pinned_route_data() {
+        let entry = crate::index::route_entry(r"/wp/v2/media/(?P<id>[\d]+)/edit")
+            .expect("pinned edit route");
+        let pinned = entry["endpoints"][0]["args"].as_object().expect("args");
+        let base = edit_media_item_base_args();
+        let names: Vec<String> = base
+            .iter()
+            .map(|(k, _)| String::from_utf8_lossy(&match k {
+                Key::String(s) => s.clone(),
+                Key::Int(n) => n.to_string().into_bytes(),
+            })
+            .into_owned())
+            .collect();
+        let pinned_names: Vec<&String> = pinned.keys().take(names.len()).collect();
+        assert_eq!(names.iter().collect::<Vec<_>>(), pinned_names);
+        for name in &names {
+            let mut expected = pinned[name].clone();
+            if expected["required"] == serde_json::Value::Bool(false) {
+                expected.as_object_mut().unwrap().remove("required");
+            }
+            assert_eq!(
+                base.get(&key(name)).cloned().unwrap(),
+                Value::from_json(expected),
+                "{name}"
+            );
+        }
     }
 }

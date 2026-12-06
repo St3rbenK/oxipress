@@ -339,8 +339,50 @@ fn add_image<C: RestContext>(
     Ok(())
 }
 
+/// `rest_add_application_passwords_to_index()`: when
+/// wp_is_application_passwords_available(), the index's
+/// `authentication.application-passwords.endpoints.authorization` is
+/// admin_url( 'authorize-application.php' ).
+pub(crate) fn rest_add_application_passwords_to_index<C: RestContext>(
+    ctx: &mut C,
+    data: &mut PhpArray,
+) -> Result<(), RestError> {
+    if !crate::application_passwords::available(ctx)? {
+        return Ok(());
+    }
+    let siteurl = match wprs_options::get(ctx, "siteurl", None)? {
+        Value::String(s) => String::from_utf8_lossy(&s).trim_end_matches('/').to_owned(),
+        _ => String::new(),
+    };
+    let auth_url = format!("{siteurl}/wp-admin/authorize-application.php");
+    let mut authentication = match data.get(&key("authentication")) {
+        Some(Value::Array(existing)) => existing.clone(),
+        _ => PhpArray::new(),
+    };
+    authentication.insert(
+        key("application-passwords"),
+        assoc(vec![(
+            "endpoints",
+            assoc(vec![("authorization", text(auth_url.as_bytes()))]),
+        )]),
+    );
+    data.insert(key("authentication"), Value::Array(authentication));
+    Ok(())
+}
+
+/// `WP_REST_Server::add_site_logo_to_index()`: the custom_logo theme mod
+/// through add_image_to_index as `site_logo`.
+fn add_site_logo_to_index<C: RestContext>(
+    ctx: &mut C,
+    data: &mut PhpArray,
+    links: &mut crate::Links,
+) -> Result<(), RestError> {
+    let site_logo_id = site_logo_id(ctx)?;
+    add_image(ctx, data, links, site_logo_id, "site_logo")
+}
+
 /// WP_REST_Server::add_site_icon_to_index.
-fn add_site_icon<C: RestContext>(
+fn add_site_icon_to_index<C: RestContext>(
     ctx: &mut C,
     data: &mut PhpArray,
     links: &mut crate::Links,
@@ -416,24 +458,9 @@ pub(crate) fn get_index<C: RestContext>(ctx: &mut C, q: &Query) -> Outcome {
                 .collect(),
         ),
     );
-    // rest_add_application_passwords_to_index adds the authorization endpoint
-    // when wp_is_application_passwords_available() is true.
-    let mut authentication = PhpArray::new();
-    if crate::application_passwords::available(ctx)? {
-        let siteurl = match wprs_options::get(ctx, "siteurl", None)? {
-            Value::String(s) => String::from_utf8_lossy(&s).trim_end_matches('/').to_owned(),
-            _ => String::new(),
-        };
-        let auth_url = format!("{siteurl}/wp-admin/authorize-application.php");
-        authentication.insert(
-            key("application-passwords"),
-            assoc(vec![(
-                "endpoints",
-                assoc(vec![("authorization", text(auth_url.as_bytes()))]),
-            )]),
-        );
-    }
-    data.insert(key("authentication"), Value::Array(authentication));
+    data.insert(key("authentication"), Value::Array(PhpArray::new()));
+    // The core rest_index filter (default-filters.php).
+    rest_add_application_passwords_to_index(ctx, &mut data)?;
     let routes = data_for_routes(ctx, None)?;
     data.insert(key("routes"), routes);
     // Media processing settings for users who can upload files.
@@ -509,17 +536,15 @@ pub(crate) fn get_index<C: RestContext>(ctx: &mut C, q: &Query) -> Outcome {
                 Vec::new(),
             );
         }
-        let logo = site_logo_id(ctx)?;
-        add_image(ctx, &mut data, &mut response_links, logo, "site_logo")?;
-        add_site_icon(ctx, &mut data, &mut response_links)?;
+        add_site_logo_to_index(ctx, &mut data, &mut response_links)?;
+        add_site_icon_to_index(ctx, &mut data, &mut response_links)?;
     } else {
         // The image links stay even when `_fields` does not name `_links`.
         if field_included(b"site_logo", &fields) {
-            let logo = site_logo_id(ctx)?;
-            add_image(ctx, &mut data, &mut response_links, logo, "site_logo")?;
+            add_site_logo_to_index(ctx, &mut data, &mut response_links)?;
         }
         if field_included(b"site_icon", &fields) || field_included(b"site_icon_url", &fields) {
-            add_site_icon(ctx, &mut data, &mut response_links)?;
+            add_site_icon_to_index(ctx, &mut data, &mut response_links)?;
         }
     }
     let mut response = RestResponse::new(Value::Array(data));

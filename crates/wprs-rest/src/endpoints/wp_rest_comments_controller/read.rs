@@ -370,7 +370,7 @@ pub(crate) fn prepare_item_in<C: RestContext>(
     let link = comment_link(ctx, comment)?;
     let kind = comment_type(ctx, comment)?;
     let avatars = match avatar_email(ctx, comment, &kind)? {
-        Some(email) => crate::users::avatar_urls(ctx, &email)?,
+        Some(email) => crate::users::rest_get_avatar_urls(ctx, &email)?,
         None => {
             for name in [
                 "rest_avatar_sizes",
@@ -973,13 +973,28 @@ pub(crate) fn interned(message: String) -> &'static str {
     leaked
 }
 
+/// `WP_REST_Comments_Controller::normalize_query_param()`: the
+/// WP_Comment_Query orderby key for a REST `orderby` value (`id` =>
+/// `comment_ID`, `post` => `comment_post_ID`, `include` => `comment__in`,
+/// anything else prefixed with `comment_`).
+fn normalize_query_param(query_param: &[u8]) -> Vec<u8> {
+    let prefix = b"comment_";
+    match query_param {
+        b"id" => [prefix.as_slice(), b"ID"].concat(),
+        b"post" => [prefix.as_slice(), b"post_ID"].concat(),
+        b"parent" => [prefix.as_slice(), b"parent"].concat(),
+        b"include" => b"comment__in".to_vec(),
+        other => [prefix.as_slice(), other].concat(),
+    }
+}
+
 /// WP_Comment_Query::get_comment_ids' ORDER BY for one REST orderby value
 /// (normalize_query_param) and order.
 fn comment_orderby(prefix: &str, orderby: &[u8], order: &str, include: &[i64]) -> String {
     let comments = format!("{prefix}comments");
-    let (parsed, by_id) = match orderby {
-        b"id" => (format!("{comments}.comment_ID {order}"), true),
-        b"include" => (
+    let (parsed, by_id) = match normalize_query_param(orderby).as_slice() {
+        b"comment_ID" => (format!("{comments}.comment_ID {order}"), true),
+        b"comment__in" => (
             format!(
                 "FIELD( {comments}.comment_ID, {} )",
                 include
@@ -990,10 +1005,10 @@ fn comment_orderby(prefix: &str, orderby: &[u8], order: &str, include: &[i64]) -
             ),
             true,
         ),
-        b"post" => (format!("{comments}.comment_post_ID {order}"), false),
-        b"parent" => (format!("{comments}.comment_parent {order}"), false),
-        b"type" => (format!("{comments}.comment_type {order}"), false),
-        b"date" => (format!("{comments}.comment_date {order}"), false),
+        b"comment_post_ID" => (format!("{comments}.comment_post_ID {order}"), false),
+        b"comment_parent" => (format!("{comments}.comment_parent {order}"), false),
+        b"comment_type" => (format!("{comments}.comment_type {order}"), false),
+        b"comment_date" => (format!("{comments}.comment_date {order}"), false),
         _ => (format!("{comments}.comment_date_gmt {order}"), false),
     };
     if by_id {
@@ -1275,4 +1290,24 @@ pub(crate) fn permissions<C: RestContext>() -> Vec<crate::handlers::Permission<C
             write_permission(ctx, c.matched, c.args, true)
         }),
     ]
+}
+
+#[cfg(test)]
+mod normalize_query_param_tests {
+    use super::normalize_query_param;
+
+    #[test]
+    fn maps_rest_orderby_to_comment_query_keys() {
+        for (param, expected) in [
+            ("id", "comment_ID"),
+            ("post", "comment_post_ID"),
+            ("parent", "comment_parent"),
+            ("include", "comment__in"),
+            ("date", "comment_date"),
+            ("date_gmt", "comment_date_gmt"),
+            ("type", "comment_type"),
+        ] {
+            assert_eq!(normalize_query_param(param.as_bytes()), expected.as_bytes());
+        }
+    }
 }

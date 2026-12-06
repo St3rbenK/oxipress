@@ -351,13 +351,22 @@ fn default_status(ty: &PostType) -> &'static [u8] {
     if ty.media { b"inherit" } else { b"publish" }
 }
 
-pub(crate) fn sanitize_statuses<C: RestContext>(
+/// `WP_REST_Posts_Controller::sanitize_post_statuses()` (the `status`
+/// collection parameter's sanitize_callback) over the request's parsed
+/// statuses: any status other than the collection default needs the post
+/// type's edit_posts capability, or read_private_posts for `private`. The
+/// statuses' enum validation (rest_validate_request_arg) runs with the other
+/// collection parameters.
+pub(crate) fn sanitize_post_statuses<C: RestContext>(
     ctx: &mut C,
     ty: &PostType,
     q: &crate::params::Query,
 ) -> Result<Result<(), RestErrorResponse>, RestError> {
     for status in q.statuses.iter().flatten() {
-        if status == default_status(ty) || crate::can(ctx, create_cap(ty), &[])? {
+        if status == default_status(ty) {
+            continue;
+        }
+        if crate::can(ctx, type_cap(ty, "edit_posts")?.as_bytes(), &[])? {
             continue;
         }
         if status == b"private"
@@ -401,20 +410,20 @@ pub(crate) fn write_permission<C: RestContext>(
         return Ok(Err(invalid_id()));
     };
     let id = post_id(&post);
-    let (cap, code, message): (&[u8], _, _) = if delete {
+    let (allowed, code, message) = if delete {
         (
-            b"delete_post",
+            check_delete_permission(ctx, &post)?,
             "rest_cannot_delete",
             "Sorry, you are not allowed to delete this post.",
         )
     } else {
         (
-            b"edit_post",
+            crate::can(ctx, b"edit_post", &[Value::Int(id)])?,
             "rest_cannot_edit",
             "Sorry, you are not allowed to edit this post.",
         )
     };
-    if crate::can(ctx, cap, &[Value::Int(id)])? {
+    if allowed {
         return Ok(Ok(()));
     }
     Ok(Err(RestErrorResponse {
@@ -422,6 +431,13 @@ pub(crate) fn write_permission<C: RestContext>(
         message,
         status: crate::auth_required_code(ctx),
     }))
+}
+
+/// `WP_REST_Posts_Controller::check_delete_permission()`:
+/// current_user_can( 'delete_post', $post->ID ). The post comes from a
+/// REST-registered post type's route, so check_is_post_type_allowed holds.
+fn check_delete_permission<C: RestContext>(ctx: &mut C, post: &Row) -> Result<bool, RestError> {
+    crate::can(ctx, b"delete_post", &[Value::Int(post_id(post))])
 }
 
 fn invalid_id() -> RestErrorResponse {
@@ -2010,7 +2026,7 @@ pub(crate) fn status_validator<C: RestContext>(
     ty: &PostType,
     v: &crate::handlers::Validate<'_>,
 ) -> Result<Option<RestResponse>, RestError> {
-    let Err(error) = sanitize_statuses(ctx, ty, v.query)? else {
+    let Err(error) = sanitize_post_statuses(ctx, ty, v.query)? else {
         return Ok(None);
     };
     let mut response = RestResponse::new(assoc(vec![

@@ -179,12 +179,20 @@ fn avatar_url<C: RestContext>(ctx: &mut C, email: &[u8], size: i64) -> Result<Ve
     add_query_arg(ctx, &args, base.as_bytes())
 }
 
-/// rest_get_avatar_urls.
-/// rest_get_avatar_urls for the email address get_avatar_data resolves.
-pub(crate) fn avatar_urls<C: RestContext>(ctx: &mut C, email: &[u8]) -> Result<Value, RestError> {
-    require_unhooked(ctx, "rest_avatar_sizes")?;
+/// `rest_get_avatar_urls( $id_or_email )` for the email address
+/// get_avatar_data resolves: get_avatar_url() for each rest_get_avatar_sizes()
+/// size, keyed by size.
+pub(crate) fn rest_get_avatar_urls<C: RestContext>(
+    ctx: &mut C,
+    email: &[u8],
+) -> Result<Value, RestError> {
+    let sizes = match crate::rest_misc::rest_get_avatar_sizes(ctx) {
+        Value::Array(sizes) => sizes,
+        _ => return unsupported("non-array rest_avatar_sizes"),
+    };
     let mut urls = PhpArray::new();
-    for size in [24, 48, 96] {
+    for (_, size) in sizes.iter() {
+        let size = size.to_int();
         let url = avatar_url(ctx, email, size)?;
         urls.insert(Key::Int(size), text(&url));
     }
@@ -237,7 +245,7 @@ fn prepare_item<C: RestContext>(ctx: &mut C, user: &Row) -> Result<RestResponse,
         ("description", text(&description(ctx, id)?)),
         ("link", text(&author_posts_url(ctx, id, &nicename)?)),
         ("slug", text(&nicename)),
-        ("avatar_urls", avatar_urls(ctx, &field(user, "user_email"))?),
+        ("avatar_urls", rest_get_avatar_urls(ctx, &field(user, "user_email"))?),
         // The only registered user meta (wp_persisted_preferences) is edit-context.
         ("meta", list(Vec::new())),
     ]);
@@ -750,7 +758,7 @@ pub(crate) fn prepare_item_edit<C: RestContext>(
         ("registered_date", text(registered.as_bytes())),
         ("capabilities", object_of(caps_user.allcaps)),
         ("extra_capabilities", object_of(caps_user.caps)),
-        ("avatar_urls", avatar_urls(ctx, &field(user, "user_email"))?),
+        ("avatar_urls", rest_get_avatar_urls(ctx, &field(user, "user_email"))?),
         ("meta", assoc(vec![("persisted_preferences", preferences)])),
     ]);
     let mut response = RestResponse::new(data);

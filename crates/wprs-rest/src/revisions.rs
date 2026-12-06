@@ -170,10 +170,38 @@ fn prepare<C: RestContext + 'static>(
     q: &crate::params::Query,
     autosave: bool,
 ) -> Result<RestResponse, RestError> {
+    // $GLOBALS['post'] = $post, restored after the response is built.
     let previous = ctx.feed_state().post.replace(revision.clone());
     let response = prepare_revision(ctx, ty, revision, q, autosave);
-    ctx.feed_state().post = previous;
+    restore_post_data(ctx, previous);
     response
+}
+
+/// `WP_REST_Revisions_Controller::restore_post_data()`: the previous global
+/// post comes back; without one, wp_reset_postdata() (which sets up the main
+/// query's post, if it has one) and the global post is cleared.
+fn restore_post_data<C: RestContext>(ctx: &mut C, previous_post: Option<Row>) {
+    if let Some(previous_post) = previous_post {
+        ctx.feed_state().post = Some(previous_post);
+        return;
+    }
+    if let Some(main) = wprs_theme::ThemeContext::theme_state(ctx).main.clone() {
+        wprs_theme::query_loop::wp_reset_postdata(ctx, &main, None);
+    }
+    ctx.feed_state().post = None;
+}
+
+/// `WP_REST_Revisions_Controller::prepare_excerpt_response()`: the excerpt
+/// through the_excerpt filters, '' when the result is empty().
+fn prepare_excerpt_response<C: RestContext>(
+    ctx: &mut C,
+    excerpt: &[u8],
+) -> Result<Vec<u8>, RestError> {
+    let excerpt = content::the_excerpt(ctx, excerpt)?;
+    if excerpt.is_empty() || excerpt == b"0" {
+        return Ok(Vec::new());
+    }
+    Ok(excerpt)
 }
 
 fn prepare_revision<C: RestContext + 'static>(
@@ -246,7 +274,7 @@ fn prepare_revision<C: RestContext + 'static>(
                 "guid" => apply_filters(ctx, "get_the_guid", text(&raw), &[Value::Int(id)]),
                 "title" => text(&content::get_the_title(ctx, revision)?),
                 "content" => text(&content::the_content(ctx, &raw)?),
-                _ => text(&content::the_excerpt(ctx, &raw)?),
+                _ => text(&prepare_excerpt_response(ctx, &raw)?),
             };
             data.push(("rendered", rendered));
         }

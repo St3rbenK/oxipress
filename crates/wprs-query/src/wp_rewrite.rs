@@ -833,27 +833,9 @@ impl Rewrite {
         let mut rules = Rules::default();
         let mut top = Rules::default();
         let add = |r: &mut Rules, k: String, v: String| r.set(k, v);
-        // rest_api_register_rewrites, then WP_Sitemaps::register_rewrites.
-        add(
-            &mut top,
-            "^wp-json/?$".into(),
-            format!("{index}?rest_route=/"),
-        );
-        add(
-            &mut top,
-            "^wp-json/(.*)?".into(),
-            format!("{index}?rest_route=/$matches[1]"),
-        );
-        add(
-            &mut top,
-            format!("^{index}/wp-json/?$"),
-            format!("{index}?rest_route=/"),
-        );
-        add(
-            &mut top,
-            format!("^{index}/wp-json/(.*)?"),
-            format!("{index}?rest_route=/$matches[1]"),
-        );
+        // rest_api_register_rewrites (rest_get_url_prefix() without
+        // rest_url_prefix callbacks), then WP_Sitemaps::register_rewrites.
+        rest_api_register_rewrites(&mut top, index, "wp-json");
         add(
             &mut top,
             r"^wp-sitemap\.xml$".into(),
@@ -1192,9 +1174,53 @@ impl Matcher {
     }
 }
 
+/// `rest_api_register_rewrites()`: the four top rewrite rules
+/// (add_rewrite_rule( ..., 'top' )) routing `<prefix>/...` and
+/// `<index>/<prefix>/...` to `index.php?rest_route=/...`, where `index` is
+/// `$wp_rewrite->index` and `prefix` is rest_get_url_prefix().
+pub fn rest_api_register_rewrites(top: &mut Rules, index: &str, prefix: &str) {
+    top.set(format!("^{prefix}/?$"), format!("{index}?rest_route=/"));
+    top.set(
+        format!("^{prefix}/(.*)?"),
+        format!("{index}?rest_route=/$matches[1]"),
+    );
+    top.set(
+        format!("^{index}/{prefix}/?$"),
+        format!("{index}?rest_route=/"),
+    );
+    top.set(
+        format!("^{index}/{prefix}/(.*)?"),
+        format!("{index}?rest_route=/$matches[1]"),
+    );
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn rest_api_register_rewrites_adds_four_top_rules() {
+        let mut top = Rules::default();
+        rest_api_register_rewrites(&mut top, "index.php", "wp-json");
+        assert_eq!(
+            top.0,
+            vec![
+                ("^wp-json/?$".to_string(), "index.php?rest_route=/".to_string()),
+                (
+                    "^wp-json/(.*)?".to_string(),
+                    "index.php?rest_route=/$matches[1]".to_string()
+                ),
+                (
+                    "^index.php/wp-json/?$".to_string(),
+                    "index.php?rest_route=/".to_string()
+                ),
+                (
+                    "^index.php/wp-json/(.*)?".to_string(),
+                    "index.php?rest_route=/$matches[1]".to_string()
+                ),
+            ]
+        );
+    }
 
     #[test]
     fn matcher_reuses_patterns_without_caching_subjects_or_growth() {
