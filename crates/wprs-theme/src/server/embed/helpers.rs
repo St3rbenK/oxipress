@@ -323,6 +323,23 @@ pub struct Handler {
     pub callback: HandlerCallback,
 }
 
+/// embed.php::wp_embed_register_handler( $id, $regex, $callback, $priority ):
+/// `$wp_embed->register_handler()`.
+pub fn wp_embed_register_handler(
+    wp_embed: &mut WpEmbed,
+    id: &[u8],
+    regex: &[u8],
+    callback: HandlerCallback,
+    priority: i64,
+) {
+    wp_embed.register_handler(id, regex, callback, priority);
+}
+
+/// embed.php::wp_embed_unregister_handler( $id, $priority ).
+pub fn wp_embed_unregister_handler(wp_embed: &mut WpEmbed, id: &[u8], priority: i64) {
+    wp_embed.unregister_handler(id, priority);
+}
+
 #[derive(Debug, Default)]
 pub struct WpEmbed {
     /// `$handlers[ $priority ][ $id ]`

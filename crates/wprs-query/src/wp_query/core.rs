@@ -1269,18 +1269,9 @@ impl WpQuery {
                     .iter()
                     .filter(|t| !t.exclude_from_search)
                 {
-                    // get_taxonomies_for_attachments: object types `attachment`
-                    // or `attachment:*`; get_object_taxonomies otherwise.
+                    // get_object_taxonomies, or get_taxonomies_for_attachments for attachments.
                     let object_taxonomies: Vec<&str> = if t.name == "attachment" {
-                        registry::TAXONOMIES
-                            .iter()
-                            .filter(|x| {
-                                x.object_type
-                                    .iter()
-                                    .any(|o| *o == "attachment" || o.starts_with("attachment:"))
-                            })
-                            .map(|x| x.name)
-                            .collect()
+                        registry::get_taxonomies_for_attachments()
                     } else {
                         registry::object_taxonomies(t.name)
                     };

@@ -1271,7 +1271,7 @@ pub(crate) fn ajax_erase(
     let (mut removed, mut retained) = (false, false);
     for comment in &comments {
         let id = int(&field(comment, "comment_ID"));
-        let ip = anonymize_ip(&field(comment, "comment_author_IP"))?;
+        let ip = wp_privacy_anonymize_data(b"ip", &field(comment, "comment_author_IP"))?;
         let anonymized: [(&str, Vec<u8>); 6] = [
             ("comment_agent", Vec::new()),
             ("comment_author", b"Anonymous".to_vec()),
@@ -1388,6 +1388,20 @@ fn erasure_fulfillment_notification(ctx: &mut Ctx, id: i64) -> Result<()> {
         wprs_rest::mark_user_request_user_notified(ctx, id).map_err(rest)?;
     }
     Ok(())
+}
+
+/// functions.php::wp_privacy_anonymize_data( $type, $data ) with the
+/// `wp_privacy_anonymize_data` filter unhooked (callers require it).
+fn wp_privacy_anonymize_data(kind: &[u8], data: &[u8]) -> Result<Vec<u8>> {
+    Ok(match kind {
+        b"email" => b"deleted@site.invalid".to_vec(),
+        b"url" => b"https://site.invalid".to_vec(),
+        b"ip" => anonymize_ip(data)?,
+        b"date" => b"0000-00-00 00:00:00".to_vec(),
+        b"text" => b"[deleted]".to_vec(),
+        b"longtext" => b"This content was deleted by the author.".to_vec(),
+        _ => Vec::new(),
+    })
 }
 
 /// functions.php::wp_privacy_anonymize_ip( $ip ): IPv4 keeps three octets,

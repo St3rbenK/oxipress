@@ -119,23 +119,32 @@ fn maybe_add_fetchpriority_high_attr<C: FeedContext>(
     if existing.is_some() && !is_str(existing, b"auto") {
         if is_str(existing, b"high") {
             loading_attrs.insert(key("fetchpriority"), text(b"high"));
-            ctx.feed_state().media.high_priority_element = false;
+            wp_high_priority_element_flag(ctx, Some(false));
         }
         return Ok(loading_attrs);
     }
     if is_str(loading_attrs.get(&key("loading")), b"lazy") {
         return Ok(loading_attrs);
     }
-    if !ctx.feed_state().media.high_priority_element {
+    if !wp_high_priority_element_flag(ctx, None) {
         return Ok(loading_attrs);
     }
     if min_priority_img_pixels(ctx)? <= pixels(attr)? {
         if !is_str(existing, b"auto") {
             loading_attrs.insert(key("fetchpriority"), text(b"high"));
         }
-        ctx.feed_state().media.high_priority_element = false;
+        wp_high_priority_element_flag(ctx, Some(false));
     }
     Ok(loading_attrs)
+}
+
+/// media.php::wp_high_priority_element_flag( $value ): sets the request's flag
+/// when given a bool and returns it.
+pub fn wp_high_priority_element_flag<C: FeedContext>(ctx: &mut C, value: Option<bool>) -> bool {
+    if let Some(value) = value {
+        ctx.feed_state().media.high_priority_element = value;
+    }
+    ctx.feed_state().media.high_priority_element
 }
 
 fn finish<C: FeedContext>(

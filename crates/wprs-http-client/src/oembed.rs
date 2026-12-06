@@ -367,6 +367,28 @@ pub fn oembed_data_to_php(data: &OEmbedData) -> Value {
     Value::Array(arr)
 }
 
+/// embed.php::wp_oembed_add_provider( $format, $provider, $regex ): on the live
+/// `WP_oEmbed` once plugins have loaded (`oembed` is `Some`), else queued for
+/// the next one built.
+pub fn wp_oembed_add_provider(oembed: Option<&mut WpOEmbed>, format: &str, provider: &str, regex: bool) {
+    match oembed {
+        Some(oembed) => oembed.add_provider(format, provider, regex),
+        None => WpOEmbed::add_provider_early(format, provider, regex),
+    }
+}
+
+/// embed.php::wp_oembed_remove_provider( $format ): true when the live `WP_oEmbed`
+/// had it; before plugins load the removal is queued and false returned.
+pub fn wp_oembed_remove_provider(oembed: Option<&mut WpOEmbed>, format: &str) -> bool {
+    match oembed {
+        Some(oembed) => oembed.remove_provider(format),
+        None => {
+            WpOEmbed::remove_provider_early(format);
+            false
+        }
+    }
+}
+
 impl WpOEmbed {
     /// `WP_oEmbed::_add_provider_early( $format, $provider, $regex = false )`.
     pub fn add_provider_early(format: &str, provider: &str, regex: bool) {

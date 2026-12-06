@@ -191,6 +191,20 @@ pub fn object_taxonomies(post_type: &str) -> Vec<&'static str> {
         .collect()
 }
 
+/// media.php::get_taxonomies_for_attachments( 'names' ): taxonomies registered
+/// for `attachment` or an `attachment:<mime>` object type.
+pub fn get_taxonomies_for_attachments() -> Vec<&'static str> {
+    TAXONOMIES
+        .iter()
+        .filter(|t| {
+            t.object_type
+                .iter()
+                .any(|o| *o == "attachment" || o.starts_with("attachment:"))
+        })
+        .map(|t| t.name)
+        .collect()
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct PostStatus {
     pub name: &'static str,

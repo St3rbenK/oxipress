@@ -275,35 +275,35 @@ pub fn register_defaults<C: ThemeContext + 'static>(ctx: &mut C) {
         "wp_enqueue_scripts",
         "wp_enqueue_global_styles",
         10,
-        enqueue_global_styles,
+        wp_enqueue_global_styles,
     );
     add(
         ctx,
         "wp_footer",
         "wp_enqueue_global_styles",
         1,
-        enqueue_global_styles,
+        wp_enqueue_global_styles,
     );
     add(
         ctx,
         "wp_enqueue_scripts",
         "wp_enqueue_stored_styles",
         10,
-        enqueue_stored_styles,
+        wp_enqueue_stored_styles,
     );
     add(
         ctx,
         "wp_footer",
         "wp_enqueue_stored_styles",
         1,
-        enqueue_stored_styles,
+        wp_enqueue_stored_styles,
     );
     add(
         ctx,
         "wp_head",
         "wp_enqueue_img_auto_sizes_contain_css_fix",
         0,
-        enqueue_img_auto_sizes_contain_css_fix,
+        wp_enqueue_img_auto_sizes_contain_css_fix,
     );
     add(
         ctx,
@@ -368,7 +368,7 @@ pub fn register_defaults<C: ThemeContext + 'static>(ctx: &mut C) {
         10,
         oembed_add_discovery_links,
     );
-    add(ctx, "wp_head", "wp_oembed_add_host_js", 10, noop);
+    add(ctx, "wp_head", "wp_oembed_add_host_js", 10, wp_oembed_add_host_js);
     add(
         ctx,
         "wp_enqueue_scripts",
@@ -1274,7 +1274,13 @@ fn print_font_faces<C: ThemeContext>(ctx: &mut C) -> Result<(), ThemeError> {
     Ok(())
 }
 
-fn enqueue_img_auto_sizes_contain_css_fix<C: ThemeContext>(ctx: &mut C) -> Result<(), ThemeError> {
+/// embed.php::wp_oembed_add_host_js(): empty since 5.9.0; the wp-embed script is
+/// enqueued by wp_maybe_enqueue_oembed_host_js() when content holds a post embed.
+fn wp_oembed_add_host_js<C: ThemeContext>(_ctx: &mut C) -> Result<(), ThemeError> {
+    Ok(())
+}
+
+fn wp_enqueue_img_auto_sizes_contain_css_fix<C: ThemeContext>(ctx: &mut C) -> Result<(), ThemeError> {
     let Value::Int(priority) =
         ctx.hooks()
             .has("wp_head", Some("wp_print_auto_sizes_contain_css_fix"), None)
@@ -1433,7 +1439,7 @@ fn enqueue_registered_block_scripts_and_styles<C: ThemeContext>(
     Ok(())
 }
 
-fn enqueue_global_styles<C: ThemeContext>(ctx: &mut C) -> Result<(), ThemeError> {
+fn wp_enqueue_global_styles<C: ThemeContext>(ctx: &mut C) -> Result<(), ThemeError> {
     let on_demand = assets_on_demand(ctx)?;
     if doing(ctx, "wp_footer") && !on_demand {
         return Ok(());
@@ -1479,7 +1485,7 @@ fn enqueue_global_styles<C: ThemeContext>(ctx: &mut C) -> Result<(), ThemeError>
     Ok(())
 }
 
-fn enqueue_stored_styles<C: ThemeContext>(ctx: &mut C) -> Result<(), ThemeError> {
+fn wp_enqueue_stored_styles<C: ThemeContext>(ctx: &mut C) -> Result<(), ThemeError> {
     if doing(ctx, "wp_enqueue_scripts") {
         return Ok(());
     }

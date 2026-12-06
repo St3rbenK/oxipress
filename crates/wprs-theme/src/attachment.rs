@@ -686,6 +686,15 @@ fn numeric(value: &Value) -> Option<i64> {
     }
 }
 
+/// media.php::_wp_post_thumbnail_class_filter( $attr ): appends ` wp-post-image`
+/// to a string `class`.
+fn _wp_post_thumbnail_class_filter(attrs: &mut PhpArray) {
+    if let Some(Value::String(class)) = attrs.get(&key("class")) {
+        let class = [class.as_slice(), b" wp-post-image"].concat();
+        attrs.insert(key("class"), text(&class));
+    }
+}
+
 /// wp_get_attachment_image( $id, $size, false, $attr ) with PHP-typed
 /// attribute values (`'loading' => false` omits the attribute). With
 /// `post_thumbnail`, _wp_post_thumbnail_class_filter (which
@@ -1192,10 +1201,8 @@ fn image_tag<C: ThemeContext>(
     let Value::Array(mut attrs) = filtered else {
         return unsupported("non-array wp_get_attachment_image_attributes results");
     };
-    // _wp_post_thumbnail_class_filter.
-    if post_thumbnail && let Some(Value::String(class)) = attrs.get(&key("class")) {
-        let class = [class.as_slice(), b" wp-post-image"].concat();
-        attrs.insert(key("class"), text(&class));
+    if post_thumbnail {
+        _wp_post_thumbnail_class_filter(&mut attrs);
     }
     if let Some(w) = attrs.get(&key("width")).and_then(numeric) {
         width = w.abs();

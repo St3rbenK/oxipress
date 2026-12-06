@@ -104,7 +104,7 @@ pub fn src_get_dimensions(src: &[u8], meta: &ImageMeta) -> Option<(i64, i64)> {
 }
 
 /// wp_image_matches_ratio.
-pub fn matches_ratio(
+pub fn wp_image_matches_ratio(
     source_width: i64,
     source_height: i64,
     target_width: i64,
@@ -207,7 +207,7 @@ pub fn calculate_srcset(
         if width > max_width && !is_src {
             continue;
         }
-        if matches_ratio(image_width, image_height, width, height) {
+        if wp_image_matches_ratio(image_width, image_height, width, height) {
             let url = [base.as_slice(), &file].concat();
             if is_src {
                 sources.retain(|(w, _)| *w != width);

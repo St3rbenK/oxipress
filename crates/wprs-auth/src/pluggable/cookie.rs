@@ -551,17 +551,9 @@ pub fn determine_current_user_grace_scheme<C: AuthContext + SessionStore>(
             None
         }
     };
-    let (cookie_uid, grace_used) = if let Some(found) = user {
-        found
-    } else {
-        let logged_in = logged_in_cookie.filter(|c| !c.is_empty() && *c != b"0");
-        match logged_in {
-            Some(cookie) if !is_admin => {
-                validate_auth_cookie(ctx, cookie, "logged_in", grace)?.unwrap_or((0, false))
-            }
-            _ => (0, false),
-        }
-    };
+    let (cookie_uid, grace_used) =
+        wp_validate_logged_in_cookie(ctx, user, logged_in_cookie, is_admin, grace)?
+            .unwrap_or((0, false));
     if ctx
         .hooks()
         .has("determine_current_user", None, None)
@@ -576,6 +568,26 @@ pub fn determine_current_user_grace_scheme<C: AuthContext + SessionStore>(
         return Ok((filtered.to_int().max(0) as u64, grace_used));
     }
     Ok((cookie_uid, grace_used))
+}
+
+/// user.php::wp_validate_logged_in_cookie( $user_id ): an already determined user
+/// wins; otherwise, outside the blog and network admin, the LOGGED_IN_COOKIE is
+/// validated with the `logged_in` scheme. Returns the user ID and whether the
+/// grace period was used.
+pub fn wp_validate_logged_in_cookie<C: AuthContext + SessionStore>(
+    ctx: &mut C,
+    user: Option<(u64, bool)>,
+    logged_in_cookie: Option<&[u8]>,
+    is_admin: bool,
+    grace: bool,
+) -> Result<Option<(u64, bool)>, AuthError> {
+    if user.is_some() {
+        return Ok(user);
+    }
+    match logged_in_cookie.filter(|c| !c.is_empty() && *c != b"0") {
+        Some(cookie) if !is_admin => validate_auth_cookie(ctx, cookie, "logged_in", grace),
+        _ => Ok(None),
+    }
 }
 
 /// wp_get_session_token from the logged-in cookie.

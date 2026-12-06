@@ -838,3 +838,38 @@ pub fn wp_sanitize_script_attributes<C: HookContext>(
     }
     out
 }
+
+// Deprecated functions whose body is only `_deprecated_function()`.
+macro_rules! deprecated_only {
+    ($($(#[$doc:meta])* $name:ident, $php:literal, $version:literal, $replacement:literal;)*) => {
+        $(
+            $(#[$doc])*
+            pub fn $name<C: HookContext>(ctx: &mut C) {
+                crate::deprecated_function(ctx, $php.as_bytes(), $version.as_bytes(), $replacement.as_bytes(), false);
+            }
+        )*
+    };
+}
+
+deprecated_only! {
+    /// `deprecated.php::_get_post_ancestors( &$post )`: deprecated since 3.5.0.
+    _get_post_ancestors, "_get_post_ancestors", "3.5.0", "";
+    /// `deprecated.php::block_core_file_ensure_interactivity_dependency()`.
+    block_core_file_ensure_interactivity_dependency, "block_core_file_ensure_interactivity_dependency", "6.5.0", "wp_register_script_module";
+    /// `deprecated.php::block_core_image_ensure_interactivity_dependency()`.
+    block_core_image_ensure_interactivity_dependency, "block_core_image_ensure_interactivity_dependency", "6.5.0", "wp_register_script_module";
+    /// `deprecated.php::block_core_query_ensure_interactivity_dependency()`.
+    block_core_query_ensure_interactivity_dependency, "block_core_query_ensure_interactivity_dependency", "6.5.0", "wp_register_script_module";
+    /// `deprecated.php::comments_popup_script()`: deprecated since 4.5.0.
+    comments_popup_script, "comments_popup_script", "4.5.0", "";
+    /// `deprecated.php::links_popup_script( ... )`: deprecated since 2.1.0.
+    links_popup_script, "links_popup_script", "2.1.0", "";
+    /// `deprecated.php::preview_theme()`: deprecated since 4.3.0.
+    preview_theme, "preview_theme", "4.3.0", "";
+    /// `deprecated.php::wlwmanifest_link()`: deprecated since 6.3.0.
+    wlwmanifest_link, "wlwmanifest_link", "6.3.0", "";
+    /// `deprecated.php::wp_add_iframed_editor_assets_html()`: deprecated since 6.0.0.
+    wp_add_iframed_editor_assets_html, "wp_add_iframed_editor_assets_html", "6.0.0", "";
+    /// `deprecated.php::wp_unregister_GLOBALS()`: deprecated since 5.5.0.
+    wp_unregister_globals, "wp_unregister_GLOBALS", "5.5.0", "";
+}

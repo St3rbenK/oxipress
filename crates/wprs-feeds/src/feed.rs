@@ -2032,7 +2032,12 @@ fn staticize_emoji_cb<C: FeedContext>(ctx: &mut C, a: &[Value]) -> Result<Value,
     }
 }
 fn oembed_feed_cb<C: FeedContext>(_: &mut C, a: &[Value]) -> Result<Value, FeedError> {
-    let mut p = wprs_html::tag_processor::TagProcessor::new(arg(a));
+    Ok(text(&_oembed_filter_feed_content(&arg(a))))
+}
+
+/// embed.php::_oembed_filter_feed_content: drops `style` from post-embed iframes.
+pub fn _oembed_filter_feed_content(content: &[u8]) -> Vec<u8> {
+    let mut p = wprs_html::tag_processor::TagProcessor::new(content.to_vec());
     let query = wprs_html::tag_processor::Query {
         tag_name: Some(b"iframe".to_vec()),
         ..Default::default()
@@ -2042,7 +2047,7 @@ fn oembed_feed_cb<C: FeedContext>(_: &mut C, a: &[Value]) -> Result<Value, FeedE
             p.remove_attribute(b"style");
         }
     }
-    Ok(text(&p.get_updated_html()))
+    p.get_updated_html()
 }
 
 /// formatting.php::wp_trim_excerpt for an empty raw excerpt.

@@ -451,7 +451,7 @@ fn export_wp(ctx: &mut Ctx, args: &Args) -> Result<Vec<u8>> {
     out.extend(b"</pubDate>\n\t<language>");
     out.extend(bloginfo(ctx, "language")?);
     out.extend(b"</language>\n\t<wp:wxr_version>1.2</wp:wxr_version>\n\t<wp:base_site_url>");
-    out.extend(&url);
+    out.extend(wxr_site_url(ctx)?);
     out.extend(b"</wp:base_site_url>\n\t<wp:base_blog_url>");
     out.extend(&url);
     out.extend(b"</wp:base_blog_url>\n\n\t");
@@ -481,13 +481,8 @@ fn export_wp(ctx: &mut Ctx, args: &Args) -> Result<Vec<u8>> {
         }));
         out.extend(b"</wp:category_parent>\n\t\t");
         named(&mut out, "wp:cat_name", &term_name(c), "");
-        named(
-            &mut out,
-            "wp:category_description",
-            &field(c, "description"),
-            "",
-        );
-        term_meta(ctx, c, &mut out)?;
+        wxr_category_description(&mut out, c);
+        wxr_term_meta(ctx, c, &mut out)?;
         out.extend(b"\t</wp:category>\n\t");
     }
     out.push(b'\t');
@@ -501,9 +496,9 @@ fn export_wp(ctx: &mut Ctx, args: &Args) -> Result<Vec<u8>> {
         );
         out.extend(cdata(&field(t, "slug")));
         out.extend(b"</wp:tag_slug>\n\t\t");
-        named(&mut out, "wp:tag_name", &term_name(t), "");
-        named(&mut out, "wp:tag_description", &field(t, "description"), "");
-        term_meta(ctx, t, &mut out)?;
+        wxr_tag_name(&mut out, t);
+        wxr_tag_description(&mut out, t);
+        wxr_term_meta(ctx, t, &mut out)?;
         out.extend(b"\t</wp:tag>\n\t");
     }
     out.push(b'\t');
@@ -526,14 +521,9 @@ fn export_wp(ctx: &mut Ctx, args: &Args) -> Result<Vec<u8>> {
             Vec::new()
         }));
         out.extend(b"</wp:term_parent>\n\t\t");
-        named(&mut out, "wp:term_name", &term_name(t), "");
-        named(
-            &mut out,
-            "wp:term_description",
-            &field(t, "description"),
-            "\t\t",
-        );
-        term_meta(ctx, t, &mut out)?;
+        wxr_term_name(&mut out, t);
+        wxr_term_description(&mut out, t);
+        wxr_term_meta(ctx, t, &mut out)?;
         out.extend(b"\t</wp:term>\n\t");
     }
     out.push(b'\t');
@@ -639,6 +629,44 @@ fn named(out: &mut Vec<u8>, tag: &str, value: &[u8], indent: &str) {
     out.extend(format!("</{tag}>\n").into_bytes());
 }
 
+/// wxr_site_url(): network_home_url() on multisite, else get_bloginfo_rss( 'url' ).
+fn wxr_site_url(ctx: &mut Ctx) -> Result<Vec<u8>> {
+    if wprs_auth::capabilities::CapabilityContext::is_multisite(ctx) {
+        return Ok(super::multisite_ops::network_home_url(ctx, "").into_bytes());
+    }
+    wprs_feeds::rss2::get_bloginfo_rss(ctx, "url").map_err(|e| e.to_string())
+}
+
+/// wxr_category_description( $category ).
+fn wxr_category_description(out: &mut Vec<u8>, category: &Row) {
+    named(out, "wp:category_description", &field(category, "description"), "");
+}
+
+/// wxr_tag_name( $tag ).
+fn wxr_tag_name(out: &mut Vec<u8>, tag: &Row) {
+    named(out, "wp:tag_name", &term_name(tag), "");
+}
+
+/// wxr_tag_description( $tag ).
+fn wxr_tag_description(out: &mut Vec<u8>, tag: &Row) {
+    named(out, "wp:tag_description", &field(tag, "description"), "");
+}
+
+/// wxr_term_name( $term ).
+fn wxr_term_name(out: &mut Vec<u8>, term: &Row) {
+    named(out, "wp:term_name", &term_name(term), "");
+}
+
+/// wxr_term_description( $term ).
+fn wxr_term_description(out: &mut Vec<u8>, term: &Row) {
+    named(out, "wp:term_description", &field(term, "description"), "\t\t");
+}
+
+/// wxr_filter_postmeta( $return_me, $meta_key ): skips `_edit_lock`.
+fn wxr_filter_postmeta(return_me: bool, meta_key: &[u8]) -> bool {
+    return_me || meta_key == b"_edit_lock"
+}
+
 /// Categories and terms with no child before its parent.
 fn parents_first(mut pending: Vec<Row>) -> Result<Vec<Row>> {
     let mut done: Vec<Row> = Vec::new();
@@ -661,7 +689,9 @@ fn parents_first(mut pending: Vec<Row>) -> Result<Vec<Row>> {
     Ok(done)
 }
 
-fn term_meta(ctx: &mut Ctx, term: &Row, out: &mut Vec<u8>) -> Result<()> {
+/// wxr_term_meta( $term ): the term's meta rows (wxr_export_skip_termmeta has no
+/// callbacks; export_wp() refuses to run when it does).
+fn wxr_term_meta(ctx: &mut Ctx, term: &Row, out: &mut Vec<u8>) -> Result<()> {
     let p = ctx.table_prefix();
     for meta in rows(
         ctx,
@@ -853,7 +883,7 @@ fn item(ctx: &mut Ctx, post: &Row, stickies: &[i64], out: &mut Vec<u8>) -> Resul
         ctx,
         &format!("SELECT * FROM {p}postmeta WHERE post_id = {id}"),
     )? {
-        if field(&meta, "meta_key") == b"_edit_lock" {
+        if wxr_filter_postmeta(false, &field(&meta, "meta_key")) {
             continue;
         }
         out.extend(b"\t\t<wp:postmeta>\n\t\t<wp:meta_key>");
