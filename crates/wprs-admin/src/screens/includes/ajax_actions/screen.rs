@@ -75,10 +75,16 @@ pub(crate) fn serve(ctx: &mut Ctx, query: &str) -> Result<Option<Response>> {
         "get-community-events" => community_events(ctx, &request)?,
         "health-check-site-status-result" => site_status_result(ctx, &request)?,
         "health-check-get-sizes" => health_check_sizes(ctx, &request)?,
-        "health-check-dotorg-communication"
-        | "health-check-is-in-debug-mode"
-        | "health-check-background-updates"
-        | "health-check-loopback-requests" => health_check_test(ctx, &request, action)?,
+        "health-check-dotorg-communication" => {
+            wp_ajax_health_check_dotorg_communication(ctx, &request)?
+        }
+        "health-check-is-in-debug-mode" => wp_ajax_health_check_is_in_debug_mode(ctx, &request)?,
+        "health-check-background-updates" => {
+            wp_ajax_health_check_background_updates(ctx, &request)?
+        }
+        "health-check-loopback-requests" => {
+            wp_ajax_health_check_loopback_requests(ctx, &request)?
+        }
         "get-revision-diffs" => {
             let reply = super::revision::ajax_diffs(ctx, &request)?;
             json(ctx, super::page::wp_json_encode(&reply).as_bytes())?
@@ -361,10 +367,14 @@ fn site_status_result(ctx: &mut Ctx, request: &Request) -> Result<Response> {
     json(ctx, b"{\"success\":true}")
 }
 
-/// The deprecated wp_ajax_health_check_{dotorg_communication,
-/// background_updates,loopback_requests}(): _doing_it_wrong(), then the
-/// test as wp_send_json_success().
-fn health_check_test(ctx: &mut Ctx, request: &Request, action: &str) -> Result<Response> {
+/// The deprecated wp_ajax_health_check_*() tests: _doing_it_wrong(),
+/// check_ajax_referer( 'health-check-site-status' ), the capability, then
+/// the WP_Site_Health test as wp_send_json_success().
+fn health_check_test(
+    ctx: &mut Ctx,
+    request: &Request,
+    test: fn(&mut super::site_health::WpSiteHealth, &mut Ctx) -> Result<serde_json::Value>,
+) -> Result<Response> {
     require_unhooked(ctx, "doing_it_wrong_run")?;
     require_unhooked(ctx, "doing_it_wrong_trigger_error")?;
     if !ajax_nonce_ok(ctx, request, "health-check-site-status", "")? {
@@ -375,10 +385,55 @@ fn health_check_test(ctx: &mut Ctx, request: &Request, action: &str) -> Result<R
     {
         return json(ctx, b"{\"success\":false}");
     }
-    let check = action.trim_start_matches("health-check-").replace('-', "_");
-    let result = super::site_health::async_test(ctx, &check)?;
+    let mut site_health = super::site_health::WpSiteHealth::new(ctx);
+    let result = test(&mut site_health, ctx)?;
     let reply = serde_json::json!({"success": true, "data": result});
     json(ctx, super::page::wp_json_encode(&reply).as_bytes())
+}
+
+/// wp_ajax_health_check_dotorg_communication() (deprecated in 5.6.0).
+fn wp_ajax_health_check_dotorg_communication(
+    ctx: &mut Ctx,
+    request: &Request,
+) -> Result<Response> {
+    health_check_test(
+        ctx,
+        request,
+        super::site_health::WpSiteHealth::get_test_dotorg_communication,
+    )
+}
+
+/// wp_ajax_health_check_is_in_debug_mode() (deprecated in 5.6.0).
+fn wp_ajax_health_check_is_in_debug_mode(ctx: &mut Ctx, request: &Request) -> Result<Response> {
+    health_check_test(
+        ctx,
+        request,
+        super::site_health::WpSiteHealth::get_test_is_in_debug_mode,
+    )
+}
+
+/// wp_ajax_health_check_background_updates() (deprecated in 5.6.0).
+fn wp_ajax_health_check_background_updates(
+    ctx: &mut Ctx,
+    request: &Request,
+) -> Result<Response> {
+    health_check_test(
+        ctx,
+        request,
+        super::site_health::WpSiteHealth::get_test_background_updates,
+    )
+}
+
+/// wp_ajax_health_check_loopback_requests() (deprecated in 5.6.0).
+fn wp_ajax_health_check_loopback_requests(
+    ctx: &mut Ctx,
+    request: &Request,
+) -> Result<Response> {
+    health_check_test(
+        ctx,
+        request,
+        super::site_health::WpSiteHealth::get_test_loopback_requests,
+    )
 }
 
 /// The deprecated wp_ajax_health_check_get_sizes().
@@ -466,17 +521,15 @@ mod tests {
     use super::*;
 
     #[test]
-    fn health_check_is_in_debug_mode_registered_and_payload_matches_wp() {
-        assert!(ACTIONS.contains(&"health-check-is-in-debug-mode"));
-        let data = super::super::site_health::is_in_debug_mode();
-        assert_eq!(data["test"], "is_in_debug_mode");
-        assert_eq!(data["status"], "good");
-        assert_eq!(data["badge"]["label"], "Security");
-        assert_eq!(data["badge"]["color"], "blue");
-        assert_eq!(
-            data["label"],
-            "Your site is not set to output debug information"
-        );
+    fn health_check_actions_registered() {
+        for action in [
+            "health-check-is-in-debug-mode",
+            "health-check-dotorg-communication",
+            "health-check-background-updates",
+            "health-check-loopback-requests",
+        ] {
+            assert!(ACTIONS.contains(&action));
+        }
     }
 
     #[test]

@@ -3044,6 +3044,7 @@ pub fn ajax(ctx: &mut Ctx, query: &str) -> Result<Response> {
             let nonce = page::nonce(ctx, "wp_rest")?;
             ajax_response(ctx, 200, "text/html", nonce.into_bytes())
         }
+        "logged-in" if get_action == "logged-in" => wp_ajax_logged_in(ctx),
         _ if AJAX_GET.contains(&get_action.as_str()) && get_action == action => {
             unsupported(&format!("the {action} Ajax action"))
         }
@@ -3052,6 +3053,11 @@ pub fn ajax(ctx: &mut Ctx, query: &str) -> Result<Response> {
         }
         _ => ajax_die(ctx, 400, "0"),
     }
+}
+
+/// `wp_ajax_logged_in()`: wp_die( 1 ), the answer that the session is alive.
+fn wp_ajax_logged_in(ctx: &mut Ctx) -> Result<Response> {
+    ajax_die(ctx, 200, "1")
 }
 
 /// admin-ajax.php from admin_init up to the `wp_ajax_{$action}` dispatch.
