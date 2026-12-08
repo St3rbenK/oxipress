@@ -1,4 +1,4 @@
-# Caddy TLS reverse-proxy template for WPRS (wprs) — SPEC §9.7.
+# Caddy TLS reverse-proxy template for Oxipress (oxipress) — SPEC §9.7.
 # Replace example.com with your site domain.
 # For subdomain Multisite, add a wildcard site block (`*.example.com`) with a DNS challenge.
 
@@ -6,7 +6,7 @@ example.com {
 	encode zstd gzip
 
 	# Keep internal health endpoint private to loopback/monitors.
-	@internal_health path /__wprs/health
+	@internal_health path /__oxipress/health
 	respond @internal_health 404
 
 	# Cache immutable/versioned static assets aggressively.
@@ -25,7 +25,7 @@ example.com {
 		header_up X-Forwarded-For {http.request.remote.host}
 		header_up X-Forwarded-Proto {http.request.scheme}
 
-		health_uri /__wprs/health
+		health_uri /__oxipress/health
 		health_interval 15s
 		health_timeout 3s
 	}

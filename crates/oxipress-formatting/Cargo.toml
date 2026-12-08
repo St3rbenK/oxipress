@@ -1,0 +1,17 @@
+[package]
+name = "oxipress-formatting"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+chrono = { version = "0.4", default-features = false, features = ["std"] }
+chrono-tz = "0.10"
+oxipress-php = { path = "../oxipress-php" }
+oxipress-hooks = { path = "../oxipress-hooks" }
+
+oxipress-html = { path = "../oxipress-html" }
+oxipress-blocks = { path = "../oxipress-blocks" }
+serde_json.workspace = true
+stacker = "0.1"
+unicode-normalization = "0.1"

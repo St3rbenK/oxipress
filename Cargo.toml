@@ -1,38 +1,38 @@
 [workspace]
 members = [
-    "crates/wprs",
-    "crates/wprs-runtime",
-    "crates/wprs-admin-screens",
-    "crates/wprs-cli",
-    "crates/wprs-xmlrpc",
-    "crates/wprs-admin",
-    "crates/wprs-auth",
-    "crates/wprs-blocks",
-    "crates/wprs-cache",
-    "crates/wprs-db",
-    "crates/wprs-feeds",
-    "crates/wprs-formatting",
-    "crates/wprs-hooks",
-    "crates/wprs-html",
-    "crates/wprs-http-client",
-    "crates/wprs-i18n",
-    "crates/wprs-mail",
-    "crates/wprs-media",
-    "crates/wprs-mime",
-    "crates/wprs-model",
-    "crates/wprs-options",
-    "crates/wprs-php",
-    "crates/wprs-query",
-    "crates/wprs-rest",
-    "crates/wprs-scripts",
-    "crates/wprs-sdk",
-    "crates/wprs-theme",
-    "crates/wprs-theme-macros",
-    "wp-content/plugins/wprs-cf",
-    "wp-content/plugins/wprs-security",
+    "crates/oxipress",
+    "crates/oxipress-runtime",
+    "crates/oxipress-admin-screens",
+    "crates/oxipress-cli",
+    "crates/oxipress-xmlrpc",
+    "crates/oxipress-admin",
+    "crates/oxipress-auth",
+    "crates/oxipress-blocks",
+    "crates/oxipress-cache",
+    "crates/oxipress-db",
+    "crates/oxipress-feeds",
+    "crates/oxipress-formatting",
+    "crates/oxipress-hooks",
+    "crates/oxipress-html",
+    "crates/oxipress-http-client",
+    "crates/oxipress-i18n",
+    "crates/oxipress-mail",
+    "crates/oxipress-media",
+    "crates/oxipress-mime",
+    "crates/oxipress-model",
+    "crates/oxipress-options",
+    "crates/oxipress-php",
+    "crates/oxipress-query",
+    "crates/oxipress-rest",
+    "crates/oxipress-scripts",
+    "crates/oxipress-sdk",
+    "crates/oxipress-theme",
+    "crates/oxipress-theme-macros",
+    "wp-content/plugins/oxipress-cf",
+    "wp-content/plugins/oxipress-security",
     "wp-content/themes/twentytwentyone",
 ]
-default-members = ["crates/wprs"]
+default-members = ["crates/oxipress"]
 resolver = "3"
 
 [workspace.package]
@@ -55,7 +55,7 @@ debug = 0
 
 # Image decoding, resizing and encoding run on every image upload. Compiling
 # only the pixel/compression codec crates at opt-level = 2 keeps uploads fast
-# in dev/test builds without paying -O3 compile costs on wprs-media or unused
+# in dev/test builds without paying -O3 compile costs on oxipress-media or unused
 # ICC color-management crates (moxcms/pxfm).
 [profile.dev.package.image]
 opt-level = 2
@@ -98,7 +98,7 @@ codegen-units = 16
 panic = "unwind"
 
 # Optional maximum-optimization profile for official distribution tarballs:
-#   cargo build --profile dist -p wprs --bin wprs
+#   cargo build --profile dist -p oxipress --bin oxipress
 [profile.dist]
 inherits = "release"
 lto = "fat"

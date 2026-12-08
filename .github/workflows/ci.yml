@@ -49,9 +49,9 @@ jobs:
       postgres:
         image: postgres:17
         env:
-          POSTGRES_USER: wprs
-          POSTGRES_PASSWORD: wprs_ci_password
-          POSTGRES_DB: wprs_ci
+          POSTGRES_USER: oxipress
+          POSTGRES_PASSWORD: oxipress_ci_password
+          POSTGRES_DB: oxipress_ci
         ports:
           - 5432:5432
         options: >-
@@ -66,24 +66,24 @@ jobs:
 
       - uses: mozilla-actions/sccache-action@v0.0.9
 
-      - name: Build wprs binary
+      - name: Build oxipress binary
         env:
           RUSTC_WRAPPER: sccache
           SCCACHE_GHA_ENABLED: 'true'
           CARGO_INCREMENTAL: '0'
-        run: cargo build --locked -p wprs --bin wprs
+        run: cargo build --locked -p oxipress --bin oxipress
 
-      - name: Run wprs-db PostgreSQL 17 integration test
+      - name: Run oxipress-db PostgreSQL 17 integration test
         env:
-          WPRS_TEST_POSTGRES_URL: postgresql://wprs:wprs_ci_password@127.0.0.1:5432/wprs_ci?sslmode=disable
-        run: cargo test --locked -p wprs-db --test postgres_e2e
+          OXIPRESS_TEST_POSTGRES_URL: postgresql://oxipress:oxipress_ci_password@127.0.0.1:5432/oxipress_ci?sslmode=disable
+        run: cargo test --locked -p oxipress-db --test postgres_e2e
 
-      - name: Create fresh database for live WPRS PostgreSQL E2E
+      - name: Create fresh database for live Oxipress PostgreSQL E2E
         run: |
-          PGPASSWORD=wprs_ci_password psql -h 127.0.0.1 -U wprs -d wprs_ci -c "CREATE DATABASE wprs_live;"
+          PGPASSWORD=oxipress_ci_password psql -h 127.0.0.1 -U oxipress -d oxipress_ci -c "CREATE DATABASE oxipress_live;"
 
-      - name: Run full live WPRS E2E on SQLite
-        run: python3 deploy/ci_db_e2e.py --binary target/debug/wprs --driver sqlite
+      - name: Run full live Oxipress E2E on SQLite
+        run: python3 deploy/ci_db_e2e.py --binary target/debug/oxipress --driver sqlite
 
-      - name: Run full live WPRS E2E on PostgreSQL 17
-        run: python3 deploy/ci_db_e2e.py --binary target/debug/wprs --driver postgres --postgres-url "postgresql://wprs:wprs_ci_password@127.0.0.1:5432/wprs_live?sslmode=disable"
+      - name: Run full live Oxipress E2E on PostgreSQL 17
+        run: python3 deploy/ci_db_e2e.py --binary target/debug/oxipress --driver postgres --postgres-url "postgresql://oxipress:oxipress_ci_password@127.0.0.1:5432/oxipress_live?sslmode=disable"

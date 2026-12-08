@@ -4406,12 +4406,12 @@ img {
 	}
 }
 
-/* WPRS mark for block/site editor back button when no custom site icon is set */
+/* Oxipress mark for block/site editor back button when no custom site icon is set */
 svg.components-site-icon path {
   display: none !important;
 }
 svg.components-site-icon {
   background-color: currentColor;
-  -webkit-mask: url(/wp-includes/images/wprs-icon.svg) no-repeat center / 24px 24px;
-  mask: url(/wp-includes/images/wprs-icon.svg) no-repeat center / 24px 24px;
+  -webkit-mask: url(/wp-includes/images/oxipress-icon.svg) no-repeat center / 24px 24px;
+  mask: url(/wp-includes/images/oxipress-icon.svg) no-repeat center / 24px 24px;
 }

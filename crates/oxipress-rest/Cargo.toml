@@ -1,0 +1,33 @@
+[package]
+name = "oxipress-rest"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+chrono = { version = "0.4", default-features = false, features = ["std"] }
+chrono-tz = "0.10"
+indexmap = "2"
+httpdate = "1"
+sha2 = "0.10"
+oxipress-php = { path = "../oxipress-php" }
+oxipress-cache = { path = "../oxipress-cache" }
+oxipress-auth = { path = "../oxipress-auth" }
+oxipress-hooks = { path = "../oxipress-hooks" }
+oxipress-options = { path = "../oxipress-options" }
+oxipress-query = { path = "../oxipress-query" }
+oxipress-feeds = { path = "../oxipress-feeds" }
+oxipress-model = { path = "../oxipress-model" }
+oxipress-formatting = { path = "../oxipress-formatting" }
+oxipress-html = { path = "../oxipress-html" }
+oxipress-blocks = { path = "../oxipress-blocks" }
+oxipress-db = { path = "../oxipress-db", default-features = false }
+oxipress-theme = { path = "../oxipress-theme" }
+oxipress-media = { path = "../oxipress-media" }
+oxipress-mail = { path = "../oxipress-mail" }
+oxipress-http-client = { path = "../oxipress-http-client" }
+oxipress-i18n = { path = "../oxipress-i18n" }
+url = "2"
+tracing = "0.1"

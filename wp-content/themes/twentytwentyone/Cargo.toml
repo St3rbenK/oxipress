@@ -1,5 +1,5 @@
 [package]
-name = "wprs-theme-twentytwentyone"
+name = "oxipress-theme-twentytwentyone"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -7,7 +7,7 @@ description = "Twenty Twenty-One 2.9, a classic-style theme ported to Rust (ADR 
 
 [dependencies]
 serde_json.workspace = true
-wprs-php = { path = "../../../crates/wprs-php" }
-wprs-hooks = { path = "../../../crates/wprs-hooks" }
-wprs-options = { path = "../../../crates/wprs-options" }
-wprs-theme = { path = "../../../crates/wprs-theme" }
+oxipress-php = { path = "../../../crates/oxipress-php" }
+oxipress-hooks = { path = "../../../crates/oxipress-hooks" }
+oxipress-options = { path = "../../../crates/oxipress-options" }
+oxipress-theme = { path = "../../../crates/oxipress-theme" }

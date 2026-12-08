@@ -1,4 +1,4 @@
-# Contributing to WPRS (`wprs`)
+# Contributing to Oxipress (`oxipress`)
 
 Contributions, bug reports, and pull requests are welcome.
 
@@ -10,19 +10,19 @@ Requirements:
 - SQLite works out of the box (bundled via `rusqlite`); MySQL 8.0+ or PostgreSQL 14+ are optional for live database testing.
 
 ```bash
-git clone https://github.com/oxipress/oxipress.git
-cd wprs
+git clone https://github.com/St3rbenK/oxipress.git
+cd oxipress
 cargo test --workspace
 ```
 
 ## Running Locally (SQLite)
 
 ```bash
-cp deploy/wprs.toml.sqlite.example wprs.toml
-cargo run -p wprs --bin wprs -- install --config wprs.toml \
+cp deploy/oxipress.toml.sqlite.example oxipress.toml
+cargo run -p oxipress --bin oxipress -- install --config oxipress.toml \
   --url http://127.0.0.1:8080 --title "Dev Site" \
   --admin-user admin --admin-email admin@example.test
-cargo run -p wprs --bin wprs -- serve --config wprs.toml --listen 127.0.0.1:8080
+cargo run -p oxipress --bin oxipress -- serve --config oxipress.toml --listen 127.0.0.1:8080
 ```
 
 ## Before Opening a Pull Request
@@ -38,10 +38,10 @@ cargo test --workspace
 For database adapter changes, also run the end-to-end smoke suite:
 
 ```bash
-cargo build -p wprs --bin wprs
-python3 deploy/ci_db_e2e.py --binary target/debug/wprs --driver sqlite
+cargo build -p oxipress --bin oxipress
+python3 deploy/ci_db_e2e.py --binary target/debug/oxipress --driver sqlite
 ```
 
 ## Writing Plugins and Themes
 
-See [docs/EXTENSIONS.md](docs/EXTENSIONS.md) for the `wprs-sdk` guide covering Rust plugins, classic themes, and block themes.
+See [docs/EXTENSIONS.md](docs/EXTENSIONS.md) for the `oxipress-sdk` guide covering Rust plugins, classic themes, and block themes.

@@ -1,0 +1,16 @@
+[package]
+name = "oxipress-auth"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+oxipress-php = { path = "../oxipress-php" }
+oxipress-hooks = { path = "../oxipress-hooks" }
+oxipress-options = { path = "../oxipress-options" }
+bcrypt = "0.17"
+hmac = "0.12"
+sha2 = "0.10"
+base64 = "0.22"
+getrandom = "0.3"
+md-5 = "0.10"

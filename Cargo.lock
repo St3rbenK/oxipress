@@ -1521,6 +1521,529 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "384b8ab6d37215f3c5301a95a4accb5d64aa607f1fcb26a11b5303878451b4fe"
 
 [[package]]
+name = "oxipress"
+version = "1.0.0"
+dependencies = [
+ "mimalloc",
+ "oxipress-admin-screens",
+ "oxipress-cli",
+ "oxipress-plugin-cf",
+ "oxipress-plugin-security",
+ "oxipress-runtime",
+ "oxipress-sdk",
+ "oxipress-theme",
+ "oxipress-theme-twentytwentyone",
+ "oxipress-xmlrpc",
+ "tokio",
+]
+
+[[package]]
+name = "oxipress-admin"
+version = "1.0.0"
+dependencies = [
+ "oxipress-auth",
+ "oxipress-db",
+ "oxipress-formatting",
+ "oxipress-hooks",
+ "oxipress-mail",
+ "oxipress-model",
+ "oxipress-options",
+ "oxipress-php",
+ "serde_json",
+]
+
+[[package]]
+name = "oxipress-admin-screens"
+version = "1.0.0"
+dependencies = [
+ "chrono",
+ "chrono-tz",
+ "oxipress-admin",
+ "oxipress-auth",
+ "oxipress-cache",
+ "oxipress-db",
+ "oxipress-feeds",
+ "oxipress-formatting",
+ "oxipress-hooks",
+ "oxipress-media",
+ "oxipress-model",
+ "oxipress-options",
+ "oxipress-php",
+ "oxipress-query",
+ "oxipress-rest",
+ "oxipress-runtime",
+ "oxipress-scripts",
+ "oxipress-sdk",
+ "oxipress-theme",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "oxipress-auth"
+version = "1.0.0"
+dependencies = [
+ "base64 0.22.1",
+ "bcrypt",
+ "getrandom 0.3.4",
+ "hmac 0.12.1",
+ "md-5 0.10.6",
+ "oxipress-hooks",
+ "oxipress-options",
+ "oxipress-php",
+ "sha2 0.10.9",
+]
+
+[[package]]
+name = "oxipress-blocks"
+version = "1.0.0"
+dependencies = [
+ "oxipress-hooks",
+ "oxipress-html",
+ "oxipress-php",
+ "serde_json",
+ "stacker",
+]
+
+[[package]]
+name = "oxipress-cache"
+version = "1.0.0"
+dependencies = [
+ "brotli",
+ "bytes",
+ "flate2",
+ "foldhash",
+ "hashbrown 0.17.1",
+ "oxipress-php",
+ "tokio",
+]
+
+[[package]]
+name = "oxipress-cli"
+version = "1.0.0"
+dependencies = [
+ "chrono",
+ "chrono-tz",
+ "oxipress-admin",
+ "oxipress-auth",
+ "oxipress-cache",
+ "oxipress-db",
+ "oxipress-feeds",
+ "oxipress-formatting",
+ "oxipress-hooks",
+ "oxipress-http-client",
+ "oxipress-media",
+ "oxipress-model",
+ "oxipress-options",
+ "oxipress-php",
+ "oxipress-query",
+ "oxipress-rest",
+ "oxipress-runtime",
+ "oxipress-sdk",
+ "oxipress-theme",
+ "serde_json",
+ "toml",
+ "url",
+]
+
+[[package]]
+name = "oxipress-db"
+version = "1.0.0"
+dependencies = [
+ "chrono",
+ "md-5 0.10.6",
+ "mysql",
+ "regex",
+ "rusqlite",
+ "rustls",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "tokio",
+ "tokio-postgres",
+ "tokio-postgres-rustls",
+ "url",
+ "webpki-roots",
+]
+
+[[package]]
+name = "oxipress-feeds"
+version = "1.0.0"
+dependencies = [
+ "chrono",
+ "chrono-tz",
+ "oxipress-blocks",
+ "oxipress-db",
+ "oxipress-formatting",
+ "oxipress-hooks",
+ "oxipress-html",
+ "oxipress-i18n",
+ "oxipress-media",
+ "oxipress-model",
+ "oxipress-options",
+ "oxipress-php",
+ "oxipress-query",
+]
+
+[[package]]
+name = "oxipress-formatting"
+version = "1.0.0"
+dependencies = [
+ "chrono",
+ "chrono-tz",
+ "oxipress-blocks",
+ "oxipress-hooks",
+ "oxipress-html",
+ "oxipress-php",
+ "serde_json",
+ "stacker",
+ "unicode-normalization",
+]
+
+[[package]]
+name = "oxipress-hooks"
+version = "1.0.0"
+dependencies = [
+ "indexmap",
+ "oxipress-php",
+ "serde_json",
+]
+
+[[package]]
+name = "oxipress-html"
+version = "1.0.0"
+
+[[package]]
+name = "oxipress-http-client"
+version = "1.0.0"
+dependencies = [
+ "base64 0.22.1",
+ "flate2",
+ "httpdate",
+ "oxipress-formatting",
+ "oxipress-hooks",
+ "oxipress-php",
+ "rustls",
+ "rustls-pki-types",
+ "serde_json",
+ "url",
+ "webpki-roots",
+]
+
+[[package]]
+name = "oxipress-i18n"
+version = "1.0.0"
+
+[[package]]
+name = "oxipress-mail"
+version = "1.0.0"
+dependencies = [
+ "base64 0.22.1",
+ "getrandom 0.3.4",
+ "hmac 0.12.1",
+ "lettre",
+ "md-5 0.10.6",
+ "oxipress-formatting",
+ "oxipress-hooks",
+ "oxipress-php",
+ "regex",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "toml",
+]
+
+[[package]]
+name = "oxipress-media"
+version = "1.0.0"
+dependencies = [
+ "chrono",
+ "flate2",
+ "hmac 0.12.1",
+ "image",
+ "md-5 0.10.6",
+ "oxipress-mime",
+ "oxipress-php",
+ "rustls",
+ "rustls-pki-types",
+ "serde",
+ "serde_json",
+ "sha1",
+ "sha2 0.10.9",
+ "unicode-normalization",
+ "url",
+ "webpki-roots",
+]
+
+[[package]]
+name = "oxipress-mime"
+version = "1.0.0"
+
+[[package]]
+name = "oxipress-model"
+version = "1.0.0"
+dependencies = [
+ "base64 0.22.1",
+ "chrono",
+ "chrono-tz",
+ "oxipress-auth",
+ "oxipress-cache",
+ "oxipress-db",
+ "oxipress-formatting",
+ "oxipress-hooks",
+ "oxipress-mime",
+ "oxipress-options",
+ "oxipress-php",
+ "serde_json",
+]
+
+[[package]]
+name = "oxipress-options"
+version = "1.0.0"
+dependencies = [
+ "oxipress-cache",
+ "oxipress-formatting",
+ "oxipress-hooks",
+ "oxipress-php",
+]
+
+[[package]]
+name = "oxipress-php"
+version = "1.0.0"
+dependencies = [
+ "indexmap",
+ "md-5 0.10.6",
+ "pcre2",
+ "serde",
+ "serde_json",
+ "serde_stacker",
+ "stacker",
+]
+
+[[package]]
+name = "oxipress-plugin-cf"
+version = "1.0.0"
+dependencies = [
+ "oxipress-formatting",
+ "oxipress-hooks",
+ "oxipress-options",
+ "oxipress-php",
+ "oxipress-sdk",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "oxipress-plugin-security"
+version = "1.0.0"
+dependencies = [
+ "oxipress-formatting",
+ "oxipress-hooks",
+ "oxipress-options",
+ "oxipress-php",
+ "oxipress-sdk",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "oxipress-query"
+version = "1.0.0"
+dependencies = [
+ "chrono",
+ "chrono-tz",
+ "oxipress-cache",
+ "oxipress-db",
+ "oxipress-formatting",
+ "oxipress-hooks",
+ "oxipress-model",
+ "oxipress-options",
+ "oxipress-php",
+ "regex",
+ "serde_json",
+]
+
+[[package]]
+name = "oxipress-rest"
+version = "1.0.0"
+dependencies = [
+ "chrono",
+ "chrono-tz",
+ "httpdate",
+ "indexmap",
+ "oxipress-auth",
+ "oxipress-blocks",
+ "oxipress-cache",
+ "oxipress-db",
+ "oxipress-feeds",
+ "oxipress-formatting",
+ "oxipress-hooks",
+ "oxipress-html",
+ "oxipress-http-client",
+ "oxipress-i18n",
+ "oxipress-mail",
+ "oxipress-media",
+ "oxipress-model",
+ "oxipress-options",
+ "oxipress-php",
+ "oxipress-query",
+ "oxipress-theme",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "tracing",
+ "url",
+]
+
+[[package]]
+name = "oxipress-runtime"
+version = "1.0.0"
+dependencies = [
+ "axum",
+ "brotli",
+ "bytes",
+ "chrono",
+ "chrono-tz",
+ "clap",
+ "crc32fast",
+ "dns-lookup",
+ "flate2",
+ "getrandom 0.3.4",
+ "httpdate",
+ "oxipress-admin",
+ "oxipress-auth",
+ "oxipress-blocks",
+ "oxipress-cache",
+ "oxipress-db",
+ "oxipress-feeds",
+ "oxipress-formatting",
+ "oxipress-hooks",
+ "oxipress-html",
+ "oxipress-http-client",
+ "oxipress-i18n",
+ "oxipress-mail",
+ "oxipress-media",
+ "oxipress-model",
+ "oxipress-options",
+ "oxipress-php",
+ "oxipress-query",
+ "oxipress-rest",
+ "oxipress-scripts",
+ "oxipress-sdk",
+ "oxipress-theme",
+ "rayon",
+ "serde",
+ "serde_json",
+ "serde_stacker",
+ "sha2 0.10.9",
+ "stacker",
+ "tokio",
+ "toml",
+ "tracing",
+ "tracing-subscriber",
+]
+
+[[package]]
+name = "oxipress-scripts"
+version = "1.0.0"
+dependencies = [
+ "oxipress-formatting",
+ "oxipress-hooks",
+ "oxipress-html",
+ "oxipress-options",
+ "oxipress-php",
+ "serde_json",
+]
+
+[[package]]
+name = "oxipress-sdk"
+version = "1.0.0"
+dependencies = [
+ "oxipress-auth",
+ "oxipress-cache",
+ "oxipress-formatting",
+ "oxipress-hooks",
+ "oxipress-i18n",
+ "oxipress-model",
+ "oxipress-options",
+ "oxipress-php",
+ "oxipress-query",
+ "oxipress-theme",
+]
+
+[[package]]
+name = "oxipress-theme"
+version = "1.0.0"
+dependencies = [
+ "chrono",
+ "chrono-tz",
+ "getrandom 0.3.4",
+ "md-5 0.10.6",
+ "oxipress-blocks",
+ "oxipress-db",
+ "oxipress-feeds",
+ "oxipress-formatting",
+ "oxipress-hooks",
+ "oxipress-html",
+ "oxipress-i18n",
+ "oxipress-media",
+ "oxipress-model",
+ "oxipress-options",
+ "oxipress-php",
+ "oxipress-query",
+ "oxipress-scripts",
+ "oxipress-theme-macros",
+ "regex",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+]
+
+[[package]]
+name = "oxipress-theme-macros"
+version = "1.0.0"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 2.0.119",
+]
+
+[[package]]
+name = "oxipress-theme-twentytwentyone"
+version = "1.0.0"
+dependencies = [
+ "oxipress-hooks",
+ "oxipress-options",
+ "oxipress-php",
+ "oxipress-theme",
+ "serde_json",
+]
+
+[[package]]
+name = "oxipress-xmlrpc"
+version = "1.0.0"
+dependencies = [
+ "chrono",
+ "chrono-tz",
+ "oxipress-auth",
+ "oxipress-db",
+ "oxipress-feeds",
+ "oxipress-formatting",
+ "oxipress-hooks",
+ "oxipress-http-client",
+ "oxipress-media",
+ "oxipress-model",
+ "oxipress-options",
+ "oxipress-php",
+ "oxipress-query",
+ "oxipress-rest",
+ "oxipress-runtime",
+ "oxipress-theme",
+ "serde_json",
+ "url",
+]
+
+[[package]]
 name = "parking_lot"
 version = "0.12.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2880,529 +3403,6 @@ name = "wit-bindgen"
 version = "0.57.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "1ebf944e87a7c253233ad6766e082e3cd714b5d03812acc24c318f549614536e"
-
-[[package]]
-name = "wprs"
-version = "1.0.0"
-dependencies = [
- "mimalloc",
- "tokio",
- "wprs-admin-screens",
- "wprs-cli",
- "wprs-plugin-cf",
- "wprs-plugin-security",
- "wprs-runtime",
- "wprs-sdk",
- "wprs-theme",
- "wprs-theme-twentytwentyone",
- "wprs-xmlrpc",
-]
-
-[[package]]
-name = "wprs-admin"
-version = "1.0.0"
-dependencies = [
- "serde_json",
- "wprs-auth",
- "wprs-db",
- "wprs-formatting",
- "wprs-hooks",
- "wprs-mail",
- "wprs-model",
- "wprs-options",
- "wprs-php",
-]
-
-[[package]]
-name = "wprs-admin-screens"
-version = "1.0.0"
-dependencies = [
- "chrono",
- "chrono-tz",
- "serde",
- "serde_json",
- "wprs-admin",
- "wprs-auth",
- "wprs-cache",
- "wprs-db",
- "wprs-feeds",
- "wprs-formatting",
- "wprs-hooks",
- "wprs-media",
- "wprs-model",
- "wprs-options",
- "wprs-php",
- "wprs-query",
- "wprs-rest",
- "wprs-runtime",
- "wprs-scripts",
- "wprs-sdk",
- "wprs-theme",
-]
-
-[[package]]
-name = "wprs-auth"
-version = "1.0.0"
-dependencies = [
- "base64 0.22.1",
- "bcrypt",
- "getrandom 0.3.4",
- "hmac 0.12.1",
- "md-5 0.10.6",
- "sha2 0.10.9",
- "wprs-hooks",
- "wprs-options",
- "wprs-php",
-]
-
-[[package]]
-name = "wprs-blocks"
-version = "1.0.0"
-dependencies = [
- "serde_json",
- "stacker",
- "wprs-hooks",
- "wprs-html",
- "wprs-php",
-]
-
-[[package]]
-name = "wprs-cache"
-version = "1.0.0"
-dependencies = [
- "brotli",
- "bytes",
- "flate2",
- "foldhash",
- "hashbrown 0.17.1",
- "tokio",
- "wprs-php",
-]
-
-[[package]]
-name = "wprs-cli"
-version = "1.0.0"
-dependencies = [
- "chrono",
- "chrono-tz",
- "serde_json",
- "toml",
- "url",
- "wprs-admin",
- "wprs-auth",
- "wprs-cache",
- "wprs-db",
- "wprs-feeds",
- "wprs-formatting",
- "wprs-hooks",
- "wprs-http-client",
- "wprs-media",
- "wprs-model",
- "wprs-options",
- "wprs-php",
- "wprs-query",
- "wprs-rest",
- "wprs-runtime",
- "wprs-sdk",
- "wprs-theme",
-]
-
-[[package]]
-name = "wprs-db"
-version = "1.0.0"
-dependencies = [
- "chrono",
- "md-5 0.10.6",
- "mysql",
- "regex",
- "rusqlite",
- "rustls",
- "serde",
- "serde_json",
- "sha2 0.10.9",
- "tokio",
- "tokio-postgres",
- "tokio-postgres-rustls",
- "url",
- "webpki-roots",
-]
-
-[[package]]
-name = "wprs-feeds"
-version = "1.0.0"
-dependencies = [
- "chrono",
- "chrono-tz",
- "wprs-blocks",
- "wprs-db",
- "wprs-formatting",
- "wprs-hooks",
- "wprs-html",
- "wprs-i18n",
- "wprs-media",
- "wprs-model",
- "wprs-options",
- "wprs-php",
- "wprs-query",
-]
-
-[[package]]
-name = "wprs-formatting"
-version = "1.0.0"
-dependencies = [
- "chrono",
- "chrono-tz",
- "serde_json",
- "stacker",
- "unicode-normalization",
- "wprs-blocks",
- "wprs-hooks",
- "wprs-html",
- "wprs-php",
-]
-
-[[package]]
-name = "wprs-hooks"
-version = "1.0.0"
-dependencies = [
- "indexmap",
- "serde_json",
- "wprs-php",
-]
-
-[[package]]
-name = "wprs-html"
-version = "1.0.0"
-
-[[package]]
-name = "wprs-http-client"
-version = "1.0.0"
-dependencies = [
- "base64 0.22.1",
- "flate2",
- "httpdate",
- "rustls",
- "rustls-pki-types",
- "serde_json",
- "url",
- "webpki-roots",
- "wprs-formatting",
- "wprs-hooks",
- "wprs-php",
-]
-
-[[package]]
-name = "wprs-i18n"
-version = "1.0.0"
-
-[[package]]
-name = "wprs-mail"
-version = "1.0.0"
-dependencies = [
- "base64 0.22.1",
- "getrandom 0.3.4",
- "hmac 0.12.1",
- "lettre",
- "md-5 0.10.6",
- "regex",
- "serde",
- "serde_json",
- "sha2 0.10.9",
- "toml",
- "wprs-formatting",
- "wprs-hooks",
- "wprs-php",
-]
-
-[[package]]
-name = "wprs-media"
-version = "1.0.0"
-dependencies = [
- "chrono",
- "flate2",
- "hmac 0.12.1",
- "image",
- "md-5 0.10.6",
- "rustls",
- "rustls-pki-types",
- "serde",
- "serde_json",
- "sha1",
- "sha2 0.10.9",
- "unicode-normalization",
- "url",
- "webpki-roots",
- "wprs-mime",
- "wprs-php",
-]
-
-[[package]]
-name = "wprs-mime"
-version = "1.0.0"
-
-[[package]]
-name = "wprs-model"
-version = "1.0.0"
-dependencies = [
- "base64 0.22.1",
- "chrono",
- "chrono-tz",
- "serde_json",
- "wprs-auth",
- "wprs-cache",
- "wprs-db",
- "wprs-formatting",
- "wprs-hooks",
- "wprs-mime",
- "wprs-options",
- "wprs-php",
-]
-
-[[package]]
-name = "wprs-options"
-version = "1.0.0"
-dependencies = [
- "wprs-cache",
- "wprs-formatting",
- "wprs-hooks",
- "wprs-php",
-]
-
-[[package]]
-name = "wprs-php"
-version = "1.0.0"
-dependencies = [
- "indexmap",
- "md-5 0.10.6",
- "pcre2",
- "serde",
- "serde_json",
- "serde_stacker",
- "stacker",
-]
-
-[[package]]
-name = "wprs-plugin-cf"
-version = "1.0.0"
-dependencies = [
- "serde",
- "serde_json",
- "wprs-formatting",
- "wprs-hooks",
- "wprs-options",
- "wprs-php",
- "wprs-sdk",
-]
-
-[[package]]
-name = "wprs-plugin-security"
-version = "1.0.0"
-dependencies = [
- "serde",
- "serde_json",
- "wprs-formatting",
- "wprs-hooks",
- "wprs-options",
- "wprs-php",
- "wprs-sdk",
-]
-
-[[package]]
-name = "wprs-query"
-version = "1.0.0"
-dependencies = [
- "chrono",
- "chrono-tz",
- "regex",
- "serde_json",
- "wprs-cache",
- "wprs-db",
- "wprs-formatting",
- "wprs-hooks",
- "wprs-model",
- "wprs-options",
- "wprs-php",
-]
-
-[[package]]
-name = "wprs-rest"
-version = "1.0.0"
-dependencies = [
- "chrono",
- "chrono-tz",
- "httpdate",
- "indexmap",
- "serde",
- "serde_json",
- "sha2 0.10.9",
- "tracing",
- "url",
- "wprs-auth",
- "wprs-blocks",
- "wprs-cache",
- "wprs-db",
- "wprs-feeds",
- "wprs-formatting",
- "wprs-hooks",
- "wprs-html",
- "wprs-http-client",
- "wprs-i18n",
- "wprs-mail",
- "wprs-media",
- "wprs-model",
- "wprs-options",
- "wprs-php",
- "wprs-query",
- "wprs-theme",
-]
-
-[[package]]
-name = "wprs-runtime"
-version = "1.0.0"
-dependencies = [
- "axum",
- "brotli",
- "bytes",
- "chrono",
- "chrono-tz",
- "clap",
- "crc32fast",
- "dns-lookup",
- "flate2",
- "getrandom 0.3.4",
- "httpdate",
- "rayon",
- "serde",
- "serde_json",
- "serde_stacker",
- "sha2 0.10.9",
- "stacker",
- "tokio",
- "toml",
- "tracing",
- "tracing-subscriber",
- "wprs-admin",
- "wprs-auth",
- "wprs-blocks",
- "wprs-cache",
- "wprs-db",
- "wprs-feeds",
- "wprs-formatting",
- "wprs-hooks",
- "wprs-html",
- "wprs-http-client",
- "wprs-i18n",
- "wprs-mail",
- "wprs-media",
- "wprs-model",
- "wprs-options",
- "wprs-php",
- "wprs-query",
- "wprs-rest",
- "wprs-scripts",
- "wprs-sdk",
- "wprs-theme",
-]
-
-[[package]]
-name = "wprs-scripts"
-version = "1.0.0"
-dependencies = [
- "serde_json",
- "wprs-formatting",
- "wprs-hooks",
- "wprs-html",
- "wprs-options",
- "wprs-php",
-]
-
-[[package]]
-name = "wprs-sdk"
-version = "1.0.0"
-dependencies = [
- "wprs-auth",
- "wprs-cache",
- "wprs-formatting",
- "wprs-hooks",
- "wprs-i18n",
- "wprs-model",
- "wprs-options",
- "wprs-php",
- "wprs-query",
- "wprs-theme",
-]
-
-[[package]]
-name = "wprs-theme"
-version = "1.0.0"
-dependencies = [
- "chrono",
- "chrono-tz",
- "getrandom 0.3.4",
- "md-5 0.10.6",
- "regex",
- "serde",
- "serde_json",
- "sha2 0.10.9",
- "wprs-blocks",
- "wprs-db",
- "wprs-feeds",
- "wprs-formatting",
- "wprs-hooks",
- "wprs-html",
- "wprs-i18n",
- "wprs-media",
- "wprs-model",
- "wprs-options",
- "wprs-php",
- "wprs-query",
- "wprs-scripts",
- "wprs-theme-macros",
-]
-
-[[package]]
-name = "wprs-theme-macros"
-version = "1.0.0"
-dependencies = [
- "proc-macro2",
- "quote",
- "syn 2.0.119",
-]
-
-[[package]]
-name = "wprs-theme-twentytwentyone"
-version = "1.0.0"
-dependencies = [
- "serde_json",
- "wprs-hooks",
- "wprs-options",
- "wprs-php",
- "wprs-theme",
-]
-
-[[package]]
-name = "wprs-xmlrpc"
-version = "1.0.0"
-dependencies = [
- "chrono",
- "chrono-tz",
- "serde_json",
- "url",
- "wprs-auth",
- "wprs-db",
- "wprs-feeds",
- "wprs-formatting",
- "wprs-hooks",
- "wprs-http-client",
- "wprs-media",
- "wprs-model",
- "wprs-options",
- "wprs-php",
- "wprs-query",
- "wprs-rest",
- "wprs-runtime",
- "wprs-theme",
-]
 
 [[package]]
 name = "writeable"

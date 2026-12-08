@@ -1,0 +1,29 @@
+[package]
+name = "oxipress-theme"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+oxipress-php = { path = "../oxipress-php" }
+oxipress-hooks = { path = "../oxipress-hooks" }
+oxipress-options = { path = "../oxipress-options" }
+oxipress-query = { path = "../oxipress-query" }
+oxipress-model = { path = "../oxipress-model" }
+oxipress-feeds = { path = "../oxipress-feeds" }
+oxipress-media = { path = "../oxipress-media" }
+oxipress-i18n = { path = "../oxipress-i18n" }
+oxipress-blocks = { path = "../oxipress-blocks" }
+oxipress-formatting = { path = "../oxipress-formatting" }
+oxipress-html = { path = "../oxipress-html" }
+oxipress-db = { path = "../oxipress-db", default-features = false }
+chrono = { version = "0.4", default-features = false, features = ["std"] }
+chrono-tz = "0.10"
+md-5 = "0.10"
+sha2 = "0.10"
+oxipress-scripts = { path = "../oxipress-scripts" }
+regex = "1"
+getrandom = "0.3"
+oxipress-theme-macros = { path = "../oxipress-theme-macros" }

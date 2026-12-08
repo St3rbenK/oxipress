@@ -1,6 +1,6 @@
-# Production Compose stack: wprs + MySQL 8.0 (SPEC §9.7).
+# Production Compose stack: oxipress + MySQL 8.0 (SPEC §9.7).
 # Before running `docker compose -f deploy/docker-compose.yml up -d`:
-#   1. Copy `deploy/wprs.toml.prod.example` to `wprs.toml`, set database host = "mysql",
+#   1. Copy `deploy/oxipress.toml.prod.example` to `oxipress.toml`, set database host = "mysql",
 #      strong credentials, and 8 unique 64-hex salts (`openssl rand -hex 32`).
 #   2. Keep `[cache] shared = true` and `page_cache = true` for production caching.
 #   3. Set MYSQL_ROOT_PASSWORD and MYSQL_PASSWORD in your environment or `.env`.
@@ -15,7 +15,7 @@ services:
       - --default-authentication-plugin=mysql_native_password
     environment:
       MYSQL_DATABASE: ${MYSQL_DATABASE:-wordpress}
-      MYSQL_USER: ${MYSQL_USER:-wprs}
+      MYSQL_USER: ${MYSQL_USER:-oxipress}
       MYSQL_PASSWORD: ${MYSQL_PASSWORD:?set MYSQL_PASSWORD in .env}
       MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?set MYSQL_ROOT_PASSWORD in .env}
     volumes:
@@ -27,7 +27,7 @@ services:
       retries: 10
       start_period: 20s
 
-  wprs:
+  oxipress:
     build:
       context: ..
       dockerfile: deploy/Dockerfile
@@ -36,17 +36,17 @@ services:
       mysql:
         condition: service_healthy
     ports:
-      - "${WPRS_BIND_PORT:-127.0.0.1:8080}:8080"
+      - "${OXIPRESS_BIND_PORT:-127.0.0.1:8080}:8080"
     environment:
-      RUST_LOG: ${RUST_LOG:-wprs=info}
+      RUST_LOG: ${RUST_LOG:-oxipress=info}
     volumes:
-      - ../wprs.toml:/srv/wprs/wprs.toml:ro
-      - wprs_uploads:/srv/wprs/wp-content/uploads
-      - wprs_languages:/srv/wprs/wp-content/languages
-      - wprs_cache:/srv/wprs/wp-content/cache
-      - wprs_logs:/var/log/wprs
+      - ../oxipress.toml:/srv/oxipress/oxipress.toml:ro
+      - oxipress_uploads:/srv/oxipress/wp-content/uploads
+      - oxipress_languages:/srv/oxipress/wp-content/languages
+      - oxipress_cache:/srv/oxipress/wp-content/cache
+      - oxipress_logs:/var/log/oxipress
     healthcheck:
-      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/__wprs/health"]
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/__oxipress/health"]
       interval: 15s
       timeout: 3s
       retries: 3
@@ -54,7 +54,7 @@ services:
 
 volumes:
   mysql_data:
-  wprs_uploads:
-  wprs_languages:
-  wprs_cache:
-  wprs_logs:
+  oxipress_uploads:
+  oxipress_languages:
+  oxipress_cache:
+  oxipress_logs:

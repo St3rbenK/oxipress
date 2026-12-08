@@ -1,11 +1,11 @@
 //! The theme's template files. Static markup is written as the PHP files
 //! have it; `<?php ... ?>` blocks become calls.
-use wprs_php::{Key, PhpArray, Value};
-use wprs_theme::classic::{
+use oxipress_php::{Key, PhpArray, Value};
+use oxipress_theme::classic::{
     Templates, comment_template, conditional, echo, general, head, html::raw, menus, mods,
     nav_menu, post, tags, widgets,
 };
-use wprs_theme::{ThemeContext, ThemeError, html};
+use oxipress_theme::{ThemeContext, ThemeError, html};
 
 fn unsupported<T>(part: impl Into<String>) -> Result<T, ThemeError> {
     Err(ThemeError::Unsupported(part.into()))
@@ -69,13 +69,13 @@ fn no_args() -> PhpArray {
 
 /// twentytwentyone_the_html_classes().
 fn the_html_classes<C: ThemeContext>(ctx: &mut C) -> Result<(), ThemeError> {
-    let classes = wprs_hooks::apply_filters(
+    let classes = oxipress_hooks::apply_filters(
         ctx,
         "twentytwentyone_html_classes",
         Value::String(Vec::new()),
         &[],
     );
-    wprs_theme::classic::take_hook_error(ctx)?;
+    oxipress_theme::classic::take_hook_error(ctx)?;
     if !classes.to_bool() {
         return Ok(());
     }
@@ -189,7 +189,7 @@ fn footer<C: ThemeContext + 'static>(ctx: &mut C, _: &PhpArray) -> Result<(), Th
     general::the_privacy_policy_link(ctx, "<div class=\"privacy-policy\">", "</div>")?;
     echo(
         ctx,
-        "\n\t\t\t<div class=\"powered-by\">\n\t\t\t\tProudly powered by <a href=\"https://wprs.dev/\">WPRS</a>.\t\t\t</div><!-- .powered-by -->\n\n\t\t</div><!-- .site-info -->\n\t</footer><!-- #colophon -->\n\n</div><!-- #page -->\n\n",
+        "\n\t\t\t<div class=\"powered-by\">\n\t\t\t\tProudly powered by <a href=\"https://oxipress.dev/\">Oxipress</a>.\t\t\t</div><!-- .powered-by -->\n\n\t\t</div><!-- .site-info -->\n\t</footer><!-- #colophon -->\n\n</div><!-- #page -->\n\n",
     );
     head::wp_footer(ctx)?;
     echo(ctx, "\n</body>\n</html>\n");
@@ -561,11 +561,11 @@ fn print_first_instance<C: ThemeContext>(
 }
 
 fn has_block(name: &str, content: &[u8]) -> bool {
-    wprs_feeds_has_block(name.as_bytes(), content)
+    oxipress_feeds_has_block(name.as_bytes(), content)
 }
 
-fn wprs_feeds_has_block(name: &[u8], content: &[u8]) -> bool {
-    wprs_theme::classic::post::has_block(name, content)
+fn oxipress_feeds_has_block(name: &[u8], content: &[u8]) -> bool {
+    oxipress_theme::classic::post::has_block(name, content)
 }
 
 fn media_excerpt<C: ThemeContext>(ctx: &mut C, media: &str) -> Result<(), ThemeError> {
@@ -960,7 +960,7 @@ fn author_bio<C: ThemeContext + 'static>(ctx: &mut C, _: &PhpArray) -> Result<()
     {
         return Ok(());
     }
-    let avatars = wprs_options::get(ctx, "show_avatars", None)?.to_bool();
+    let avatars = oxipress_options::get(ctx, "show_avatars", None)?.to_bool();
     echo(
         ctx,
         [
@@ -994,7 +994,7 @@ fn author_bio<C: ThemeContext + 'static>(ctx: &mut C, _: &PhpArray) -> Result<()
     let url = general::get_author_posts_url(ctx, author)?;
     let url = general::esc_url(ctx, &url)?;
     let view_all = general::esc_html(ctx, b"View all of %s's posts.")?;
-    let view_all = wprs_theme_content_replace(&view_all, b"%s", &name);
+    let view_all = oxipress_theme_content_replace(&view_all, b"%s", &name);
     echo(
         ctx,
         [
@@ -1016,7 +1016,7 @@ fn comments<C: ThemeContext + 'static>(ctx: &mut C, _: &PhpArray) -> Result<(), 
         return Ok(());
     }
     let count = comment_template::get_comments_number(ctx)?;
-    let avatars = wprs_options::get(ctx, "show_avatars", None)?.to_bool();
+    let avatars = oxipress_options::get(ctx, "show_avatars", None)?.to_bool();
     echo(
         ctx,
         [
@@ -1116,13 +1116,13 @@ fn image<C: ThemeContext + 'static>(ctx: &mut C, _: &PhpArray) -> Result<(), The
             ctx,
             "\t\t</header><!-- .entry-header -->\n\n\t\t<div class=\"entry-content\">\n\t\t\t<figure class=\"wp-block-image\">\n\t\t\t\t",
         );
-        let size = wprs_hooks::apply_filters(
+        let size = oxipress_hooks::apply_filters(
             ctx,
             "twenty_twenty_one_attachment_size",
             Value::String(b"full".to_vec()),
             &[],
         );
-        wprs_theme::classic::take_hook_error(ctx)?;
+        oxipress_theme::classic::take_hook_error(ctx)?;
         let Value::String(size) = size else {
             return unsupported("non-string twenty_twenty_one_attachment_size results");
         };
@@ -1152,7 +1152,7 @@ fn image<C: ThemeContext + 'static>(ctx: &mut C, _: &PhpArray) -> Result<(), The
             "\t\t</div><!-- .entry-content -->\n\n\t\t<footer class=\"entry-footer default-max-width\">\n\t\t\t",
         );
         let row = post::the_post_row(ctx)?;
-        let parent = wprs_php::Value::String(field(&row, "post_parent")).to_int();
+        let parent = oxipress_php::Value::String(field(&row, "post_parent")).to_int();
         if parent != 0 {
             let Some(parent_post) = post::get_post(ctx, parent)? else {
                 return unsupported("attachments whose parent is missing");
@@ -1207,11 +1207,11 @@ fn image<C: ThemeContext + 'static>(ctx: &mut C, _: &PhpArray) -> Result<(), The
     Ok(())
 }
 
-fn field(row: &wprs_theme::Row, name: &str) -> Vec<u8> {
-    wprs_theme::classic::post::field(row, name)
+fn field(row: &oxipress_theme::Row, name: &str) -> Vec<u8> {
+    oxipress_theme::classic::post::field(row, name)
 }
 
-fn wprs_theme_content_replace(text: &[u8], from: &[u8], to: &[u8]) -> Vec<u8> {
+fn oxipress_theme_content_replace(text: &[u8], from: &[u8], to: &[u8]) -> Vec<u8> {
     let mut out = Vec::new();
     let mut i = 0;
     while i < text.len() {

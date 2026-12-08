@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Live WPRS end-to-end smoke test for SQLite and PostgreSQL backends."""
+"""Live Oxipress end-to-end smoke test for SQLite and PostgreSQL backends."""
 
 import argparse
 import http.client
@@ -38,17 +38,17 @@ def http_req(port, path, method='GET', body=b'', cookie='', headers=None):
 
 
 def run_suite(root: Path, binary: Path, driver: str, postgres_url: str = ''):
-    td = Path(tempfile.mkdtemp(prefix=f'wprs-{driver}-e2e-'))
+    td = Path(tempfile.mkdtemp(prefix=f'oxipress-{driver}-e2e-'))
     try:
         port = free_port()
         url = f'http://127.0.0.1:{port}'
-        cfg = td / 'wprs.toml'
+        cfg = td / 'oxipress.toml'
         if driver == 'sqlite':
             db_block = '[database]\ndriver = "sqlite"\npath = "site.sqlite"\nprefix = "wp_"\n'
-            title = 'SQLite WPRS'
+            title = 'SQLite Oxipress'
         elif driver == 'postgres':
             db_block = f'[database]\ndriver = "postgres"\nurl = "{postgres_url}"\nprefix = "wp_"\n'
-            title = 'Postgres WPRS'
+            title = 'Postgres Oxipress'
         else:
             raise ValueError(f'Unsupported driver: {driver}')
 
@@ -75,7 +75,7 @@ LOGGED_IN_SALT = "{'1'*64}"
 NONCE_SALT = "{'2'*64}"
 """)
 
-        print(f'[{driver}] 1. Installing WPRS...', flush=True)
+        print(f'[{driver}] 1. Installing Oxipress...', flush=True)
         res = subprocess.run(
             [
                 str(binary), 'install',
@@ -109,7 +109,7 @@ NONCE_SALT = "{'2'*64}"
             cwd=root, check=True, capture_output=True, text=True, timeout=30,
         )
 
-        print(f'[{driver}] 3. Serving WPRS on {url}...', flush=True)
+        print(f'[{driver}] 3. Serving Oxipress on {url}...', flush=True)
         site_root = td / 'site'
         content = site_root / 'wp-content'
         content.mkdir(parents=True)
@@ -129,7 +129,7 @@ NONCE_SALT = "{'2'*64}"
                 if proc.poll() is not None or time.time() - t0 > 25:
                     raise RuntimeError(f'[{driver}] serve failed:\n{(td / "serve.log").read_text()}')
                 try:
-                    st, _, _ = http_req(port, '/__wprs/health')
+                    st, _, _ = http_req(port, '/__oxipress/health')
                     if st == 200:
                         break
                 except OSError:
@@ -304,7 +304,7 @@ NONCE_SALT = "{'2'*64}"
                     assert b'site-icon-preview settings hidden' in settings
                     assert b'id="app-icon-preview" src=""' in settings
                     assert b'remove-site-icon hidden' in settings
-            print(f'[{driver}] ALL LIVE WPRS E2E CHECKS PASSED!', flush=True)
+            print(f'[{driver}] ALL LIVE Oxipress E2E CHECKS PASSED!', flush=True)
         finally:
             proc.terminate()
             proc.wait(timeout=5)

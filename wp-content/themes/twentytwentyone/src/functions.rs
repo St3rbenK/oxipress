@@ -3,13 +3,13 @@
 //! the Custom_Colors, Customize and Dark_Mode classes.
 use crate::VERSION;
 use serde_json::json;
-use wprs_php::{Key, PhpArray, Value};
-use wprs_theme::classic::{
+use oxipress_php::{Key, PhpArray, Value};
+use oxipress_theme::classic::{
     self, add_action, add_filter, conditional, echo,
     head::{self, Script},
     menus, mods, supports, widgets,
 };
-use wprs_theme::{ThemeContext, ThemeError};
+use oxipress_theme::{ThemeContext, ThemeError};
 
 fn unsupported<T>(part: impl Into<String>) -> Result<T, ThemeError> {
     Err(ThemeError::Unsupported(part.into()))
@@ -293,7 +293,7 @@ fn widgets_init<C: ThemeContext>(ctx: &mut C) -> Result<(), ThemeError> {
 /// twenty_twenty_one_content_width().
 fn content_width<C: ThemeContext>(ctx: &mut C) -> Result<(), ThemeError> {
     let width =
-        wprs_hooks::apply_filters(ctx, "twenty_twenty_one_content_width", Value::Int(750), &[]);
+        oxipress_hooks::apply_filters(ctx, "twenty_twenty_one_content_width", Value::Int(750), &[]);
     classic::take_hook_error(ctx)?;
     let Value::Int(width) = width else {
         return unsupported("non-integer twenty_twenty_one_content_width results");
@@ -303,7 +303,7 @@ fn content_width<C: ThemeContext>(ctx: &mut C) -> Result<(), ThemeError> {
 }
 
 fn template_uri<C: ThemeContext>(ctx: &mut C, path: &str) -> Result<Vec<u8>, ThemeError> {
-    let uri = wprs_theme::patterns::template_directory_uri(ctx)?;
+    let uri = oxipress_theme::patterns::template_directory_uri(ctx)?;
     Ok(format!("{uri}{path}").into_bytes())
 }
 
@@ -333,7 +333,7 @@ fn register_block_pattern_category<C: ThemeContext>(ctx: &mut C) -> Result<(), T
 
 /// inc/block-patterns.php: twenty_twenty_one_register_block_pattern().
 fn register_block_patterns<C: ThemeContext>(ctx: &mut C) -> Result<(), ThemeError> {
-    let uri = wprs_theme::patterns::template_directory_uri(ctx)?;
+    let uri = oxipress_theme::patterns::template_directory_uri(ctx)?;
     let patterns = [
         serde_json::json!({
             "name": "twentytwentyone/large-text",
@@ -472,7 +472,7 @@ fn scripts<C: ThemeContext>(ctx: &mut C) -> Result<(), ThemeError> {
     )?;
     if conditional::is_singular(ctx)?
         && conditional::comments_open(ctx)?
-        && wprs_options::get(ctx, "thread_comments", None)?.to_bool()
+        && oxipress_options::get(ctx, "thread_comments", None)?.to_bool()
     {
         head::wp_enqueue_script(ctx, None, "comment-reply")?;
     }
@@ -524,7 +524,7 @@ fn scripts<C: ThemeContext>(ctx: &mut C) -> Result<(), ThemeError> {
 
 /// twenty_twenty_one_non_latin_languages(): no fallback fonts for en-US.
 fn non_latin_languages<C: ThemeContext>(ctx: &mut C) -> Result<(), ThemeError> {
-    let locale = wprs_theme::classic::general::get_bloginfo(ctx, "language")?;
+    let locale = oxipress_theme::classic::general::get_bloginfo(ctx, "language")?;
     if locale != b"en-US" {
         return unsupported("Twenty Twenty-One non-Latin font fallbacks");
     }
@@ -777,17 +777,17 @@ fn password_form<C: ThemeContext>(ctx: &mut C, args: &[Value]) -> Result<Value, 
     if ctx.hooks().has("site_url", None, None).to_bool() {
         return unsupported("site_url callbacks");
     }
-    let Value::String(siteurl) = wprs_options::get(ctx, "siteurl", None)? else {
+    let Value::String(siteurl) = oxipress_options::get(ctx, "siteurl", None)? else {
         return unsupported("non-string siteurl");
     };
     if !(siteurl.starts_with(b"http://") || siteurl.starts_with(b"https://")) {
         return unsupported("non-HTTP(S) siteurl for the password form");
     }
-    let action = wprs_theme::classic::general::esc_url(
+    let action = oxipress_theme::classic::general::esc_url(
         ctx,
         &[siteurl.as_slice(), b"/wp-login.php?action=postpass"].concat(),
     )?;
-    let label = wprs_theme::classic::general::esc_attr(ctx, format!("pwbox-{id}").as_bytes())?;
+    let label = oxipress_theme::classic::general::esc_attr(ctx, format!("pwbox-{id}").as_bytes())?;
     let output = [
         b"<p class=\"post-password-message\">This content is password protected. Please enter a password to view.</p>\n\t<form action=\"".as_slice(),
         &action,
@@ -804,7 +804,7 @@ fn password_form<C: ThemeContext>(ctx: &mut C, args: &[Value]) -> Result<Value, 
 /// Twenty_Twenty_One_Dark_Mode::add_privacy_policy_content():
 /// wp_kses_post( wpautop( $content, false ) ) of the theme's suggested text.
 fn add_privacy_policy_content<C: ThemeContext>(ctx: &mut C) -> Result<(), ThemeError> {
-    wprs_theme::classic::wp_add_privacy_policy_content(
+    oxipress_theme::classic::wp_add_privacy_policy_content(
         ctx,
         b"Twenty Twenty-One",
         b"<p class=\"privacy-policy-tutorial\">Twenty Twenty-One uses LocalStorage when Dark Mode support is enabled.</p>\n<p><strong class=\"privacy-policy-tutorial\">Suggested text:</strong> This website uses LocalStorage to save the setting when Dark Mode support is turned on or off.<br> LocalStorage is necessary for the setting to work and is only used when a user clicks on the Dark Mode button.<br> No data is saved in the database or transferred.</p>\n",
@@ -834,8 +834,8 @@ fn body_classes<C: ThemeContext>(ctx: &mut C, args: &[Value]) -> Result<Value, T
 /// twenty_twenty_one_pingback_header().
 fn pingback_header<C: ThemeContext>(ctx: &mut C) -> Result<(), ThemeError> {
     if conditional::is_singular(ctx)? && conditional::pings_open(ctx)? {
-        let url = wprs_theme::classic::general::get_bloginfo(ctx, "pingback_url")?;
-        let url = wprs_theme::classic::general::esc_url(ctx, &url)?;
+        let url = oxipress_theme::classic::general::get_bloginfo(ctx, "pingback_url")?;
+        let url = oxipress_theme::classic::general::esc_url(ctx, &url)?;
         echo(
             ctx,
             [b"<link rel=\"pingback\" href=\"".as_slice(), &url, b"\">"].concat(),
@@ -848,7 +848,7 @@ fn pingback_header<C: ThemeContext>(ctx: &mut C) -> Result<(), ThemeError> {
 fn supports_js<C: ThemeContext>(ctx: &mut C) -> Result<(), ThemeError> {
     let js =
         "document.body.classList.remove('no-js');\n//# sourceURL=twenty_twenty_one_supports_js";
-    let tag = wprs_theme::classic::head::wp_get_inline_script_tag(ctx, js)?;
+    let tag = oxipress_theme::classic::head::wp_get_inline_script_tag(ctx, js)?;
     echo(ctx, tag);
     Ok(())
 }
@@ -903,7 +903,7 @@ fn dark_mode_enqueue_scripts<C: ThemeContext>(ctx: &mut C) -> Result<(), ThemeEr
     if !dark_mode_switch_renders(ctx)? {
         return Ok(());
     }
-    if wprs_theme::classic::general::is_rtl(ctx)? {
+    if oxipress_theme::classic::general::is_rtl(ctx)? {
         return unsupported("the right-to-left dark mode stylesheet");
     }
     let url = template_uri(ctx, "/assets/css/style-dark-mode.css")?;
@@ -939,14 +939,14 @@ fn dark_mode_the_switch<C: ThemeContext>(ctx: &mut C) -> Result<(), ThemeError> 
     if !dark_mode_switch_renders(ctx)? {
         return Ok(());
     }
-    if wprs_theme::classic::general::is_rtl(ctx)? {
+    if oxipress_theme::classic::general::is_rtl(ctx)? {
         return unsupported("the right-to-left dark mode switch");
     }
-    wprs_theme::classic::echo(
+    oxipress_theme::classic::echo(
         ctx,
         "<button id=\"dark-mode-toggler\" class=\"fixed-bottom\" aria-pressed=\"false\" onClick=\"toggleDarkMode()\">Dark Mode: <span aria-hidden=\"true\"></span></button>",
     );
-    wprs_theme::classic::echo(ctx, include_str!("dark_mode_style.html"));
+    oxipress_theme::classic::echo(ctx, include_str!("dark_mode_style.html"));
     // the_script(): the toggler file inline, with its sourceURL.
     let uri = template_uri(ctx, "/assets/js/dark-mode-toggler.js")?;
     let uri = String::from_utf8_lossy(&uri).into_owned();
@@ -954,8 +954,8 @@ fn dark_mode_the_switch<C: ThemeContext>(ctx: &mut C) -> Result<(), ThemeError> 
         "{}\n//# sourceURL={uri}",
         include_str!("../assets/js/dark-mode-toggler.js").trim_end()
     );
-    let tag = wprs_theme::classic::head::wp_get_inline_script_tag(ctx, &js)?;
-    wprs_theme::classic::echo(ctx, tag);
+    let tag = oxipress_theme::classic::head::wp_get_inline_script_tag(ctx, &js)?;
+    oxipress_theme::classic::echo(ctx, tag);
     Ok(())
 }
 
@@ -1050,7 +1050,7 @@ fn comment_form_defaults<C: ThemeContext>(_: &mut C, args: &[Value]) -> Result<V
         _ => Vec::new(),
     };
     // preg_replace( '/rows="\d+"/', 'rows="5"', ... ).
-    let (value, _) = wprs_php::pcre::preg_replace(b"/rows=\"\\d+\"/", b"rows=\"5\"", &value, None)
+    let (value, _) = oxipress_php::pcre::preg_replace(b"/rows=\"\\d+\"/", b"rows=\"5\"", &value, None)
         .map_err(|e| ThemeError::Unsupported(format!("{e:?}")))?;
     defaults.insert(field, Value::String(value));
     Ok(Value::Array(defaults))
@@ -1064,7 +1064,7 @@ fn change_calendar_nav_arrows<C: ThemeContext>(
     let Some(Value::String(output)) = args.first() else {
         return unsupported("non-string calendar output");
     };
-    if wprs_theme::classic::general::is_rtl(ctx)? {
+    if oxipress_theme::classic::general::is_rtl(ctx)? {
         return unsupported("right-to-left calendar arrows");
     }
     let left = crate::icons::get_icon_svg(ctx, "ui", "arrow_left", 24)?;

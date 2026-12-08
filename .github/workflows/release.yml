@@ -71,13 +71,13 @@ jobs:
           fi
           echo "version=${ver}" >> "${GITHUB_OUTPUT}"
 
-      - name: Build production wprs binary
+      - name: Build production oxipress binary
         env:
           CARGO_INCREMENTAL: '0'
         run: |
           cargo build --release --locked \
             --target "${{ matrix.target }}" \
-            -p wprs --bin wprs
+            -p oxipress --bin oxipress
 
       - name: Package self-contained tarball
         shell: bash
@@ -98,8 +98,8 @@ jobs:
         with:
           name: dist-${{ matrix.target }}
           path: |
-            dist/wprs-*.tar.gz
-            dist/wprs-*.tar.gz.sha256
+            dist/oxipress-*.tar.gz
+            dist/oxipress-*.tar.gz.sha256
           if-no-files-found: error
 
   docker:
@@ -125,8 +125,8 @@ jobs:
         shell: bash
         run: |
           mkdir -p .docker-stage/amd64 .docker-stage/arm64
-          tar -xzf dist/wprs-*-linux-x86_64.tar.gz --strip-components=1 -C .docker-stage/amd64
-          tar -xzf dist/wprs-*-linux-aarch64.tar.gz --strip-components=1 -C .docker-stage/arm64
+          tar -xzf dist/oxipress-*-linux-x86_64.tar.gz --strip-components=1 -C .docker-stage/amd64
+          tar -xzf dist/oxipress-*-linux-aarch64.tar.gz --strip-components=1 -C .docker-stage/arm64
           cat > Dockerfile.release <<'EOF'
           FROM ubuntu:24.04
           ARG TARGETARCH
@@ -143,28 +143,28 @@ jobs:
               && curl -fsSL "https://github.com/benbjohnson/litestream/releases/download/v${LITESTREAM_VERSION}/litestream-${LITESTREAM_VERSION}-linux-${ls_arch}.tar.gz" \
                  | tar -xz -C /usr/local/bin litestream \
               && chmod 0755 /usr/local/bin/litestream \
-              && groupadd --system --gid 1001 wprs \
-              && useradd --system --uid 1001 --gid wprs --home-dir /srv/wprs --shell /usr/sbin/nologin wprs
-          WORKDIR /srv/wprs
-          COPY .docker-stage/${TARGETARCH}/bin/wprs /usr/local/bin/wprs
-          COPY deploy/entrypoint.sh /usr/local/bin/wprs-entrypoint.sh
-          COPY .docker-stage/${TARGETARCH}/assets/ /srv/wprs/
-          RUN chmod 0755 /usr/local/bin/wprs /usr/local/bin/wprs-entrypoint.sh \
-              && mkdir -p /srv/wprs/wp-content/uploads \
-                       /srv/wprs/wp-content/database \
-                       /srv/wprs/wp-content/languages \
-                       /srv/wprs/wp-content/cache \
-                       /var/log/wprs \
-              && chown -R wprs:wprs /srv/wprs/wp-content/uploads \
-                                    /srv/wprs/wp-content/database \
-                                    /srv/wprs/wp-content/languages \
-                                    /srv/wprs/wp-content/cache \
-                                    /var/log/wprs
-          USER wprs
+              && groupadd --system --gid 1001 oxipress \
+              && useradd --system --uid 1001 --gid oxipress --home-dir /srv/oxipress --shell /usr/sbin/nologin oxipress
+          WORKDIR /srv/oxipress
+          COPY .docker-stage/${TARGETARCH}/bin/oxipress /usr/local/bin/oxipress
+          COPY deploy/entrypoint.sh /usr/local/bin/oxipress-entrypoint.sh
+          COPY .docker-stage/${TARGETARCH}/assets/ /srv/oxipress/
+          RUN chmod 0755 /usr/local/bin/oxipress /usr/local/bin/oxipress-entrypoint.sh \
+              && mkdir -p /srv/oxipress/wp-content/uploads \
+                       /srv/oxipress/wp-content/database \
+                       /srv/oxipress/wp-content/languages \
+                       /srv/oxipress/wp-content/cache \
+                       /var/log/oxipress \
+              && chown -R oxipress:oxipress /srv/oxipress/wp-content/uploads \
+                                    /srv/oxipress/wp-content/database \
+                                    /srv/oxipress/wp-content/languages \
+                                    /srv/oxipress/wp-content/cache \
+                                    /var/log/oxipress
+          USER oxipress
           EXPOSE 8080
           HEALTHCHECK --interval=15s --timeout=3s --start-period=10s --retries=3 \
-              CMD curl -fsS http://127.0.0.1:${PORT:-8080}/__wprs/health >/dev/null || exit 1
-          ENTRYPOINT ["/usr/local/bin/wprs-entrypoint.sh"]
+              CMD curl -fsS http://127.0.0.1:${PORT:-8080}/__oxipress/health >/dev/null || exit 1
+          ENTRYPOINT ["/usr/local/bin/oxipress-entrypoint.sh"]
           CMD []
           EOF
 
@@ -241,9 +241,9 @@ jobs:
           [[ "${tag}" == v* ]] || tag="v${tag}"
 
           cat > /tmp/release-notes.md <<EOF
-          ## WPRS (${tag})
+          ## Oxipress (${tag})
 
-          Standalone native Rust CMS with pluggable databases (MySQL, MariaDB, PostgreSQL/Neon, embedded SQLite), remote media uploads (S3/Cloudflare R2, Vercel Blob), built-in WPRS-CF and WPRS Security plugins, and zero-Docker production bundles for Linux (\`x86_64\`, \`aarch64\`) and macOS (\`arm64\`).
+          Standalone native Rust CMS with pluggable databases (MySQL, MariaDB, PostgreSQL/Neon, embedded SQLite), remote media uploads (S3/Cloudflare R2, Vercel Blob), built-in Oxipress-CF and Oxipress Security plugins, and zero-Docker production bundles for Linux (\`x86_64\`, \`aarch64\`) and macOS (\`arm64\`).
 
           ### One-Command VPS Install (Embedded SQLite + Caddy HTTPS)
 
@@ -273,12 +273,12 @@ jobs:
           fi
 
           if gh release view "${tag}" >/dev/null 2>&1; then
-            gh release upload "${tag}" dist/wprs-*.tar.gz dist/wprs-*.tar.gz.sha256 dist/SHA256SUMS.txt --clobber
+            gh release upload "${tag}" dist/oxipress-*.tar.gz dist/oxipress-*.tar.gz.sha256 dist/SHA256SUMS.txt --clobber
             gh release edit "${tag}" --notes-file /tmp/release-notes.md
           else
             gh release create "${tag}" \
-              dist/wprs-*.tar.gz dist/wprs-*.tar.gz.sha256 dist/SHA256SUMS.txt \
-              --title "WPRS ${tag}" \
+              dist/oxipress-*.tar.gz dist/oxipress-*.tar.gz.sha256 dist/SHA256SUMS.txt \
+              --title "Oxipress ${tag}" \
               --notes-file /tmp/release-notes.md \
               --generate-notes \
               "${extra_args[@]}"

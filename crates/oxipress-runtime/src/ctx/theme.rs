@@ -1,0 +1,113 @@
+use crate::*;
+
+impl oxipress_theme::ThemeContext for Ctx {
+    fn theme_state(&mut self) -> &mut oxipress_theme::ThemeState {
+        &mut self.theme
+    }
+    fn site_icon_attachment_url(
+        &mut self,
+        url: Vec<u8>,
+    ) -> Result<Vec<u8>, oxipress_theme::ThemeError> {
+        if self.is_ssl() {
+            login::set_url_scheme(self, &url, Some("https"))
+                .map_err(oxipress_theme::ThemeError::Unsupported)
+        } else {
+            Ok(url)
+        }
+    }
+    fn navigation_fallback(&mut self) -> Result<Option<i64>, oxipress_theme::ThemeError> {
+        oxipress_rest::navigation_fallback::get_fallback(self).map_err(|error| match error {
+            oxipress_rest::RestError::Unsupported(part) => oxipress_theme::ThemeError::Unsupported(part),
+            oxipress_rest::RestError::Database => oxipress_theme::ThemeError::Unsupported(
+                "database error creating the navigation fallback".into(),
+            ),
+        })
+    }
+    fn install_root(&self) -> Option<Vec<u8>> {
+        let root = crate::login::INSTALL_ROOT.get()?;
+        let mut root = root.to_string_lossy().into_owned().into_bytes();
+        if !root.ends_with(b"/") {
+            root.push(b'/');
+        }
+        Some(root)
+    }
+    fn request_cookies(&self) -> Vec<(Vec<u8>, Vec<u8>)> {
+        self.cookies.clone()
+    }
+    fn custom_login_slug(&self) -> Option<&str> {
+        self.plugin_extensions
+            .security_policy
+            .as_ref()
+            .and_then(|p| p.custom_login_slug.as_deref())
+    }
+    fn request_time(&self) -> Result<i64, oxipress_theme::ThemeError> {
+        oxipress_options::transients::TransientContext::unix_time(self)
+            .map_err(oxipress_theme::ThemeError::Option)
+    }
+    fn theme_user_can_richedit(&mut self) -> Result<bool, oxipress_theme::ThemeError> {
+        let user_id = oxipress_auth::capabilities::CapabilityContext::current_user_id(self);
+        if user_id == 0 {
+            return Err(oxipress_theme::ThemeError::Unsupported(
+                "user_can_richedit() for a logged-out request".into(),
+            ));
+        }
+        crate::admin::edit_form_blocks::user_can_richedit_for(self, user_id)
+            .map_err(|e| oxipress_theme::ThemeError::Unsupported(e.to_string()))
+    }
+    fn theme_can(
+        &mut self,
+        cap: &str,
+        args: &[oxipress_php::Value],
+    ) -> Result<bool, oxipress_theme::ThemeError> {
+        oxipress_auth::capabilities::current_user_can(self, cap.as_bytes(), args)
+            .map_err(|e| oxipress_theme::ThemeError::Unsupported(e.to_string()))
+    }
+    fn theme_nonce(&mut self, action: &[u8]) -> Result<Vec<u8>, oxipress_theme::ThemeError> {
+        let site = option_text(self, "siteurl");
+        let names = oxipress_auth::cookie::CookieNames::new(&site);
+        let cookie = self
+            .cookies
+            .iter()
+            .find(|(n, _)| n == names.logged_in.as_bytes())
+            .map(|(_, v)| v.clone());
+        let token = oxipress_auth::cookie::session_token(cookie.as_deref());
+        oxipress_auth::cookie::wp_create_nonce(
+            self,
+            &oxipress_php::Value::String(action.to_vec()),
+            self.current_user,
+            &token,
+        )
+        .map_err(|e| oxipress_theme::ThemeError::Unsupported(e.to_string()))
+    }
+    fn classic_themes(&self) -> &'static [&'static dyn oxipress_theme::classic::Theme<Self>] {
+        crate::classic_themes()
+    }
+    fn installed_classic_theme_names(&self) -> &[String] {
+        crate::admin::INSTALLED_CLASSIC_THEMES
+            .get()
+            .map_or(&[], Vec::as_slice)
+    }
+    fn check_theme_switched(&mut self) -> Result<(), oxipress_theme::ThemeError> {
+        crate::admin::check_theme_switched(self).map_err(oxipress_theme::ThemeError::Unsupported)
+    }
+    fn theme_hash(&mut self, data: &[u8]) -> Result<Vec<u8>, oxipress_theme::ThemeError> {
+        oxipress_auth::cookie::wp_hash(self, data, "auth")
+            .map(String::into_bytes)
+            .map_err(|e| oxipress_theme::ThemeError::Unsupported(e.to_string()))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    /// blocks::render takes the first table entry for a block name, so a
+    /// second module registering the same block would never render.
+    #[test]
+    fn block_renderer_names_are_unique() {
+        let mut names = oxipress_theme::blocks::renderer_names::<crate::Ctx>();
+        let count = names.len();
+        names.sort_unstable();
+        names.dedup();
+        assert_eq!(names.len(), count, "duplicate block in a renderers() table");
+        assert!(names.iter().all(|n| n.starts_with(b"core/")));
+    }
+}

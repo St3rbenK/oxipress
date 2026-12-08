@@ -1,0 +1,28 @@
+[package]
+name = "oxipress"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Oxipress"
+
+[features]
+default = ["sqlite", "postgres", "mysql", "cli", "xmlrpc"]
+sqlite = ["oxipress-runtime/sqlite"]
+postgres = ["oxipress-runtime/postgres"]
+mysql = ["oxipress-runtime/mysql"]
+cli = ["dep:oxipress-cli"]
+xmlrpc = ["dep:oxipress-xmlrpc"]
+compat-apis = ["oxipress-runtime/compat-apis"]
+
+[dependencies]
+mimalloc = "0.1"
+tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
+oxipress-runtime = { path = "../oxipress-runtime" }
+oxipress-admin-screens = { path = "../oxipress-admin-screens" }
+oxipress-cli = { path = "../oxipress-cli", optional = true }
+oxipress-xmlrpc = { path = "../oxipress-xmlrpc", optional = true }
+oxipress-sdk = { path = "../oxipress-sdk" }
+oxipress-theme = { path = "../oxipress-theme" }
+oxipress-plugin-cf = { path = "../../wp-content/plugins/oxipress-cf" }
+oxipress-plugin-security = { path = "../../wp-content/plugins/oxipress-security" }
+oxipress-theme-twentytwentyone = { path = "../../wp-content/themes/twentytwentyone" }

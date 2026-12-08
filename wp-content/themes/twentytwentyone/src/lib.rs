@@ -13,8 +13,8 @@ mod social_icons;
 mod template_tags;
 mod templates;
 
-use wprs_theme::classic::{Templates, Theme};
-use wprs_theme::{ThemeContext, ThemeError};
+use oxipress_theme::classic::{Templates, Theme};
+use oxipress_theme::{ThemeContext, ThemeError};
 
 /// The theme's `Version:` header.
 pub const VERSION: &str = "2.9";

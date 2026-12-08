@@ -1,0 +1,33 @@
+[package]
+name = "oxipress-cli"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "WP-CLI 2.11.0-compatible command runner (`oxipress wp`) for Oxipress"
+
+[lib]
+path = "mod.rs"
+
+[dependencies]
+oxipress-runtime = { path = "../oxipress-runtime" }
+oxipress-php = { path = "../oxipress-php" }
+oxipress-db = { path = "../oxipress-db", default-features = false }
+oxipress-hooks = { path = "../oxipress-hooks" }
+oxipress-cache = { path = "../oxipress-cache" }
+oxipress-options = { path = "../oxipress-options" }
+oxipress-formatting = { path = "../oxipress-formatting" }
+oxipress-auth = { path = "../oxipress-auth" }
+oxipress-admin = { path = "../oxipress-admin" }
+oxipress-model = { path = "../oxipress-model" }
+oxipress-query = { path = "../oxipress-query" }
+oxipress-feeds = { path = "../oxipress-feeds" }
+oxipress-rest = { path = "../oxipress-rest" }
+oxipress-media = { path = "../oxipress-media" }
+oxipress-http-client = { path = "../oxipress-http-client" }
+oxipress-theme = { path = "../oxipress-theme" }
+oxipress-sdk = { path = "../oxipress-sdk" }
+chrono = { version = "0.4", default-features = false, features = ["std"] }
+chrono-tz = "0.10"
+serde_json.workspace = true
+toml = "1.2"
+url = "2"

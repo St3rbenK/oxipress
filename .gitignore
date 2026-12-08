@@ -3,7 +3,7 @@
 /dist/
 
 # Runtime configuration contains database passwords and authentication salts.
-/wprs.toml
+/oxipress.toml
 
 # Runtime mutable site content inside wp-content/.
 /wp-content/uploads/

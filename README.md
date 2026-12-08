@@ -22,12 +22,9 @@ WordPress since our baseline) is published at
 **<https://oxipress.github.io/>**, generated from this repository on every push.
 
 - **Publishing & Admin**: admin dashboard, Block Editor, Site Editor, Media Library, multisite, cron, RSS/Atom feeds, XML sitemaps, WXR import/export, and bundled themes (TT25, TT24, TT23, TT21).
-- **APIs & CLI**: REST API, Application Passwords, XML-RPC, and a built-in CLI (`wprs wp`).
+- **APIs & CLI**: REST API, Application Passwords, XML-RPC, and a built-in CLI (`oxipress wp`).
 - **Storage**: MySQL, MariaDB, PostgreSQL/Neon, or embedded SQLite; uploads to local disk, S3/R2, or Vercel Blob.
 - **Speed & extensions**: in-memory DB and HTTP caches, Brotli/Gzip, a Rust SDK for themes and plugins, structured custom fields, and security hardening.
-
-> The binary and crates still use the `wprs` name while the rename is in
-> progress (tracked on the roadmap).
 
 ### What Oxipress adds on top of WPRS
 
@@ -36,7 +33,7 @@ WordPress since our baseline) is published at
 - Attachment metadata imported from PHP WordPress (`serialize()`d) is read; invalid metadata no longer breaks the page.
 - `dns-prefetch` resource hints for external asset hosts; `body_class` on routes without a post.
 - Shortlink still printed when a SEO plugin removes `rel_canonical`.
-- SMTP password from the `WPRS_MAIL_PASSWORD` environment variable.
+- SMTP password from the `OXIPRESS_MAIL_PASSWORD` environment variable.
 - The WordPress 7.1.5 security release: comment moves and author changes checked
   against the target post and user (admin, REST, XML-RPC), one pingback per request,
   validated meta query relations, prepared `WP_Query` date and feed limits,
@@ -45,22 +42,22 @@ WordPress since our baseline) is published at
 
 ## Benchmarks
 
-Apple M1 Pro (10 cores, 16 GiB RAM), 10,000 posts, 50,000 comments, MySQL 8.0, Twenty Twenty-Five, 10 workers each (PHP 8.3.20 with OPcache + JIT). At 128 concurrent requests, `wprs` sustains 1,700+ dynamic pages/sec or 120k+ cached pages/sec.
+Apple M1 Pro (10 cores, 16 GiB RAM), 10,000 posts, 50,000 comments, MySQL 8.0, Twenty Twenty-Five, 10 workers each (PHP 8.3.20 with OPcache + JIT). At 128 concurrent requests, `oxipress` sustains 1,700+ dynamic pages/sec or 120k+ cached pages/sec.
 
 - **Uncached**: fresh MySQL queries and rendering on every request.
 - **In-memory DB cache**: cached query results, fresh rendering on every request.
 - **In-memory HTTP cache**: pre-rendered Brotli responses in RAM, invalidated automatically on writes.
 
-![Dynamic rendering throughput: wprs vs PHP 8.3](docs/perf/charts/throughput-dynamic-vs-php.png)
+![Dynamic rendering throughput: oxipress vs PHP 8.3](docs/perf/charts/throughput-dynamic-vs-php.png)
 
-![wprs in-memory HTTP cache throughput](docs/perf/charts/throughput-fullstack.png)
+![oxipress in-memory HTTP cache throughput](docs/perf/charts/throughput-fullstack.png)
 
 ![Front page throughput and 99th-percentile latency at 128 concurrent requests](docs/perf/charts/scaling-and-latency.png)
 
 <details>
 <summary>Full 12-route benchmark numbers</summary>
 
-| Route | SQL (uncached -> DB cache) | PHP 8.3 (10 concurrent, 1-req median) | `wprs` uncached (10 concurrent, 1-req median) | `wprs` in-memory DB cache (10 concurrent, 1-req median) | `wprs` in-memory HTTP cache |
+| Route | SQL (uncached -> DB cache) | PHP 8.3 (10 concurrent, 1-req median) | `oxipress` uncached (10 concurrent, 1-req median) | `oxipress` in-memory DB cache (10 concurrent, 1-req median) | `oxipress` in-memory HTTP cache |
 | --- | ---: | ---: | ---: | ---: | ---: |
 | Front page (`/`) | 15 -> 0 | 190.5/s (60.9 ms) | 798.4/s (9.5 ms) | 1,743/s (3.3 ms) | 155,943/s |
 | Single post | 30 -> 0 | 182.8/s (67.3 ms) | 694.8/s (13.4 ms) | 1,661/s (3.1 ms) | 156,593/s |
@@ -86,24 +83,24 @@ Apple M1 Pro (10 cores, 16 GiB RAM), 10,000 posts, 50,000 comments, MySQL 8.0, T
 Requires stable Rust (uses embedded SQLite by default, no database server needed):
 
 ```bash
-git clone https://github.com/oxipress/oxipress.git
+git clone https://github.com/St3rbenK/oxipress.git
 cd oxipress
-cargo build --release --locked -p wprs --bin wprs
+cargo build --release --locked -p oxipress --bin oxipress
 
-cp deploy/wprs.toml.sqlite.example wprs.toml
-./target/release/wprs install --config wprs.toml --url http://127.0.0.1:8080 \
+cp deploy/oxipress.toml.sqlite.example oxipress.toml
+./target/release/oxipress install --config oxipress.toml --url http://127.0.0.1:8080 \
   --title "My Site" --admin-user admin --admin-email you@example.test
-./target/release/wprs serve --config wprs.toml --listen 127.0.0.1:8080
+./target/release/oxipress serve --config oxipress.toml --listen 127.0.0.1:8080
 ```
 
 For slimmer single-database builds, disable unused features:
 
 ```bash
 # Embedded SQLite + CLI (no MySQL, Postgres, or XML-RPC)
-cargo build --release --no-default-features --features sqlite,cli --locked -p wprs --bin wprs
+cargo build --release --no-default-features --features sqlite,cli --locked -p oxipress --bin oxipress
 
 # PostgreSQL only (smallest server binary)
-cargo build --release --no-default-features --features postgres --locked -p wprs --bin wprs
+cargo build --release --no-default-features --features postgres --locked -p oxipress --bin oxipress
 ```
 
 Visit `http://127.0.0.1:8080/` or `/wp-admin/`.
@@ -114,7 +111,7 @@ Runs 100% on Cloudflare using Containers, embedded SQLite replicated to R2 via L
 
 ```bash
 cd deploy/cloudflare && npm install
-npx wrangler r2 bucket create wprs-site
+npx wrangler r2 bucket create oxipress-site
 # Set secrets: R2_BUCKET, CLOUDFLARE_ACCOUNT_ID, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY
 npm run deploy
 ```
@@ -129,7 +126,7 @@ Click below to auto-provision Neon Postgres and Vercel Blob with zero manual env
 
 ## Linux VPS
 
-Installs `wprs`, `systemd`, and automatic HTTPS via Caddy (swap `--sqlite` for `--install-mariadb` or `--postgres-url`):
+Installs `oxipress`, `systemd`, and automatic HTTPS via Caddy (swap `--sqlite` for `--install-mariadb` or `--postgres-url`):
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/oxipress/oxipress/main/deploy/install.sh \
@@ -138,13 +135,13 @@ curl -fsSL https://raw.githubusercontent.com/oxipress/oxipress/main/deploy/insta
 
 ## Trade-offs
 
-- **No PHP runtime**: existing PHP plugins and PHP-based classic themes do not execute. Plugins and classic themes are written as compiled Rust crates using `wprs-sdk`.
+- **No PHP runtime**: existing PHP plugins and PHP-based classic themes do not execute. Plugins and classic themes are written as compiled Rust crates using `oxipress-sdk`.
 - **Block themes work directly**: standard block themes (`theme.json` + HTML templates/parts) load without writing Rust.
-- **Standalone server binary**: `wprs` runs as a persistent HTTP server (VPS, Docker, Cloudflare Containers, Vercel Container Runtime), not on PHP-only shared hosting.
+- **Standalone server binary**: `oxipress` runs as a persistent HTTP server (VPS, Docker, Cloudflare Containers, Vercel Container Runtime), not on PHP-only shared hosting.
 
 ## Configuration
 
-Settings live in [wprs.toml](deploy/wprs.toml.prod.example). For production, enable caching, compression, and admin script bundling:
+Settings live in [oxipress.toml](deploy/oxipress.toml.prod.example). For production, enable caching, compression, and admin script bundling:
 
 ```toml
 [cache]

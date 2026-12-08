@@ -29,7 +29,7 @@ jobs:
       - name: Configure sccache (caches workspace + dependency crates in GHA)
         uses: mozilla-actions/sccache-action@v0.0.9
 
-      - name: Build wprs binary (fast cached release)
+      - name: Build oxipress binary (fast cached release)
         env:
           RUSTC_WRAPPER: sccache
           SCCACHE_GHA_ENABLED: 'true'
@@ -37,15 +37,15 @@ jobs:
           CARGO_PROFILE_RELEASE_LTO: 'false'
           CARGO_PROFILE_RELEASE_CODEGEN_UNITS: '16'
         run: |
-          cargo build --release --no-default-features --features sqlite,cli --locked -p wprs --bin wprs
-          strip target/release/wprs
+          cargo build --release --no-default-features --features sqlite,cli --locked -p oxipress --bin oxipress
+          strip target/release/oxipress
           sccache --show-stats
 
       - name: Stage slim runtime image context
         run: |
           rm -rf .cf-stage
           mkdir -p .cf-stage/srv
-          cp target/release/wprs .cf-stage/wprs
+          cp target/release/oxipress .cf-stage/oxipress
           cp deploy/entrypoint.sh .cf-stage/entrypoint.sh
           cp LICENSE .cf-stage/srv/LICENSE
           cp NOTICE .cf-stage/srv/NOTICE
@@ -67,34 +67,34 @@ jobs:
               && curl -fsSL "https://github.com/benbjohnson/litestream/releases/download/v${LITESTREAM_VERSION}/litestream-${LITESTREAM_VERSION}-linux-x86_64.tar.gz" \
                  | tar -xz -C /usr/local/bin litestream \
               && chmod 0755 /usr/local/bin/litestream \
-              && groupadd --system --gid 1001 wprs \
-              && useradd --system --uid 1001 --gid wprs --home-dir /srv/wprs --shell /usr/sbin/nologin wprs
+              && groupadd --system --gid 1001 oxipress \
+              && useradd --system --uid 1001 --gid oxipress --home-dir /srv/oxipress --shell /usr/sbin/nologin oxipress
 
-          WORKDIR /srv/wprs
+          WORKDIR /srv/oxipress
 
-          COPY .cf-stage/wprs /usr/local/bin/wprs
-          COPY .cf-stage/entrypoint.sh /usr/local/bin/wprs-entrypoint.sh
-          COPY .cf-stage/srv/ /srv/wprs/
+          COPY .cf-stage/oxipress /usr/local/bin/oxipress
+          COPY .cf-stage/entrypoint.sh /usr/local/bin/oxipress-entrypoint.sh
+          COPY .cf-stage/srv/ /srv/oxipress/
 
-          RUN chmod 0755 /usr/local/bin/wprs /usr/local/bin/wprs-entrypoint.sh \
-              && mkdir -p /srv/wprs/wp-content/uploads \
-                       /srv/wprs/wp-content/database \
-                       /srv/wprs/wp-content/languages \
-                       /srv/wprs/wp-content/cache \
-                       /var/log/wprs \
-              && chown -R wprs:wprs /srv/wprs/wp-content/uploads \
-                                    /srv/wprs/wp-content/database \
-                                    /srv/wprs/wp-content/languages \
-                                    /srv/wprs/wp-content/cache \
-                                    /var/log/wprs
+          RUN chmod 0755 /usr/local/bin/oxipress /usr/local/bin/oxipress-entrypoint.sh \
+              && mkdir -p /srv/oxipress/wp-content/uploads \
+                       /srv/oxipress/wp-content/database \
+                       /srv/oxipress/wp-content/languages \
+                       /srv/oxipress/wp-content/cache \
+                       /var/log/oxipress \
+              && chown -R oxipress:oxipress /srv/oxipress/wp-content/uploads \
+                                    /srv/oxipress/wp-content/database \
+                                    /srv/oxipress/wp-content/languages \
+                                    /srv/oxipress/wp-content/cache \
+                                    /var/log/oxipress
 
-          USER wprs
+          USER oxipress
           EXPOSE 8080
 
           HEALTHCHECK --interval=15s --timeout=3s --start-period=10s --retries=3 \
-              CMD curl -fsS http://127.0.0.1:${PORT:-8080}/__wprs/health >/dev/null || exit 1
+              CMD curl -fsS http://127.0.0.1:${PORT:-8080}/__oxipress/health >/dev/null || exit 1
 
-          ENTRYPOINT ["/usr/local/bin/wprs-entrypoint.sh"]
+          ENTRYPOINT ["/usr/local/bin/oxipress-entrypoint.sh"]
           CMD []
           EOF
 

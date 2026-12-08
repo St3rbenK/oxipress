@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
-# One-command zero-Docker installer for WPRS (wprs) on Linux VPS and macOS.
+# One-command zero-Docker installer for Oxipress (oxipress) on Linux VPS and macOS.
 #
-# Installs /usr/local/bin/wprs, copies static runtime assets into /srv/wprs,
-# creates the wprs system user and writable directories, generates a hardened
-# /srv/wprs/wprs.toml with 8 CSPRNG secrets, initializes the WPRS database,
+# Installs /usr/local/bin/oxipress, copies static runtime assets into /srv/oxipress,
+# creates the oxipress system user and writable directories, generates a hardened
+# /srv/oxipress/oxipress.toml with 8 CSPRNG secrets, initializes the Oxipress database,
 # installs & enables systemd (on Linux), and optionally configures Caddy HTTPS.
 #
 # Examples:
-#   sudo ./deploy/install.sh --tarball ./dist/wprs-0.1.0-linux-x86_64.tar.gz \
+#   sudo ./deploy/install.sh --tarball ./dist/oxipress-0.1.0-linux-x86_64.tar.gz \
 #       --domain example.com --db-pass 's3cr3t' --enable-caddy
 #   curl -fsSL https://raw.githubusercontent.com/oxipress/oxipress/main/deploy/install.sh \
 #       | sudo bash -s -- --domain example.com --db-pass 's3cr3t' --enable-caddy
@@ -15,22 +15,22 @@
 
 set -euo pipefail
 
-REPO="${WPRS_REPO:-oxipress/oxipress}"
+REPO="${OXIPRESS_REPO:-oxipress/oxipress}"
 VERSION="latest"
 TARBALL=""
 CHECKSUM_FILE=""
 SKIP_CHECKSUM=0
 
-INSTALL_DIR="/srv/wprs"
+INSTALL_DIR="/srv/oxipress"
 BIN_DIR="/usr/local/bin"
-LOG_DIR="/var/log/wprs"
+LOG_DIR="/var/log/oxipress"
 SYSTEMD_DIR="/etc/systemd/system"
-SERVICE_USER="wprs"
-SERVICE_GROUP="wprs"
+SERVICE_USER="oxipress"
+SERVICE_GROUP="oxipress"
 
 DOMAIN=""
 SCHEME="https"
-SITE_TITLE="My WPRS Site"
+SITE_TITLE="My Oxipress Site"
 ADMIN_USER="admin"
 ADMIN_EMAIL=""
 ADMIN_PASS=""
@@ -40,8 +40,8 @@ DB_URL=""
 SQLITE_PATH=""
 DB_HOST="127.0.0.1"
 DB_PORT="3306"
-DB_NAME="wprs"
-DB_USER="wprs"
+DB_NAME="oxipress"
+DB_USER="oxipress"
 DB_PASS=""
 DB_PREFIX="wp_"
 
@@ -60,10 +60,10 @@ usage() {
     cat <<'EOF'
 Usage: deploy/install.sh [OPTIONS]
 
-Install and configure WPRS (wprs) on Linux or macOS without Docker.
+Install and configure Oxipress (oxipress) on Linux or macOS without Docker.
 
 Source options:
-  --tarball <path>       Install from a local wprs-*.tar.gz release bundle
+  --tarball <path>       Install from a local oxipress-*.tar.gz release bundle
   --checksum <path>      SHA-256 checksum file for --tarball (auto-detected if <tarball>.sha256 exists)
   --skip-checksum        Skip SHA-256 verification for a local tarball
   --version <ver>        GitHub Release tag to download (default: latest)
@@ -72,32 +72,32 @@ Source options:
 Site & database options:
   --domain <host>        Public site domain (e.g. example.com)
   --scheme <https|http>  URL scheme for WP_HOME/WP_SITEURL (default: https)
-  --title <text>         Site title (default: "My WPRS Site")
+  --title <text>         Site title (default: "My Oxipress Site")
   --admin-user <name>    Initial administrator username (default: admin)
-  --admin-pass <pass>    Initial administrator password (default: auto-generated once by wprs)
+  --admin-pass <pass>    Initial administrator password (default: auto-generated once by oxipress)
   --email <addr>         Administrator email (default: admin@<domain>)
   --sqlite               Use embedded SQLite (no MariaDB/MySQL server needed)
   --sqlite-path <path>   Custom SQLite file path (default: <install-dir>/wp-content/database/site.sqlite)
   --postgres-url <url>   Use PostgreSQL / Neon via connection URL (implies driver=postgres)
   --db-host <host>       MySQL host (default: 127.0.0.1)
   --db-port <port>       MySQL port (default: 3306)
-  --db-name <name>       MySQL database name (default: wprs)
-  --db-user <user>       MySQL username (default: wprs)
+  --db-name <name>       MySQL database name (default: oxipress)
+  --db-user <user>       MySQL username (default: oxipress)
   --db-pass <pass>       MySQL password
   --db-prefix <prefix>   Table prefix (default: wp_)
-  --multisite            Initialize WPRS Multisite network tables & config
+  --multisite            Initialize Oxipress Multisite network tables & config
   --subdomains           Use subdomain multisite mode (requires --multisite)
 
 Runtime & system options:
-  --install-dir <dir>    Site root directory (default: /srv/wprs)
+  --install-dir <dir>    Site root directory (default: /srv/oxipress)
   --bin-dir <dir>        Binary install directory (default: /usr/local/bin)
-  --log-dir <dir>        Log directory (default: /var/log/wprs)
+  --log-dir <dir>        Log directory (default: /var/log/oxipress)
   --listen <addr:port>   Internal HTTP listen address (default: 127.0.0.1:8080)
   --install-mariadb      Install local MariaDB and provision the database & user automatically
   --enable-caddy         Configure & reload Caddy for automatic Let's Encrypt HTTPS
-  --skip-db-install      Skip running `wprs install` (keep existing DB or use web installer)
+  --skip-db-install      Skip running `oxipress install` (keep existing DB or use web installer)
   --skip-systemd         Do not install or start the systemd service
-  --force-config         Overwrite an existing wprs.toml (backs up old file first)
+  --force-config         Overwrite an existing oxipress.toml (backs up old file first)
   --non-interactive      Never prompt for missing values
   --dry-run              Print every action without modifying the system
   -h, --help             Show this help message
@@ -417,7 +417,7 @@ fi
 
 if [[ "${INSTALL_MARIADB}" -eq 1 && -z "${DB_PASS}" ]]; then
     DB_PASS="$(generate_secret | cut -c1-32)"
-    log "Generated strong random MariaDB password for '${DB_USER}' (stored in ${INSTALL_DIR}/wprs.toml)"
+    log "Generated strong random MariaDB password for '${DB_USER}' (stored in ${INSTALL_DIR}/oxipress.toml)"
 fi
 
 if [[ "${DOMAIN}" == "localhost" || "${DOMAIN}" == "127.0.0.1" ]]; then
@@ -427,7 +427,7 @@ if [[ "${DOMAIN}" == "localhost" || "${DOMAIN}" == "127.0.0.1" ]]; then
 fi
 
 SITE_URL="${SCHEME}://${DOMAIN}"
-CONFIG_PATH="${INSTALL_DIR}/wprs.toml"
+CONFIG_PATH="${INSTALL_DIR}/oxipress.toml"
 
 if [[ "${DRY_RUN}" -eq 0 && "${OS_NAME}" == "linux" && "$(id -u)" -ne 0 ]]; then
     die "Please run as root (e.g. with sudo) to install into ${BIN_DIR}, ${INSTALL_DIR}, and ${SYSTEMD_DIR}."
@@ -436,7 +436,7 @@ fi
 log "Platform:    ${OS_NAME}-${ARCH_NAME} (${DISTRO})"
 log "Site URL:    ${SITE_URL}"
 log "Install dir: ${INSTALL_DIR}"
-log "Binary path: ${BIN_DIR}/wprs"
+log "Binary path: ${BIN_DIR}/oxipress"
 if [[ "${DB_DRIVER}" == "sqlite" ]]; then
     log "Database:    sqlite (${SQLITE_PATH}, prefix: ${DB_PREFIX})"
 elif [[ "${DB_DRIVER}" == "postgres" ]]; then
@@ -481,14 +481,14 @@ resolve_and_fetch_tarball() {
     fi
 
     if [[ "${DRY_RUN}" -eq 1 ]]; then
-        log "[dry-run] Would query GitHub Releases (${REPO}, version=${VERSION}) for wprs-*-${OS_NAME}-${ARCH_NAME}.tar.gz"
+        log "[dry-run] Would query GitHub Releases (${REPO}, version=${VERSION}) for oxipress-*-${OS_NAME}-${ARCH_NAME}.tar.gz"
         log "[dry-run] Would download tarball and verify SHA-256 against SHA256SUMS.txt"
         return
     fi
 
     command -v curl >/dev/null 2>&1 || die "curl is required to download releases (or pass --tarball <path>)"
 
-    WORK_DIR="$(mktemp -d "${TMPDIR:-/tmp}/wprs-install.XXXXXX")"
+    WORK_DIR="$(mktemp -d "${TMPDIR:-/tmp}/oxipress-install.XXXXXX")"
     local release_tag="${VERSION}"
     if [[ "${release_tag}" == "latest" ]]; then
         log "Fetching latest release metadata from https://api.github.com/repos/${REPO}/releases/latest ..."
@@ -498,7 +498,7 @@ resolve_and_fetch_tarball() {
     fi
 
     local ver_no_v="${release_tag#v}"
-    local asset_name="wprs-${ver_no_v}-${OS_NAME}-${ARCH_NAME}.tar.gz"
+    local asset_name="oxipress-${ver_no_v}-${OS_NAME}-${ARCH_NAME}.tar.gz"
     local base_url="https://github.com/${REPO}/releases/download/${release_tag}"
 
     TARBALL="${WORK_DIR}/${asset_name}"
@@ -556,7 +556,7 @@ create_system_user() {
 install_bundle_files() {
     if [[ "${DRY_RUN}" -eq 1 ]]; then
         log "[dry-run] Would extract release bundle and install:"
-        log "[dry-run]   ${BIN_DIR}/wprs (mode 0755)"
+        log "[dry-run]   ${BIN_DIR}/oxipress (mode 0755)"
         log "[dry-run]   ${INSTALL_DIR}/ (wp-admin, wp-includes, wp-content/themes, wp-content/plugins)"
         log "[dry-run] Would create writable dirs owned by ${SERVICE_USER}:${SERVICE_GROUP}:"
         log "[dry-run]   ${INSTALL_DIR}/wp-content/uploads"
@@ -566,18 +566,18 @@ install_bundle_files() {
         return
     fi
 
-    [[ -n "${WORK_DIR}" ]] || WORK_DIR="$(mktemp -d "${TMPDIR:-/tmp}/wprs-install.XXXXXX")"
+    [[ -n "${WORK_DIR}" ]] || WORK_DIR="$(mktemp -d "${TMPDIR:-/tmp}/oxipress-install.XXXXXX")"
     local extract_dir="${WORK_DIR}/extracted"
     mkdir -p "${extract_dir}"
     tar -xzf "${TARBALL}" -C "${extract_dir}"
 
     BUNDLE_ROOT="$(find "${extract_dir}" -mindepth 1 -maxdepth 1 -type d | head -n 1)"
-    [[ -n "${BUNDLE_ROOT}" && -x "${BUNDLE_ROOT}/bin/wprs" ]] || die "Invalid release bundle: missing bin/wprs"
+    [[ -n "${BUNDLE_ROOT}" && -x "${BUNDLE_ROOT}/bin/oxipress" ]] || die "Invalid release bundle: missing bin/oxipress"
 
-    log "Installing binary to ${BIN_DIR}/wprs ..."
+    log "Installing binary to ${BIN_DIR}/oxipress ..."
     mkdir -p "${BIN_DIR}"
-    install -m 0755 "${BUNDLE_ROOT}/bin/wprs" "${BIN_DIR}/wprs.new"
-    mv -f "${BIN_DIR}/wprs.new" "${BIN_DIR}/wprs"
+    install -m 0755 "${BUNDLE_ROOT}/bin/oxipress" "${BIN_DIR}/oxipress.new"
+    mv -f "${BIN_DIR}/oxipress.new" "${BIN_DIR}/oxipress"
 
     log "Installing static assets to ${INSTALL_DIR}/ ..."
     mkdir -p "${INSTALL_DIR}/wp-content/uploads" \
@@ -709,7 +709,7 @@ EOF
 
     umask 077
     cat > "${CONFIG_PATH}" <<EOF
-# WPRS (wprs) production configuration — generated by deploy/install.sh.
+# Oxipress (oxipress) production configuration — generated by deploy/install.sh.
 # Keep mode 0600; this file contains database credentials and authentication salts.
 
 [database]
@@ -764,14 +764,14 @@ EOF
     log "Wrote hardened configuration to ${CONFIG_PATH} (mode 0600)"
 }
 
-run_wprs_install() {
+run_oxipress_install() {
     if [[ "${SKIP_DB_INSTALL}" -eq 1 ]]; then
         log "Skipping database initialization (--skip-db-install)"
         return
     fi
 
     local cmd=(
-        "${BIN_DIR}/wprs" install
+        "${BIN_DIR}/oxipress" install
         --config "${CONFIG_PATH}"
         --url "${SITE_URL}"
         --title "${SITE_TITLE}"
@@ -794,7 +794,7 @@ run_wprs_install() {
         return
     fi
 
-    log "Initializing WPRS database via wprs install..."
+    log "Initializing Oxipress database via oxipress install..."
     if [[ -n "${ADMIN_PASS}" ]]; then
         cmd+=(--admin-password-stdin)
         printf '%s\n' "${ADMIN_PASS}" | "${cmd[@]}"
@@ -814,19 +814,19 @@ install_systemd_service() {
         return
     fi
 
-    local unit_path="${SYSTEMD_DIR}/wprs.service"
+    local unit_path="${SYSTEMD_DIR}/oxipress.service"
 
     if [[ "${DRY_RUN}" -eq 1 ]]; then
         log "[dry-run] Would install hardened systemd unit to ${unit_path}"
-        log "[dry-run] Would run: systemctl daemon-reload && systemctl enable --now wprs"
-        log "[dry-run] Would verify health at http://${LISTEN_ADDR}/__wprs/health"
+        log "[dry-run] Would run: systemctl daemon-reload && systemctl enable --now oxipress"
+        log "[dry-run] Would verify health at http://${LISTEN_ADDR}/__oxipress/health"
         return
     fi
 
     log "Installing systemd unit to ${unit_path}..."
     cat > "${unit_path}" <<EOF
 [Unit]
-Description=WPRS (wprs) HTTP Server
+Description=Oxipress (oxipress) HTTP Server
 Documentation=https://github.com/${REPO}
 After=network-online.target mysql.service mariadb.service
 Wants=network-online.target
@@ -836,18 +836,18 @@ Type=simple
 User=${SERVICE_USER}
 Group=${SERVICE_GROUP}
 WorkingDirectory=${INSTALL_DIR}
-RuntimeDirectory=wprs
+RuntimeDirectory=oxipress
 RuntimeDirectoryMode=0750
-Environment=RUST_LOG=wprs=info
+Environment=RUST_LOG=oxipress=info
 
-ExecStart=${BIN_DIR}/wprs serve \\
+ExecStart=${BIN_DIR}/oxipress serve \\
     --config ${CONFIG_PATH} \\
     --listen ${LISTEN_ADDR} \\
     --root ${INSTALL_DIR} \\
-    --pid-file /run/wprs/wprs.pid
+    --pid-file /run/oxipress/oxipress.pid
 
-ExecReload=${BIN_DIR}/wprs restart \\
-    --pid-file /run/wprs/wprs.pid \\
+ExecReload=${BIN_DIR}/oxipress restart \\
+    --pid-file /run/oxipress/oxipress.pid \\
     --config ${CONFIG_PATH} \\
     --root ${INSTALL_DIR} \\
     --listen ${LISTEN_ADDR}
@@ -876,7 +876,7 @@ CapabilityBoundingSet=
 AmbientCapabilities=
 UMask=0027
 
-ReadWritePaths=${INSTALL_DIR}/wp-content/uploads ${INSTALL_DIR}/wp-content/database ${INSTALL_DIR}/wp-content/languages ${INSTALL_DIR}/wp-content/cache ${LOG_DIR} /run/wprs
+ReadWritePaths=${INSTALL_DIR}/wp-content/uploads ${INSTALL_DIR}/wp-content/database ${INSTALL_DIR}/wp-content/languages ${INSTALL_DIR}/wp-content/cache ${LOG_DIR} /run/oxipress
 
 LimitNOFILE=65535
 
@@ -886,21 +886,21 @@ EOF
 
     chmod 0644 "${unit_path}"
     systemctl daemon-reload
-    systemctl enable --now wprs
+    systemctl enable --now oxipress
 
     if command -v curl >/dev/null 2>&1; then
         local ok=0
         for _ in $(seq 1 20); do
-            if curl -fsS "http://${LISTEN_ADDR}/__wprs/health" >/dev/null 2>&1; then
+            if curl -fsS "http://${LISTEN_ADDR}/__oxipress/health" >/dev/null 2>&1; then
                 ok=1
                 break
             fi
             sleep 0.5
         done
         if [[ "${ok}" -eq 1 ]]; then
-            log "Health check passed: http://${LISTEN_ADDR}/__wprs/health"
+            log "Health check passed: http://${LISTEN_ADDR}/__oxipress/health"
         else
-            warn "wprs started but health check did not respond yet; inspect with: journalctl -u wprs -n 50"
+            warn "oxipress started but health check did not respond yet; inspect with: journalctl -u oxipress -n 50"
         fi
     fi
 }
@@ -928,11 +928,11 @@ configure_caddy() {
     fi
 
     cat > "${caddyfile}" <<EOF
-# Managed by wprs deploy/install.sh
+# Managed by oxipress deploy/install.sh
 ${DOMAIN} {
 	encode zstd gzip
 
-	@internal_health path /__wprs/health
+	@internal_health path /__oxipress/health
 	respond @internal_health 404
 
 	@static path /wp-includes/* /wp-admin/css/* /wp-admin/js/* /wp-admin/images/* /wp-content/themes/* /wp-content/plugins/*
@@ -950,7 +950,7 @@ ${DOMAIN} {
 		header_up X-Forwarded-For {http.request.remote.host}
 		header_up X-Forwarded-Proto {http.request.scheme}
 
-		health_uri /__wprs/health
+		health_uri /__oxipress/health
 		health_interval 15s
 		health_timeout 3s
 	}
@@ -1038,20 +1038,20 @@ install_and_provision_mariadb
 create_system_user
 install_bundle_files
 write_production_config
-run_wprs_install
+run_oxipress_install
 install_systemd_service
 configure_caddy
 
 log ""
-log "WPRS (wprs) installation complete!"
+log "Oxipress (oxipress) installation complete!"
 log "  Site URL:   ${SITE_URL}"
 log "  Admin URL:  ${SITE_URL}/wp-admin/"
 log "  Config:     ${CONFIG_PATH}"
-log "  Health:     http://${LISTEN_ADDR}/__wprs/health"
+log "  Health:     http://${LISTEN_ADDR}/__oxipress/health"
 if [[ "${OS_NAME}" == "darwin" || "${SKIP_SYSTEMD}" -eq 1 ]]; then
-    log "  Start now:  ${BIN_DIR}/wprs serve --config ${CONFIG_PATH} --root ${INSTALL_DIR} --listen ${LISTEN_ADDR}"
+    log "  Start now:  ${BIN_DIR}/oxipress serve --config ${CONFIG_PATH} --root ${INSTALL_DIR} --listen ${LISTEN_ADDR}"
 else
-    log "  Service:    systemctl status wprs"
-    log "  Logs:       journalctl -u wprs -f"
+    log "  Service:    systemctl status oxipress"
+    log "  Logs:       journalctl -u oxipress -f"
 fi
-log "  Doctor:     ${BIN_DIR}/wprs doctor --config ${CONFIG_PATH} --root ${INSTALL_DIR}"
+log "  Doctor:     ${BIN_DIR}/oxipress doctor --config ${CONFIG_PATH} --root ${INSTALL_DIR}"

@@ -1,0 +1,16 @@
+[package]
+name = "oxipress-admin"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+oxipress-php = { path = "../oxipress-php" }
+oxipress-hooks = { path = "../oxipress-hooks" }
+oxipress-options = { path = "../oxipress-options" }
+oxipress-formatting = { path = "../oxipress-formatting" }
+oxipress-db = { path = "../oxipress-db", default-features = false }
+oxipress-auth = { path = "../oxipress-auth" }
+oxipress-model = { path = "../oxipress-model" }
+oxipress-mail = { path = "../oxipress-mail" }
+serde_json.workspace = true

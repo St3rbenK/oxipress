@@ -1,6 +1,0 @@
-[package]
-name = "wprs-mime"
-version.workspace = true
-edition.workspace = true
-license.workspace = true
-description = "WPRS MIME tables and file extension lookup helpers"

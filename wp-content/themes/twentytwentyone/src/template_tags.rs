@@ -1,9 +1,9 @@
 //! inc/template-tags.php and the template helpers of
 //! inc/template-functions.php.
 use crate::icons::get_icon_svg;
-use wprs_php::Value;
-use wprs_theme::classic::{conditional, echo, general, post};
-use wprs_theme::{ThemeContext, ThemeError};
+use oxipress_php::Value;
+use oxipress_theme::classic::{conditional, echo, general, post};
+use oxipress_theme::{ThemeContext, ThemeError};
 
 fn unsupported<T>(part: impl Into<String>) -> Result<T, ThemeError> {
     Err(ThemeError::Unsupported(part.into()))
@@ -31,13 +31,13 @@ pub fn can_show_post_thumbnail<C: ThemeContext>(ctx: &mut C) -> Result<bool, The
     let row = post::the_post_row(ctx)?;
     let required = post::post_password_required(ctx, &row);
     let show = !required && !conditional::is_attachment(ctx)? && post::has_post_thumbnail(ctx)?;
-    let filtered = wprs_hooks::apply_filters(
+    let filtered = oxipress_hooks::apply_filters(
         ctx,
         "twenty_twenty_one_can_show_post_thumbnail",
         Value::Bool(show),
         &[],
     );
-    wprs_theme::classic::take_hook_error(ctx)?;
+    oxipress_theme::classic::take_hook_error(ctx)?;
     Ok(filtered.to_bool())
 }
 
@@ -304,7 +304,7 @@ pub fn attachment_image_attributes<C: ThemeContext>(
         return unsupported("non-array image attributes");
     };
     let mut attr = attr.clone();
-    let key = |name: &str| wprs_php::Key::from_bytes(name.as_bytes().to_vec());
+    let key = |name: &str| oxipress_php::Key::from_bytes(name.as_bytes().to_vec());
     if let Some(Value::String(class)) = attr.get(&key("class"))
         && class.windows(11).any(|w| w == b"custom-logo")
     {
@@ -324,7 +324,7 @@ pub fn attachment_image_attributes<C: ThemeContext>(
     if id == 0 {
         return Ok(Value::Array(attr));
     }
-    let meta = wprs_theme::attachment::wp_get_attachment_metadata(ctx, id)?;
+    let meta = oxipress_theme::attachment::wp_get_attachment_metadata(ctx, id)?;
     let (width, height) = match &meta {
         Some(meta) => (
             meta.get(&key("width")).map(Value::to_int),

@@ -1,0 +1,64 @@
+# Hardened systemd unit for Oxipress (oxipress) — SPEC §9.5 & §9.7.
+# Install to /etc/systemd/system/oxipress.service, then:
+#   sudo systemctl daemon-reload
+#   sudo systemctl enable --now oxipress
+
+[Unit]
+Description=Oxipress (oxipress) HTTP Server
+Documentation=https://github.com/St3rbenK/oxipress
+After=network-online.target mysql.service mariadb.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=oxipress
+Group=oxipress
+WorkingDirectory=/srv/oxipress
+RuntimeDirectory=oxipress
+RuntimeDirectoryMode=0750
+Environment=RUST_LOG=oxipress=info
+
+ExecStart=/usr/local/bin/oxipress serve \
+    --config /srv/oxipress/oxipress.toml \
+    --listen 127.0.0.1:8080 \
+    --root /srv/oxipress \
+    --pid-file /run/oxipress/oxipress.pid
+
+ExecReload=/usr/local/bin/oxipress restart \
+    --pid-file /run/oxipress/oxipress.pid \
+    --config /srv/oxipress/oxipress.toml \
+    --root /srv/oxipress \
+    --listen 127.0.0.1:8080
+
+KillSignal=SIGTERM
+TimeoutStopSec=30
+Restart=on-failure
+RestartSec=3
+
+# Filesystem & privilege hardening (SPEC §9.7): write access is strictly
+# limited to uploads, languages, cache, logs and the runtime PID directory.
+NoNewPrivileges=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+RestrictNamespaces=yes
+LockPersonality=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+UMask=0027
+
+ReadWritePaths=/srv/oxipress/wp-content/uploads /srv/oxipress/wp-content/languages /srv/oxipress/wp-content/cache /var/log/oxipress /run/oxipress
+
+LimitNOFILE=65535
+
+[Install]
+WantedBy=multi-user.target

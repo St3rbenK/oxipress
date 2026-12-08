@@ -1,0 +1,61 @@
+[package]
+name = "oxipress-runtime"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Core Oxipress server runtime library (plugin-agnostic for fast incremental builds)"
+
+[features]
+default = []
+sqlite = ["oxipress-db/sqlite"]
+postgres = ["oxipress-db/postgres"]
+mysql = ["oxipress-db/mysql"]
+# Compile parity-only WordPress PHP compat API modules that have no live
+# server callers. Enabled automatically under `cargo test`.
+compat-apis = []
+
+[dependencies]
+toml = "1.2"
+axum = "0.8"
+brotli = { version = "8", default-features = false, features = ["std"] }
+bytes = "1"
+flate2 = "1"
+httpdate = "1"
+chrono = { version = "0.4", default-features = false, features = ["std"] }
+chrono-tz = "0.10"
+clap = { version = "4", features = ["derive"] }
+rayon = "1"
+serde.workspace = true
+serde_json.workspace = true
+serde_stacker = "0.1"
+sha2 = "0.10"
+stacker = "0.1"
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "net", "signal", "sync", "time"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["json", "env-filter"] }
+
+oxipress-php = { path = "../oxipress-php" }
+oxipress-db = { path = "../oxipress-db", default-features = false }
+oxipress-hooks = { path = "../oxipress-hooks" }
+oxipress-cache = { path = "../oxipress-cache" }
+oxipress-options = { path = "../oxipress-options" }
+oxipress-formatting = { path = "../oxipress-formatting" }
+oxipress-html = { path = "../oxipress-html" }
+oxipress-blocks = { path = "../oxipress-blocks" }
+oxipress-auth = { path = "../oxipress-auth" }
+oxipress-admin = { path = "../oxipress-admin" }
+oxipress-model = { path = "../oxipress-model" }
+oxipress-query = { path = "../oxipress-query" }
+oxipress-feeds = { path = "../oxipress-feeds" }
+oxipress-rest = { path = "../oxipress-rest" }
+oxipress-media = { path = "../oxipress-media" }
+oxipress-mail = { path = "../oxipress-mail" }
+oxipress-http-client = { path = "../oxipress-http-client" }
+# gethostbyaddr() for comment notification emails. Pinned: 4.0.1 (2026-08-27).
+dns-lookup = "=4.0.1"
+getrandom = "0.3"
+crc32fast = "=1.5.5"
+oxipress-scripts = { path = "../oxipress-scripts" }
+oxipress-theme = { path = "../oxipress-theme" }
+oxipress-i18n = { path = "../oxipress-i18n" }
+oxipress-sdk = { path = "../oxipress-sdk" }

@@ -1,6 +1,6 @@
 //! classes/class-twenty-twenty-one-svg-icons.php: the `ui` icon group.
-use wprs_php::{Key, PhpArray, Value};
-use wprs_theme::{ThemeContext, ThemeError};
+use oxipress_php::{Key, PhpArray, Value};
+use oxipress_theme::{ThemeContext, ThemeError};
 
 const UI: &[(&str, &str)] = &[
     (
@@ -48,13 +48,13 @@ pub fn get_icon_svg<C: ThemeContext>(
             Value::String(svg.as_bytes().to_vec()),
         );
     }
-    let icons = wprs_hooks::apply_filters(
+    let icons = oxipress_hooks::apply_filters(
         ctx,
         &format!("twenty_twenty_one_svg_icons_{group}"),
         Value::Array(icons),
         &[],
     );
-    wprs_theme::classic::take_hook_error(ctx)?;
+    oxipress_theme::classic::take_hook_error(ctx)?;
     let svg = match &icons {
         Value::Array(icons) => match icons.get(&Key::from_bytes(icon.as_bytes().to_vec())) {
             Some(Value::String(svg)) => svg.clone(),
@@ -102,10 +102,10 @@ pub fn get_social_link_svg<C: ThemeContext>(
         };
         let quoted: Vec<Vec<u8>> = domains
             .iter()
-            .map(|d| wprs_php::pcre::preg_quote(d.as_bytes(), None))
+            .map(|d| oxipress_php::pcre::preg_quote(d.as_bytes(), None))
             .collect();
         let regex = [b"/(".as_slice(), &quoted.join(&b'|'), b")/i"].concat();
-        let found = wprs_php::pcre::preg_match(&regex, uri)
+        let found = oxipress_php::pcre::preg_match(&regex, uri)
             .map_err(|e| ThemeError::Unsupported(format!("{e:?}")))?
             .is_some();
         if found {

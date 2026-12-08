@@ -1,6 +1,6 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
-  "name": "wprs-wordpress",
+  "name": "oxipress-wordpress",
   "main": "src/index.ts",
   "compatibility_date": "2026-01-01",
   "observability": {
@@ -8,7 +8,7 @@
   },
   "containers": [
     {
-      "class_name": "WprsContainer",
+      "class_name": "OxipressContainer",
       "image": "../../Dockerfile",
       // Single-writer container: ideal for embedded SQLite + Litestream -> R2
       // and full in-memory HTTP caching. Raise if using external Postgres.
@@ -21,15 +21,15 @@
   "durable_objects": {
     "bindings": [
       {
-        "name": "WPRS",
-        "class_name": "WprsContainer"
+        "name": "Oxipress",
+        "class_name": "OxipressContainer"
       }
     ]
   },
   "migrations": [
     {
       "tag": "v1",
-      "new_sqlite_classes": ["WprsContainer"]
+      "new_sqlite_classes": ["OxipressContainer"]
     }
   ]
 }

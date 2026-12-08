@@ -1,0 +1,20 @@
+[package]
+name = "oxipress-query"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+regex = "1"
+chrono = { version = "0.4", default-features = false, features = ["std"] }
+chrono-tz = "0.10"
+oxipress-php = { path = "../oxipress-php" }
+oxipress-cache = { path = "../oxipress-cache" }
+oxipress-hooks = { path = "../oxipress-hooks" }
+oxipress-options = { path = "../oxipress-options" }
+oxipress-formatting = { path = "../oxipress-formatting" }
+oxipress-model = { path = "../oxipress-model" }
+oxipress-db = { path = "../oxipress-db", default-features = false }
+
+[dev-dependencies]
+serde_json = { workspace = true }

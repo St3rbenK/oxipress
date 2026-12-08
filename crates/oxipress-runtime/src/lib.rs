@@ -1,0 +1,4019 @@
+#![forbid(unsafe_code)]
+#![allow(dead_code)]
+
+#[path = "../../oxipress-admin/src/screens/mod.rs"]
+pub mod admin;
+#[path = "server/assets.rs"]
+mod assets;
+#[path = "server/js_bundle.rs"]
+mod js_bundle;
+mod auto_extensions {
+    pub fn discovered_plugins() -> &'static [oxipress_sdk::DiscoveredExtension] {
+        crate::RUNTIME_EXTENSIONS
+            .get()
+            .map(|e| e.discovered_plugins)
+            .unwrap_or(&[])
+    }
+
+    pub fn discovered_themes() -> &'static [oxipress_sdk::DiscoveredExtension] {
+        crate::RUNTIME_EXTENSIONS
+            .get()
+            .map(|e| e.discovered_themes)
+            .unwrap_or(&[])
+    }
+}
+#[cfg(any(test, feature = "compat-apis"))]
+#[path = "../../oxipress-blocks/src/server/block_bindings/term_data.rs"]
+mod block_bindings_term_data;
+#[path = "../../oxipress-blocks/src/server/block_helpers.rs"]
+mod block_helpers;
+#[path = "../../oxipress-blocks/src/server/block_states_editor.rs"]
+mod block_states_editor;
+#[path = "../../oxipress-blocks/src/server/block_supports_helpers.rs"]
+mod block_supports_helpers;
+#[path = "../../oxipress-theme/src/server/block_template_defaults.rs"]
+mod block_template_defaults;
+#[cfg(any(test, feature = "compat-apis"))]
+#[path = "../../oxipress-theme/src/server/block_template_utils.rs"]
+mod block_template_helpers;
+#[path = "../../oxipress-theme/src/server/category_template.rs"]
+mod category_template;
+#[path = "../../oxipress-admin/src/includes/checklist_walkers.rs"]
+mod checklist_walkers;
+#[path = "../../oxipress-theme/src/server/general_template/code_editor.rs"]
+mod code_editor;
+#[cfg(any(test, feature = "compat-apis"))]
+#[path = "../../oxipress-model/src/server/comment/maintenance.rs"]
+mod comment_maintenance;
+#[path = "../../oxipress-auth/src/server/pluggable.rs"]
+mod comment_notify;
+#[path = "../../oxipress-model/src/server/comment/pings.rs"]
+mod comment_pings;
+#[path = "entry_points/wp_comments_post.rs"]
+pub mod comment_post;
+pub mod config;
+#[path = "../../oxipress-blocks/src/server/core_block_helpers.rs"]
+mod core_block_helpers;
+#[path = "../../oxipress-cron/wp_cron.rs"]
+mod cron;
+#[path = "../../oxipress-cron/cron.rs"]
+mod cron_api;
+mod ctx;
+#[path = "../../oxipress-theme/src/server/theme/custom_header.rs"]
+mod custom_header;
+#[cfg(any(test, feature = "compat-apis"))]
+#[path = "../../oxipress-formatting/src/server/deprecated.rs"]
+mod deprecated_pure;
+#[path = "../../oxipress-scripts/src/server/wp_editor/core.rs"]
+mod editor;
+#[path = "../../oxipress-scripts/src/server/wp_editor/dialog.rs"]
+mod editor_dialog;
+#[path = "../../oxipress-scripts/src/server/wp_editor/translation.rs"]
+mod editor_translation;
+#[path = "../../oxipress-theme/src/server/embed/helpers.rs"]
+pub mod embed_helpers;
+#[cfg(any(test, feature = "compat-apis"))]
+#[path = "../../oxipress-theme/src/server/embed/template.rs"]
+mod embed_template;
+#[path = "../../oxipress-theme/src/server/fonts.rs"]
+mod fonts;
+#[path = "entry_points/index.rs"]
+mod front;
+#[path = "../../oxipress-theme/src/server/general_template/helpers.rs"]
+mod general_template;
+#[path = "../../oxipress-admin/src/entry_points/install.rs"]
+mod install;
+#[path = "../../oxipress-blocks/src/server/interactivity_api/wp_interactivity_api.rs"]
+mod interactivity_api;
+#[path = "../../oxipress-blocks/src/server/interactivity_api/wp_interactivity_api_directives_processor.rs"]
+mod interactivity_directives;
+#[path = "../../oxipress-blocks/src/server/interactivity_api/router_assets.rs"]
+mod interactivity_router_assets;
+#[cfg(test)]
+#[path = "checks/layout.rs"]
+mod layout;
+#[path = "../../oxipress-theme/src/server/link_template.rs"]
+mod link_template;
+#[path = "entry_points/wp_login/mod.rs"]
+pub mod login;
+pub mod ms;
+#[path = "entry_points/wp_login/post.rs"]
+mod login_post;
+#[path = "../../oxipress-model/src/server/media_widget_helpers.rs"]
+mod media_widget_helpers;
+#[path = "../../oxipress-model/src/server/media_widget_templates.rs"]
+mod media_widget_templates;
+#[cfg(any(test, feature = "compat-apis"))]
+#[path = "../../oxipress-theme/src/server/nav_menu.rs"]
+mod nav_menu_registry;
+#[path = "../../oxipress-theme/src/server/nav_menu_walker.rs"]
+mod nav_menu_walker;
+#[path = "entry_points/wp_links_opml.rs"]
+mod opml;
+#[path = "checks/ops.rs"]
+mod ops;
+#[path = "../../oxipress-theme/src/server/page_walkers.rs"]
+mod page_walkers;
+#[path = "../../oxipress-theme/src/server/post_template.rs"]
+mod post_template;
+#[path = "../../oxipress-scripts/src/server/script_loader/helpers.rs"]
+mod script_loader;
+#[path = "../../oxipress-admin/src/entry_points/setup_config.rs"]
+mod setup_config;
+#[path = "../../oxipress-theme/src/server/theme/starter_content.rs"]
+mod starter_content;
+#[path = "../../oxipress-theme/src/server/theme/paths.rs"]
+mod theme_functions;
+#[cfg(any(test, feature = "compat-apis"))]
+#[path = "../../oxipress-theme/src/server/wp_theme/patterns.rs"]
+mod theme_patterns;
+#[path = "../../oxipress-scripts/src/server/tinymce_scripts.rs"]
+mod tinymce_scripts;
+#[path = "checks/tooling.rs"]
+mod tooling;
+#[path = "entry_points/wp_trackback.rs"]
+mod trackback;
+#[path = "../../oxipress-auth/src/server/user.rs"]
+mod user_auth;
+#[cfg(any(test, feature = "compat-apis"))]
+#[path = "../../oxipress-model/src/server/user/privacy.rs"]
+mod user_privacy_api;
+#[path = "server/vars.rs"]
+mod vars;
+#[path = "../../oxipress-theme/src/server/wp_walker.rs"]
+mod walker;
+#[path = "entry_points/wp_signup.rs"]
+mod wp_signup;
+#[path = "../../oxipress-theme/src/server/wp_theme/core.rs"]
+pub mod wp_theme;
+#[path = "../../oxipress-theme/src/server/wp_theme/files.rs"]
+pub mod wp_theme_files;
+#[cfg(any(test, feature = "compat-apis"))]
+#[path = "../../oxipress-db/src/server/wpdb/connection.rs"]
+mod wpdb_db;
+#[path = "../../oxipress-admin/src/wxr/mod.rs"]
+pub mod wxr;
+
+use axum::{
+    Json, Router,
+    extract::{DefaultBodyLimit, Request, State},
+    http::StatusCode,
+    response::IntoResponse,
+    routing::get,
+};
+use clap::{Parser, Subcommand};
+use serde_json::json;
+use std::{net::SocketAddr, path::PathBuf, sync::Arc};
+
+#[derive(Parser)]
+#[command(name = "oxipress", version, about = "Oxipress")]
+struct Args {
+    #[command(subcommand)]
+    command: Command,
+}
+
+#[derive(Subcommand)]
+enum Command {
+    /// WP-CLI 2.11.0-compatible commands: `oxipress wp [--config=<file>] [--path=<dir>] <command> ...`
+    /// (ADR 0016).
+    #[command(disable_help_flag = true)]
+    Wp {
+        #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
+        args: Vec<String>,
+    },
+    /// Start the HTTP front end.
+    Serve {
+        #[arg(long, default_value = "oxipress.toml")]
+        config: PathBuf,
+        #[arg(long, default_value = "127.0.0.1:8080")]
+        listen: SocketAddr,
+        #[arg(long, default_value = "4", value_parser = clap::value_parser!(u16).range(1..=256))]
+        workers: u16,
+        /// Installation directory containing the public WordPress assets.
+        #[arg(long, default_value = ".")]
+        root: PathBuf,
+        /// Optional PID file written on startup and removed on clean shutdown.
+        #[arg(long)]
+        pid_file: Option<PathBuf>,
+    },
+    /// Create the pinned tables in an empty database (schema only; not a full install).
+    InstallSchema {
+        #[arg(long, default_value = "oxipress.toml")]
+        config: PathBuf,
+    },
+    /// Install a fresh single site: tables, settings, roles, administrator and first content.
+    Install {
+        #[arg(long, default_value = "oxipress.toml")]
+        config: PathBuf,
+        /// Site address (wp_guess_url); https enables is_ssl for the install.
+        #[arg(long)]
+        url: String,
+        #[arg(long, default_value = "My Oxipress Website")]
+        title: String,
+        #[arg(long, default_value = "admin")]
+        admin_user: String,
+        #[arg(long)]
+        admin_email: String,
+        /// Read the administrator password from the first line of stdin.
+        /// Without it a 12-character password is generated and printed once.
+        #[arg(long)]
+        admin_password_stdin: bool,
+        /// Discourage search engines (blog_public = 0).
+        #[arg(long)]
+        private: bool,
+        /// Also initialize WordPress Multisite network tables and main site.
+        #[arg(long)]
+        multisite: bool,
+        /// Use subdomain multisite mode (with `--multisite`).
+        #[arg(long)]
+        subdomains: bool,
+        /// Network title (with `--multisite`; defaults to `<title> Sites`).
+        #[arg(long)]
+        network_title: Option<String>,
+    },
+    /// Import content from a WordPress eXtended RSS (WXR) file.
+    Import {
+        #[arg(long, default_value = "oxipress.toml")]
+        config: PathBuf,
+        /// Path to the WXR (.xml) file to import.
+        file: PathBuf,
+        /// Acting WordPress user ID (fallback author for unmapped posts).
+        #[arg(long, default_value_t = 1)]
+        user: u64,
+        /// Author handling: `skip`, `create`, or `map:<json-array-of-mappings>`.
+        #[arg(long, default_value = "skip")]
+        authors: String,
+        /// Import attachment post rows and `_wp_attached_file` /
+        /// `_wp_attachment_metadata` locally without remote file downloads.
+        #[arg(long)]
+        import_attachment_metadata: bool,
+        /// Request remote attachment fetching (refused by oxipress).
+        #[arg(long)]
+        fetch_attachments: bool,
+        /// Include detailed error messages in import notices (IMPORT_DEBUG).
+        #[arg(long)]
+        debug: bool,
+    },
+    /// Scaffold a new Rust plugin or theme under `wp-content/` (SPEC §9.5).
+    New {
+        #[command(subcommand)]
+        kind: NewCommand,
+    },
+    /// Check database connectivity, schema version, file permissions, themes and extensions (SPEC §9.7).
+    Doctor {
+        #[arg(long, default_value = "oxipress.toml")]
+        config: PathBuf,
+        /// Installation directory containing wp-includes, wp-admin and wp-content.
+        #[arg(long, default_value = ".")]
+        root: PathBuf,
+    },
+    /// Rebuild `oxipress` and report unsupported plugin or theme manifests (SPEC §9.5).
+    Build {
+        /// Build with `--release` optimizations (default: true).
+        #[arg(long, default_value_t = true, action = clap::ArgAction::Set)]
+        release: bool,
+    },
+    /// Benchmark throughput, p50/p95/p99 TTFB, cold start and RSS (SPEC §12.1).
+    Bench {
+        #[arg(long, default_value = "oxipress.toml")]
+        config: PathBuf,
+        /// Installation directory containing wp-includes, wp-admin and wp-content.
+        #[arg(long, default_value = ".")]
+        root: PathBuf,
+        /// Benchmark an already-running http://host:port server instead of spawning one.
+        #[arg(long)]
+        url: Option<String>,
+        /// Comma-separated request paths to benchmark (default: /,/?rest_route=/wp/v2/posts).
+        #[arg(long, value_delimiter = ',')]
+        paths: Vec<String>,
+        /// Requests per timed run per route.
+        #[arg(long, default_value_t = 100)]
+        requests: usize,
+        /// Concurrent client worker threads.
+        #[arg(long, default_value_t = 10)]
+        concurrency: usize,
+        /// Warm-up requests per route before timing.
+        #[arg(long, default_value_t = 10)]
+        warmup: usize,
+        /// Number of timed runs per route (median req/s is reported).
+        #[arg(long, default_value_t = 3)]
+        runs: usize,
+        /// Server worker threads when spawning a local server.
+        #[arg(long, default_value = "4", value_parser = clap::value_parser!(u16).range(1..=256))]
+        workers: u16,
+        /// Optional HTTP Host header override.
+        #[arg(long)]
+        host: Option<String>,
+        /// Emit machine-readable JSON instead of a Markdown table.
+        #[arg(long)]
+        json: bool,
+    },
+    /// Validate a candidate binary on a staging port and restart oxipress gracefully (SPEC §9.5).
+    Restart {
+        /// PID file of the running `oxipress serve` instance.
+        #[arg(long, default_value = "oxipress.pid")]
+        pid_file: PathBuf,
+        /// Path to the replacement `oxipress` binary (defaults to the current executable).
+        #[arg(long)]
+        binary: Option<PathBuf>,
+        #[arg(long, default_value = "oxipress.toml")]
+        config: PathBuf,
+        /// Installation directory containing wp-includes, wp-admin and wp-content.
+        #[arg(long, default_value = ".")]
+        root: PathBuf,
+        /// Target listen address for the restarted server.
+        #[arg(long, default_value = "127.0.0.1:8080")]
+        listen: SocketAddr,
+        #[arg(long, default_value = "4", value_parser = clap::value_parser!(u16).range(1..=256))]
+        workers: u16,
+        /// Health-check and graceful-stop timeout in seconds.
+        #[arg(long, default_value_t = 30)]
+        timeout_secs: u64,
+        /// Run staging health validation only without stopping the running server.
+        #[arg(long)]
+        dry_run: bool,
+    },
+}
+
+#[derive(Subcommand)]
+enum NewCommand {
+    /// Scaffold a Rust plugin in `wp-content/plugins/<name>/`.
+    Plugin {
+        /// Plugin slug (lowercase letters, digits, hyphens).
+        name: String,
+        /// Installation directory containing `wp-content/`.
+        #[arg(long, default_value = ".")]
+        root: PathBuf,
+    },
+    /// Scaffold a Rust theme in `wp-content/themes/<name>/`.
+    Theme {
+        /// Theme slug (lowercase letters, digits, hyphens).
+        name: String,
+        /// Installation directory containing `wp-content/`.
+        #[arg(long, default_value = ".")]
+        root: PathBuf,
+    },
+}
+
+/// Request-owned state, extended as WordPress subsystems are ported.
+/// No request state is retained in the worker pool or immutable boot state.
+pub struct Ctx {
+    pub method: String,
+    utf8_charset: Option<bool>,
+    installing: bool,
+    roles: oxipress_auth::roles::RoleState,
+    protocols: oxipress_formatting::protocols::ProtocolState,
+    kses: oxipress_formatting::kses::KsesState<<Self as oxipress_formatting::utf8::Utf8Context>::Error>,
+    entities: Arc<oxipress_formatting::entities::EntityTables>,
+    storage: Arc<oxipress_media::storage::UploadStorage>,
+    pub connection: oxipress_db::Connection,
+    pub database: Arc<oxipress_db::Database>,
+    pub hooks: oxipress_hooks::Hooks<Self>,
+    pub plugins: Arc<oxipress_sdk::PluginRegistry<Self>>,
+    loaded_plugin_files: Vec<String>,
+    pub plugin_extensions: oxipress_sdk::ExtensionRegistry<Self>,
+    shared_state: oxipress_sdk::SharedStateMap,
+    admin_plugin_head: String,
+    admin_plugin_notices: String,
+    pub cache: oxipress_cache::ObjectCache,
+    rewrite_cache: oxipress_query::rewrite::RewriteCache,
+    deferred: Option<oxipress_model::ModelError>,
+    texturize: oxipress_formatting::texturize::TexturizeState,
+    smilies: oxipress_formatting::smilies::SmiliesState,
+    render: oxipress_blocks::render::RenderState,
+    pub feed: oxipress_feeds::FeedState,
+    theme: oxipress_theme::ThemeState,
+    pub request_uri: Vec<u8>,
+    pub request_host: Vec<u8>,
+    pub request_ip: Option<String>,
+    user_agent: Option<Vec<u8>>,
+    /// `$_SERVER['HTTP_REFERER']`.
+    http_referer: Option<Vec<u8>>,
+    http_accept_encoding: Option<Vec<u8>>,
+    http_origin: Option<Vec<u8>>,
+    method_override: Option<Vec<u8>>,
+    /// `$_COOKIE`: names with values URL-decoded as PHP does.
+    pub cookies: Vec<(Vec<u8>, Vec<u8>)>,
+    /// `$_SERVER['HTTP_X_WP_NONCE']`.
+    wp_nonce: Option<Vec<u8>>,
+    /// Whether an Authorization header (application passwords) was sent.
+    authorization: bool,
+    pub rest_body: (Vec<u8>, Option<Vec<u8>>),
+    /// Upload request headers (lower-case name, value).
+    request_headers: Vec<(String, Vec<u8>)>,
+    secrets: Arc<oxipress_auth::cookie::Secrets>,
+    /// The determined current user (0 when logged out).
+    pub current_user: u64,
+    caps: oxipress_auth::capabilities::CapState,
+    /// `$_SERVER['HTTP_ACCEPT']`.
+    accept: Option<Vec<u8>>,
+    /// A configured constant that changes wp-login.php cookies, SSL or
+    /// script loading in ways not ported yet.
+    pub unported_login_constant: Option<&'static str>,
+    /// A configured constant that changes REST post writes (trash, revisions)
+    /// in ways not ported yet.
+    unported_write_constant: Option<&'static str>,
+    /// DISABLE_WP_CRON is configured.
+    disable_wp_cron: bool,
+    /// The configured WordPress constants (`[wordpress]`).
+    pub wp_constants: Arc<std::collections::BTreeMap<String, config::Constant>>,
+    /// WP_HTTP_BLOCK_EXTERNAL: outbound HTTP to other hosts fails as
+    /// WP_Http::block_request() makes it (oxipress has no HTTP client otherwise).
+    pub block_external_http: bool,
+    /// _show_post_preview() verified the preview nonce on this request.
+    show_post_preview: bool,
+    /// _set_preview() added _wp_preview_meta_filter to get_post_metadata.
+    preview_meta_active: bool,
+    /// wp_set_comment_status( ..., 'approve' ) added
+    /// wp_new_comment_notify_postauthor to the wp_set_comment_status action.
+    comment_status_notify: bool,
+    /// wp_mail delivery settings (`[mail]`).
+    mail: Arc<oxipress_mail::MailConfig>,
+    /// Multisite runtime state (`ms-settings.php`).
+    pub is_multisite: bool,
+    pub subdomain_install: bool,
+    pub network_id: i64,
+    blog_id: i64,
+    network_domain: String,
+    network_path: String,
+    current_site_domain: String,
+    current_site_path: String,
+    switched_blogs: Vec<(i64, Arc<oxipress_db::Database>)>,
+}
+
+impl Ctx {
+    /// Whether the incoming request arrived over HTTPS (`is_ssl()`), including
+    /// reverse-proxy termination via `X-Forwarded-Proto: https`.
+    pub(crate) fn is_ssl(&self) -> bool {
+        self.request_headers
+            .iter()
+            .find(|(n, _)| n == "x-forwarded-proto")
+            .is_some_and(|(_, v)| v.eq_ignore_ascii_case(b"https"))
+    }
+
+    /// WordPress `force_ssl_admin()` (`FORCE_SSL_ADMIN` / legacy `FORCE_SSL_LOGIN`).
+    pub(crate) fn force_ssl_admin(&self) -> bool {
+        self.wp_constants
+            .get("FORCE_SSL_ADMIN")
+            .or_else(|| self.wp_constants.get("FORCE_SSL_LOGIN"))
+            .is_some_and(config::Constant::to_bool)
+    }
+
+    /// A logged-out context with no client input, no hooks and no configured
+    /// constants. Every context starts here (or at [`Ctx::booted`]), so a new
+    /// field is added in one place.
+    fn new(
+        method: &str,
+        database: Arc<oxipress_db::Database>,
+        connection: oxipress_db::Connection,
+    ) -> Self {
+        Ctx {
+            method: method.into(),
+            utf8_charset: None,
+            installing: false,
+            roles: Default::default(),
+            protocols: Default::default(),
+            kses: Default::default(),
+            entities: Arc::new(oxipress_formatting::entities::EntityTables::default()),
+            storage: Arc::new(oxipress_media::storage::UploadStorage::local()),
+            connection,
+            database,
+            hooks: oxipress_hooks::Hooks::default(),
+            plugins: compiled_plugins(),
+            loaded_plugin_files: Vec::new(),
+            plugin_extensions: oxipress_sdk::ExtensionRegistry::new(),
+            shared_state: oxipress_sdk::SharedStateMap::new(),
+            admin_plugin_head: String::new(),
+            admin_plugin_notices: String::new(),
+            cache: oxipress_cache::ObjectCache::default(),
+            rewrite_cache: Default::default(),
+            deferred: None,
+            texturize: Default::default(),
+            smilies: Default::default(),
+            render: Default::default(),
+            feed: Default::default(),
+            theme: Default::default(),
+            request_uri: Vec::new(),
+            request_host: Vec::new(),
+            request_ip: None,
+            user_agent: None,
+            http_referer: None,
+            http_accept_encoding: None,
+            http_origin: None,
+            method_override: None,
+            cookies: Vec::new(),
+            wp_nonce: None,
+            authorization: false,
+            rest_body: Default::default(),
+            request_headers: Default::default(),
+            secrets: Default::default(),
+            current_user: 0,
+            caps: Default::default(),
+            accept: None,
+            unported_login_constant: None,
+            unported_write_constant: None,
+            disable_wp_cron: false,
+            wp_constants: Default::default(),
+            block_external_http: false,
+            show_post_preview: false,
+            preview_meta_active: false,
+            comment_status_notify: false,
+            mail: Default::default(),
+            is_multisite: false,
+            subdomain_install: false,
+            network_id: 1,
+            blog_id: 1,
+            network_domain: String::new(),
+            network_path: "/".to_string(),
+            current_site_domain: String::new(),
+            current_site_path: "/".to_string(),
+            switched_blogs: Vec::new(),
+        }
+    }
+
+    /// Standard WordPress global object-cache groups (`wp-includes/load.php`).
+    pub(crate) fn register_global_cache_groups(cache: &mut oxipress_cache::ObjectCache) {
+        let groups: Vec<Vec<u8>> = [
+            b"blog-details".as_slice(),
+            b"blog-id-cache",
+            b"blog-lookup",
+            b"blog_meta",
+            b"global-posts",
+            b"image_editor",
+            b"networks",
+            b"network-queries",
+            b"sites",
+            b"site-details",
+            b"site-options",
+            b"site-queries",
+            b"site-transient",
+            b"theme_json",
+            b"rss",
+            b"users",
+            b"userlogins",
+            b"usermeta",
+            b"user_meta",
+            b"useremail",
+            b"userslugs",
+        ]
+        .into_iter()
+        .map(<[u8]>::to_vec)
+        .collect();
+        cache.add_global_groups(&groups);
+    }
+
+    /// [`Ctx::new`] with the booted site's shared state: its hooks, entity
+    /// tables, secrets, configured constants and mail settings.
+    pub fn booted(state: &Boot, method: &str, connection: oxipress_db::Connection) -> Self {
+        let is_ms = state.multisite.enabled;
+        let blog_id = if is_ms {
+            state.multisite.blog_id_current_site
+        } else {
+            1
+        };
+        let network_id = if is_ms {
+            state.multisite.site_id_current_site
+        } else {
+            1
+        };
+        let mut cache =
+            oxipress_cache::ObjectCache::with_shared(is_ms, blog_id, state.shared_cache.clone());
+        if is_ms {
+            Self::register_global_cache_groups(&mut cache);
+        }
+        let db = if is_ms && blog_id > 1 {
+            Arc::new(state.database.for_blog(blog_id))
+        } else {
+            Arc::clone(&state.database)
+        };
+        Ctx {
+            method: method.into(),
+            utf8_charset: None,
+            installing: false,
+            roles: Default::default(),
+            protocols: Default::default(),
+            kses: Default::default(),
+            entities: Arc::clone(&state.entities),
+            storage: Arc::clone(&state.storage),
+            connection,
+            database: db,
+            hooks: oxipress_hooks::Hooks::new(Arc::clone(&state.hooks)),
+            plugins: Arc::clone(&state.plugins),
+            loaded_plugin_files: Vec::new(),
+            plugin_extensions: oxipress_sdk::ExtensionRegistry::new(),
+            shared_state: state.shared_state.clone(),
+            admin_plugin_head: String::new(),
+            admin_plugin_notices: String::new(),
+            cache,
+            rewrite_cache: Default::default(),
+            deferred: None,
+            texturize: Default::default(),
+            smilies: Default::default(),
+            render: Default::default(),
+            feed: Default::default(),
+            theme: Default::default(),
+            request_uri: Vec::new(),
+            request_host: Vec::new(),
+            request_ip: None,
+            user_agent: None,
+            http_referer: None,
+            http_accept_encoding: None,
+            http_origin: None,
+            method_override: None,
+            cookies: Vec::new(),
+            wp_nonce: None,
+            authorization: false,
+            rest_body: Default::default(),
+            request_headers: Vec::new(),
+            secrets: Arc::clone(&state.secrets),
+            current_user: 0,
+            caps: Default::default(),
+            accept: None,
+            unported_login_constant: state.unported_login_constant,
+            unported_write_constant: state.unported_write_constant,
+            disable_wp_cron: state.disable_wp_cron,
+            wp_constants: Arc::clone(&state.wp_constants),
+            block_external_http: state.block_external_http,
+            show_post_preview: false,
+            preview_meta_active: false,
+            comment_status_notify: false,
+            mail: Arc::clone(&state.mail),
+            is_multisite: is_ms,
+            subdomain_install: state.multisite.subdomain_install,
+            network_id,
+            blog_id,
+            network_domain: state
+                .multisite
+                .domain_current_site
+                .clone()
+                .unwrap_or_default(),
+            network_path: state.multisite.path_current_site.clone(),
+            current_site_domain: state
+                .multisite
+                .domain_current_site
+                .clone()
+                .unwrap_or_default(),
+            current_site_path: state.multisite.path_current_site.clone(),
+            switched_blogs: Vec::new(),
+        }
+    }
+
+    /// `wp-includes/ms-blogs.php::switch_to_blog( $new_blog_id )`: an empty ID
+    /// means the current site. Fires `switch_blog` (where
+    /// `wp_switch_roles_and_user()` reloads the roles of the new site).
+    pub fn switch_to_blog(&mut self, new_blog_id: i64) {
+        let prev_blog_id = self.blog_id;
+        let target = if new_blog_id == 0 {
+            prev_blog_id
+        } else {
+            new_blog_id.max(1)
+        };
+        self.switched_blogs
+            .push((prev_blog_id, Arc::clone(&self.database)));
+        if target != prev_blog_id {
+            self.blog_id = target;
+            self.database = Arc::new(self.database.for_blog(target));
+            oxipress_cache::cache_compat::wp_cache_switch_to_blog(&mut self.cache, target);
+            self.rewrite_cache = Default::default();
+        }
+        ms::blogs::wp_switch_roles_and_user(self, target, prev_blog_id);
+        oxipress_hooks::do_action(
+            self,
+            "switch_blog",
+            &[
+                oxipress_php::Value::Int(target),
+                oxipress_php::Value::Int(prev_blog_id),
+                oxipress_php::Value::String(b"switch".to_vec()),
+            ],
+        );
+    }
+
+    /// `wp-includes/ms-blogs.php::restore_current_blog()`.
+    pub fn restore_current_blog(&mut self) -> bool {
+        let Some((new_blog_id, prev_db)) = self.switched_blogs.pop() else {
+            return false;
+        };
+        let prev_blog_id = self.blog_id;
+        if new_blog_id != prev_blog_id {
+            self.blog_id = new_blog_id;
+            self.database = prev_db;
+            oxipress_cache::cache_compat::wp_cache_switch_to_blog(&mut self.cache, new_blog_id);
+            self.rewrite_cache = Default::default();
+        }
+        ms::blogs::wp_switch_roles_and_user(self, new_blog_id, prev_blog_id);
+        oxipress_hooks::do_action(
+            self,
+            "switch_blog",
+            &[
+                oxipress_php::Value::Int(new_blog_id),
+                oxipress_php::Value::Int(prev_blog_id),
+                oxipress_php::Value::String(b"restore".to_vec()),
+            ],
+        );
+        true
+    }
+
+    /// Apply a resolved multisite target during request entry (`ms-settings.php`).
+    fn apply_resolved_site(&mut self, resolved: &oxipress_query::ms_load::ResolvedSite) {
+        self.network_id = resolved.network_id;
+        self.blog_id = resolved.blog_id;
+        self.network_domain = resolved.network_domain.clone();
+        self.network_path = resolved.network_path.clone();
+        self.current_site_domain = resolved.site_domain.clone();
+        self.current_site_path = resolved.site_path.clone();
+        self.database = Arc::new(self.database.for_blog(resolved.blog_id));
+        self.cache.switch_to_blog(resolved.blog_id);
+        self.roles = Default::default();
+        self.rewrite_cache = Default::default();
+        if resolved.blog_id > 1 {
+            let blog_prefix = self.database.prefix().to_string();
+            self.hooks.add(
+                &format!("auth_user_meta_{blog_prefix}persisted_preferences"),
+                "__return_true",
+                10,
+                oxipress_hooks::Callback {
+                    accepted_args: 1,
+                    function: Arc::new(|_, _| oxipress_php::Value::Bool(true)),
+                },
+            );
+        }
+        oxipress_hooks::do_action(self, "ms_loaded", &[]);
+    }
+
+    /// WordPress `AUTOSAVE_INTERVAL` constant (default 60 seconds).
+    pub(crate) fn autosave_interval(&self) -> oxipress_php::Value {
+        self.wp_constants
+            .get("AUTOSAVE_INTERVAL")
+            .map(config::Constant::to_php_value)
+            .unwrap_or(oxipress_php::Value::Int(60))
+    }
+}
+
+pub struct Boot {
+    asset_root: PathBuf,
+    asset_cache: Arc<assets::AssetCache>,
+    js_bundles: Arc<js_bundle::JsBundleCache>,
+    workers: rayon::ThreadPool,
+    pub database: Arc<oxipress_db::Database>,
+    shared_cache: Option<Arc<dyn oxipress_cache::PersistentCache>>,
+    page_cache: Option<Arc<oxipress_cache::PageCache>>,
+    server_limits: config::ServerConfig,
+    hooks: Arc<oxipress_hooks::Registry<Ctx>>,
+    plugins: Arc<oxipress_sdk::PluginRegistry<Ctx>>,
+    shared_state: oxipress_sdk::SharedStateMap,
+    entities: Arc<oxipress_formatting::entities::EntityTables>,
+    secrets: Arc<oxipress_auth::cookie::Secrets>,
+    unported_login_constant: Option<&'static str>,
+    unported_write_constant: Option<&'static str>,
+    disable_wp_cron: bool,
+    wp_constants: Arc<std::collections::BTreeMap<String, config::Constant>>,
+    /// WP_HTTP_BLOCK_EXTERNAL: outbound HTTP to other hosts fails as
+    /// WP_Http::block_request() makes it (oxipress has no HTTP client otherwise).
+    block_external_http: bool,
+    mail: Arc<oxipress_mail::MailConfig>,
+    /// Multisite runtime configuration (`oxipress.toml` / `ms-settings.php`).
+    multisite: config::MultisiteConfig,
+    /// Pluggable uploads storage (`local`, `s3`/R2, `vercel_blob`).
+    storage: Arc<oxipress_media::storage::UploadStorage>,
+    /// Setup mode (an empty database): install.php runs the installation.
+    setup: Option<install::Setup>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum SqlDebugMode {
+    Off,
+    Count,
+    Log,
+}
+
+fn sql_debug_mode() -> SqlDebugMode {
+    static MODE: std::sync::OnceLock<SqlDebugMode> = std::sync::OnceLock::new();
+    *MODE.get_or_init(|| match std::env::var("OXIPRESS_SQL_DEBUG").as_deref() {
+        Ok("count" | "header") => SqlDebugMode::Count,
+        Ok("log" | "1" | "true" | "verbose") => SqlDebugMode::Log,
+        _ => SqlDebugMode::Off,
+    })
+}
+
+fn log_request_sql(path: &str, query: &str, status: u16, queries: &[String]) {
+    let uri = if query.is_empty() {
+        path.to_owned()
+    } else {
+        format!("{path}?{query}")
+    };
+    if let Ok(log_path) = std::env::var("OXIPRESS_SQL_LOG_FILE")
+        && !log_path.is_empty()
+    {
+        static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+        if let Ok(_guard) = LOCK.lock()
+            && let Ok(mut file) = std::fs::OpenOptions::new()
+                .create(true)
+                .append(true)
+                .open(&log_path)
+        {
+            use std::io::Write;
+            let entry = json!({
+                "uri": uri,
+                "status": status,
+                "count": queries.len(),
+                "queries": queries,
+            });
+            let _ = writeln!(file, "{entry}");
+        }
+        return;
+    }
+    eprintln!("[oxipress-sql] {uri} status={status} queries={}", queries.len());
+    for (i, sql) in queries.iter().enumerate() {
+        eprintln!("  [{:3}] {sql}", i + 1);
+    }
+}
+
+/// Constants whose REST post-write effects (trash lifetime, revision limits,
+/// media trash) are not ported; their defaults are.
+const WRITE_CONSTANTS: &[&str] = &["EMPTY_TRASH_DAYS", "WP_POST_REVISIONS", "MEDIA_TRASH"];
+
+/// Constants whose wp-login.php effects (cookie paths/names, relocation,
+/// script concatenation and compression, locale) are not ported.
+const LOGIN_CONSTANTS: &[&str] = &[
+    "RELOCATE",
+    "COOKIEPATH",
+    "SITECOOKIEPATH",
+    "ADMIN_COOKIE_PATH",
+    "PLUGINS_COOKIE_PATH",
+    "COOKIE_DOMAIN",
+    "COOKIEHASH",
+    "TEST_COOKIE",
+    "AUTH_COOKIE",
+    "SECURE_AUTH_COOKIE",
+    "LOGGED_IN_COOKIE",
+    "USER_COOKIE",
+    "PASS_COOKIE",
+    "WP_PLUGIN_URL",
+    "CONCATENATE_SCRIPTS",
+    "COMPRESS_SCRIPTS",
+    "COMPRESS_CSS",
+    "ENFORCE_GZIP",
+    "SCRIPT_DEBUG",
+    "WP_CONTENT_URL",
+    "WPLANG",
+    "WP_LANG_DIR",
+];
+
+struct PrebuiltPageHeaders {
+    status: StatusCode,
+    raw_headers: axum::http::HeaderMap,
+    gzip_headers: Option<axum::http::HeaderMap>,
+    br_headers: Option<axum::http::HeaderMap>,
+}
+
+fn vary_contains_accept_encoding(value: &str) -> bool {
+    value.split(',').any(|part| {
+        let trimmed = part.trim();
+        trimmed == "*" || trimmed.eq_ignore_ascii_case("accept-encoding")
+    })
+}
+
+fn build_encoded_header_map(
+    raw_headers: &[(axum::http::HeaderName, axum::http::HeaderValue)],
+    encoding: &'static str,
+    encoded_len: usize,
+) -> axum::http::HeaderMap {
+    let mut encoded = Vec::with_capacity(raw_headers.len() + 3);
+    let mut has_vary_ae = false;
+    let mut saw_vary = false;
+    for (hname, hval) in raw_headers {
+        if *hname == axum::http::header::CONTENT_LENGTH {
+            continue;
+        }
+        if *hname == axum::http::header::VARY {
+            saw_vary = true;
+            if let Ok(text) = hval.to_str()
+                && vary_contains_accept_encoding(text)
+            {
+                has_vary_ae = true;
+            }
+        }
+        encoded.push((hname.clone(), hval.clone()));
+    }
+    if !has_vary_ae {
+        if saw_vary {
+            // Append Accept-Encoding to the first Vary header cleanly.
+            if let Some((_, existing)) = encoded
+                .iter_mut()
+                .find(|(n, _)| *n == axum::http::header::VARY)
+                && let Ok(text) = existing.to_str()
+                && let Ok(merged) =
+                    axum::http::HeaderValue::from_str(&format!("{text}, Accept-Encoding"))
+            {
+                *existing = merged;
+            } else {
+                encoded.push((
+                    axum::http::header::VARY,
+                    axum::http::HeaderValue::from_static("Accept-Encoding"),
+                ));
+            }
+        } else {
+            encoded.push((
+                axum::http::header::VARY,
+                axum::http::HeaderValue::from_static("Accept-Encoding"),
+            ));
+        }
+    }
+    encoded.push((
+        axum::http::header::CONTENT_ENCODING,
+        axum::http::HeaderValue::from_static(encoding),
+    ));
+    encoded.push((
+        axum::http::header::CONTENT_LENGTH,
+        axum::http::HeaderValue::from(encoded_len),
+    ));
+    let mut map = axum::http::HeaderMap::with_capacity(encoded.len());
+    for (name, value) in encoded {
+        map.append(name, value);
+    }
+    map
+}
+
+fn build_prebuilt_page_headers(cached: &oxipress_cache::CachedHttpResponse) -> PrebuiltPageHeaders {
+    let status = StatusCode::from_u16(cached.status).unwrap_or(StatusCode::OK);
+    let mut raw_pairs = Vec::with_capacity(cached.headers.len());
+    let mut raw_headers = axum::http::HeaderMap::with_capacity(cached.headers.len());
+    for (name, value) in cached.headers.iter() {
+        if let (Ok(hname), Ok(hval)) = (
+            axum::http::HeaderName::from_bytes(name.as_bytes()),
+            axum::http::HeaderValue::from_str(value),
+        ) {
+            raw_headers.append(hname.clone(), hval.clone());
+            raw_pairs.push((hname, hval));
+        }
+    }
+    let gzip_headers = cached
+        .gzip
+        .as_ref()
+        .map(|gz| build_encoded_header_map(&raw_pairs, "gzip", gz.len()));
+    let br_headers = cached
+        .brotli
+        .as_ref()
+        .map(|br| build_encoded_header_map(&raw_pairs, "br", br.len()));
+    PrebuiltPageHeaders {
+        status,
+        raw_headers,
+        gzip_headers,
+        br_headers,
+    }
+}
+
+fn build_not_modified_response(
+    etag: &str,
+    headers: &[(String, String)],
+    include_sql_zero: bool,
+) -> axum::response::Response {
+    let mut response = axum::response::Response::new(axum::body::Body::empty());
+    *response.status_mut() = StatusCode::NOT_MODIFIED;
+    if let Ok(value) = axum::http::HeaderValue::from_str(etag) {
+        response
+            .headers_mut()
+            .insert(axum::http::header::ETAG, value);
+    }
+    for (name, value) in headers {
+        if (name.eq_ignore_ascii_case("cache-control")
+            || name.eq_ignore_ascii_case("vary")
+            || name.eq_ignore_ascii_case("expires"))
+            && let (Ok(name), Ok(value)) = (
+                axum::http::HeaderName::from_bytes(name.as_bytes()),
+                axum::http::HeaderValue::from_str(value),
+            )
+        {
+            response.headers_mut().append(name, value);
+        }
+    }
+    if include_sql_zero {
+        response.headers_mut().insert(
+            axum::http::HeaderName::from_static("x-oxipress-sql-count"),
+            axum::http::HeaderValue::from_static("0"),
+        );
+    }
+    response
+}
+
+fn build_cached_page_response(
+    cached: &oxipress_cache::CachedHttpResponse,
+    head: bool,
+    accepted: oxipress_cache::AcceptedEncodings,
+    include_sql_zero: bool,
+) -> axum::response::Response {
+    let prebuilt = cached
+        .get_or_init_prebuilt(|| build_prebuilt_page_headers(cached))
+        .expect("prebuilt page headers type");
+    let encoding = accepted.choose(cached.brotli.is_some(), cached.gzip.is_some());
+    let (body, header_map) = match encoding {
+        oxipress_cache::ContentEncoding::Brotli
+            if cached.brotli.is_some() && prebuilt.br_headers.is_some() =>
+        {
+            let body = if head {
+                axum::body::Body::empty()
+            } else {
+                axum::body::Body::from(cached.brotli.as_ref().unwrap().clone())
+            };
+            (body, prebuilt.br_headers.as_ref().unwrap())
+        }
+        oxipress_cache::ContentEncoding::Gzip
+            if cached.gzip.is_some() && prebuilt.gzip_headers.is_some() =>
+        {
+            let body = if head {
+                axum::body::Body::empty()
+            } else {
+                axum::body::Body::from(cached.gzip.as_ref().unwrap().clone())
+            };
+            (body, prebuilt.gzip_headers.as_ref().unwrap())
+        }
+        _ => {
+            let body = if head {
+                axum::body::Body::empty()
+            } else {
+                axum::body::Body::from(cached.body.clone())
+            };
+            (body, &prebuilt.raw_headers)
+        }
+    };
+    let mut response = axum::response::Response::new(body);
+    *response.status_mut() = prebuilt.status;
+    *response.headers_mut() = header_map.clone();
+    if include_sql_zero {
+        response.headers_mut().insert(
+            axum::http::HeaderName::from_static("x-oxipress-sql-count"),
+            axum::http::HeaderValue::from_static("0"),
+        );
+    }
+    response
+}
+
+fn build_dynamic_response(
+    status: u16,
+    headers: Vec<(String, String)>,
+    body: bytes::Bytes,
+    head: bool,
+    accepted: oxipress_cache::AcceptedEncodings,
+) -> axum::response::Response {
+    let chosen = accepted.choose(true, true);
+    let can_compress = chosen != oxipress_cache::ContentEncoding::Identity
+        && !head
+        && !matches!(status, 100..=199 | 204 | 206 | 304)
+        && body.len() >= oxipress_cache::page_cache::MIN_GZIP_BYTES;
+    let mut already_encoded = false;
+    let mut no_transform = false;
+    let mut compressible_ct = false;
+    if can_compress {
+        for (name, value) in &headers {
+            if name.eq_ignore_ascii_case("content-encoding") {
+                already_encoded = true;
+                break;
+            }
+            if name.eq_ignore_ascii_case("cache-control")
+                && value
+                    .as_bytes()
+                    .windows(12)
+                    .any(|w| w.eq_ignore_ascii_case(b"no-transform"))
+            {
+                no_transform = true;
+                break;
+            }
+            if name.eq_ignore_ascii_case("content-type")
+                && oxipress_cache::page_cache::is_compressible_content_type(value)
+            {
+                compressible_ct = true;
+            }
+        }
+    }
+    let compressed: Option<(bytes::Bytes, &'static str)> =
+        if can_compress && !already_encoded && !no_transform && compressible_ct {
+            match chosen {
+                oxipress_cache::ContentEncoding::Brotli => {
+                    oxipress_cache::page_cache::brotli_compress_bytes(
+                        &body,
+                        oxipress_cache::page_cache::DYNAMIC_BROTLI_QUALITY,
+                    )
+                    .map(|b| (b, "br"))
+                }
+                oxipress_cache::ContentEncoding::Gzip => {
+                    oxipress_cache::page_cache::gzip_compress_bytes(&body, flate2::Compression::fast())
+                        .map(|b| (b, "gzip"))
+                }
+                oxipress_cache::ContentEncoding::Identity => None,
+            }
+        } else {
+            None
+        };
+
+    if let Some((encoded, ce_name)) = compressed {
+        let encoded_len = encoded.len();
+        let mut response = axum::response::Response::new(axum::body::Body::from(encoded));
+        *response.status_mut() = StatusCode::from_u16(status).unwrap_or(StatusCode::OK);
+        let headers_mut = response.headers_mut();
+        headers_mut.reserve(headers.len() + 3);
+        let mut has_vary_ae = false;
+        let mut saw_vary = false;
+        for (name, value) in headers {
+            if name.eq_ignore_ascii_case("content-length") {
+                continue;
+            }
+            if let (Ok(hname), Ok(hval)) = (
+                axum::http::HeaderName::from_bytes(name.as_bytes()),
+                axum::http::HeaderValue::from_str(&value),
+            ) {
+                if hname == axum::http::header::VARY {
+                    saw_vary = true;
+                    if vary_contains_accept_encoding(&value) {
+                        has_vary_ae = true;
+                    }
+                }
+                headers_mut.append(hname, hval);
+            }
+        }
+        if !has_vary_ae {
+            if saw_vary {
+                if let Some(existing) = headers_mut.get(axum::http::header::VARY)
+                    && let Ok(text) = existing.to_str()
+                    && let Ok(merged) =
+                        axum::http::HeaderValue::from_str(&format!("{text}, Accept-Encoding"))
+                {
+                    headers_mut.insert(axum::http::header::VARY, merged);
+                } else {
+                    headers_mut.append(
+                        axum::http::header::VARY,
+                        axum::http::HeaderValue::from_static("Accept-Encoding"),
+                    );
+                }
+            } else {
+                headers_mut.insert(
+                    axum::http::header::VARY,
+                    axum::http::HeaderValue::from_static("Accept-Encoding"),
+                );
+            }
+        }
+        headers_mut.insert(
+            axum::http::header::CONTENT_ENCODING,
+            axum::http::HeaderValue::from_static(ce_name),
+        );
+        headers_mut.insert(
+            axum::http::header::CONTENT_LENGTH,
+            axum::http::HeaderValue::from(encoded_len),
+        );
+        return response;
+    }
+
+    let mut response = axum::response::Response::new(if head {
+        axum::body::Body::empty()
+    } else {
+        axum::body::Body::from(body)
+    });
+    *response.status_mut() = StatusCode::from_u16(status).unwrap_or(StatusCode::OK);
+    let headers_mut = response.headers_mut();
+    headers_mut.reserve(headers.len());
+    for (name, value) in headers {
+        if let (Ok(name), Ok(value)) = (
+            axum::http::HeaderName::from_bytes(name.as_bytes()),
+            axum::http::HeaderValue::from_str(&value),
+        ) {
+            headers_mut.append(name, value);
+        }
+    }
+    response
+}
+
+fn has_uncacheable_cookie_headers(headers: &axum::http::HeaderMap) -> bool {
+    for value in headers.get_all(axum::http::header::COOKIE) {
+        for pair in value.as_bytes().split(|c| *c == b';') {
+            let pair = pair.trim_ascii();
+            let raw_name = match pair.iter().position(|c| *c == b'=') {
+                Some(at) => pair[..at].trim_ascii(),
+                None => pair,
+            };
+            if raw_name.is_empty() {
+                continue;
+            }
+            if raw_name.contains(&b'%') || raw_name.contains(&b'+') {
+                let decoded = oxipress_php::functions::urldecode(raw_name);
+                if oxipress_cache::page_cache::is_uncacheable_cookie_name(&decoded) {
+                    return true;
+                }
+            } else if oxipress_cache::page_cache::is_uncacheable_cookie_name(raw_name) {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+fn is_mobile_request(headers: &axum::http::HeaderMap, user_agent: Option<&[u8]>) -> bool {
+    headers.get("sec-ch-ua-mobile").map_or_else(
+        || {
+            user_agent.is_some_and(|ua| {
+                [
+                    b"Mobile".as_slice(),
+                    b"Android",
+                    b"Silk/",
+                    b"Kindle",
+                    b"BlackBerry",
+                    b"Opera Mini",
+                    b"Opera Mobi",
+                ]
+                .iter()
+                .any(|s| ua.windows(s.len()).any(|w| w == *s))
+            })
+        },
+        |hint| hint.as_bytes() == b"?1",
+    )
+}
+
+#[inline]
+fn subdirectory_multisite_asset_tail<'a>(boot: &Boot, raw_path: &'a str) -> Option<&'a str> {
+    if !boot.multisite.enabled || boot.multisite.subdomain_install {
+        return None;
+    }
+    let rest = raw_path.strip_prefix('/')?;
+    let slash = rest.find('/')?;
+    let tail = &rest[slash + 1..];
+    if tail.starts_with("wp-includes/")
+        || tail.starts_with("wp-admin/")
+        || tail.starts_with("wp-content/")
+    {
+        Some(&raw_path[1 + slash..])
+    } else {
+        None
+    }
+}
+
+async fn entry_point(boot: &Arc<Boot>, request: Request) -> impl IntoResponse {
+    // Borrow request metadata first so static asset and PageCache hits return
+    // directly on the Tokio async edge with near-zero heap allocations.
+    let raw_method = request.method().as_str();
+    let head = request.method() == axum::http::Method::HEAD;
+    let raw_path = request.uri().path();
+    let raw_query = request.uri().query().unwrap_or("");
+    let headers = request.headers();
+    let accepted_encodings = if boot.server_limits.compression {
+        oxipress_cache::AcceptedEncodings::parse(
+            headers
+                .get(axum::http::header::ACCEPT_ENCODING)
+                .map(|v| v.as_bytes()),
+        )
+    } else {
+        oxipress_cache::AcceptedEncodings::IDENTITY
+    };
+    let if_none_match = headers
+        .get(axum::http::header::IF_NONE_MATCH)
+        .map(|v| v.as_bytes());
+    let range = headers.get(axum::http::header::RANGE).map(|v| v.as_bytes());
+
+    // Fast path 0: Immutable bundled wp-admin JavaScript served zero-copy on
+    // the Tokio edge (`[server] bundle_admin_scripts = true`).
+    if raw_path.starts_with("/__oxipress/bundle/")
+        && let Some(response) = boot
+            .js_bundles
+            .serve_edge(raw_method, raw_path, accepted_encodings)
+    {
+        return response;
+    }
+
+    // Fast path 1: Warm static assets and combined load-scripts.php /
+    // load-styles.php bundles served zero-copy directly on the Tokio edge.
+    if assets::is_asset_candidate(raw_path)
+        && let Some(response) = boot.asset_cache.try_serve_edge(
+            raw_method,
+            raw_path,
+            raw_query,
+            if_none_match,
+            range,
+            accepted_encodings,
+        )
+    {
+        return response;
+    }
+    if let Some(stripped_asset_path) = subdirectory_multisite_asset_tail(boot, raw_path)
+        && assets::is_asset_candidate(stripped_asset_path)
+        && let Some(response) = boot.asset_cache.try_serve_edge(
+            raw_method,
+            stripped_asset_path,
+            raw_query,
+            if_none_match,
+            range,
+            accepted_encodings,
+        )
+    {
+        return response;
+    }
+
+    let user_agent_ref = headers
+        .get(axum::http::header::USER_AGENT)
+        .map(|v| v.as_bytes());
+    let ie = is_ie(user_agent_ref);
+    let mobile = is_mobile_request(headers, user_agent_ref);
+    let authorization = headers.contains_key(axum::http::header::AUTHORIZATION);
+    let has_wp_nonce = headers.contains_key("x-wp-nonce");
+    let has_method_override = headers.contains_key("x-http-method-override");
+
+    // Fast path 2: Opt-in strictly coherent anonymous full-page micro-cache
+    // served zero-copy directly on the async edge without spawning onto Rayon
+    // or checking out a MySQL connection. Concurrent misses on the same key
+    // coalesce via single-flight so only one leader executes on Rayon.
+    let setup_pending = boot.setup.as_ref().is_some_and(install::Setup::pending);
+    let request_timeout =
+        std::time::Duration::from_secs(boot.server_limits.request_timeout_secs.max(1));
+    let mut flight_guard: Option<oxipress_cache::FlightGuard> = None;
+    if !setup_pending && let Some(page_cache) = &boot.page_cache {
+        if oxipress_cache::page_cache::is_request_cacheable_parts(
+            raw_method,
+            raw_path,
+            raw_query,
+            has_uncacheable_cookie_headers(headers),
+            authorization,
+            has_wp_nonce,
+            has_method_override,
+        ) {
+            let host_bytes = headers
+                .get(axum::http::header::HOST)
+                .map_or(&b""[..], |v| v.as_bytes());
+            let host_cow = String::from_utf8_lossy(host_bytes);
+            let origin_ref = headers
+                .get(axum::http::header::ORIGIN)
+                .map_or(&b""[..], |v| v.as_bytes());
+            let accept_ref = headers
+                .get(axum::http::header::ACCEPT)
+                .map_or(&b""[..], |v| v.as_bytes());
+            let key_ref = oxipress_cache::PageCacheKeyRef {
+                host: host_cow.as_ref(),
+                path: raw_path,
+                query: raw_query,
+                mobile,
+                ie,
+                origin: origin_ref,
+                accept: accept_ref,
+            };
+            let include_sql_zero = sql_debug_mode() != SqlDebugMode::Off;
+            match page_cache.lookup_ref(&key_ref, if_none_match) {
+                oxipress_cache::PageCacheLookup::Hit(cached) => {
+                    return build_cached_page_response(
+                        &cached,
+                        head,
+                        accepted_encodings,
+                        include_sql_zero,
+                    );
+                }
+                oxipress_cache::PageCacheLookup::NotModified { etag, headers } => {
+                    return build_not_modified_response(&etag, &headers, include_sql_zero);
+                }
+                oxipress_cache::PageCacheLookup::Miss => {
+                    let dep_mask =
+                        oxipress_cache::page_cache::classify_page_dep_mask(raw_path, raw_query);
+                    match page_cache.acquire_flight(key_ref.to_owned_key(), dep_mask, if_none_match)
+                    {
+                        oxipress_cache::FlightSlot::Hit(cached) => {
+                            return build_cached_page_response(
+                                &cached,
+                                head,
+                                accepted_encodings,
+                                include_sql_zero,
+                            );
+                        }
+                        oxipress_cache::FlightSlot::NotModified { etag, headers } => {
+                            return build_not_modified_response(&etag, &headers, include_sql_zero);
+                        }
+                        oxipress_cache::FlightSlot::Leader(guard) => {
+                            flight_guard = Some(guard);
+                        }
+                        oxipress_cache::FlightSlot::Follower(waiter) => {
+                            match tokio::time::timeout(request_timeout, waiter.wait()).await {
+                                Ok(oxipress_cache::FlightOutcome::Cached(cached)) => {
+                                    if cached.status == 200
+                                        && let Some(inm) = if_none_match
+                                        && oxipress_cache::page_cache::if_none_match_matches(
+                                            inm,
+                                            &cached.etag,
+                                        )
+                                    {
+                                        return build_not_modified_response(
+                                            &cached.etag,
+                                            &cached.headers,
+                                            include_sql_zero,
+                                        );
+                                    }
+                                    return build_cached_page_response(
+                                        &cached,
+                                        head,
+                                        accepted_encodings,
+                                        include_sql_zero,
+                                    );
+                                }
+                                Ok(oxipress_cache::FlightOutcome::Bypass) => {
+                                    // Leader could not cache (non-cacheable response, concurrent
+                                    // write, or error/panic); fall through and render normally.
+                                }
+                                Err(_) => {
+                                    tracing::error!(
+                                        "Coalesced request timed out after {}s",
+                                        request_timeout.as_secs()
+                                    );
+                                    return (
+                                        StatusCode::GATEWAY_TIMEOUT,
+                                        Json(json!({"code": "oxipress_request_timeout"})),
+                                    )
+                                        .into_response();
+                                }
+                            }
+                        }
+                        oxipress_cache::FlightSlot::Disabled => {}
+                    }
+                }
+            }
+        } else {
+            page_cache.record_bypass();
+        }
+    }
+
+    // Slow path: materialize owned request fields and dispatch to the blocking worker pool.
+    // HEAD runs as GET for WordPress controllers and sends headers only:
+    // template-loader.php exits on HEAD (exit_on_http_head) and the REST server
+    // matches HEAD to GET routes and drops the body.
+    let method: std::borrow::Cow<'static, str> = if head || raw_method == "GET" {
+        std::borrow::Cow::Borrowed("GET")
+    } else if raw_method == "POST" {
+        std::borrow::Cow::Borrowed("POST")
+    } else {
+        std::borrow::Cow::Owned(raw_method.to_string())
+    };
+    let path = raw_path.to_string();
+    let query = raw_query.to_string();
+    let request_ip = extract_client_ip(headers).or_else(|| {
+        request
+            .extensions()
+            .get::<axum::extract::ConnectInfo<SocketAddr>>()
+            .map(|peer| peer.0.ip().to_string())
+    });
+    let user_agent = user_agent_ref.map(<[u8]>::to_vec);
+    let http_referer = headers
+        .get(axum::http::header::REFERER)
+        .map(|v| v.as_bytes().to_vec());
+    let http_accept_encoding = headers
+        .get(axum::http::header::ACCEPT_ENCODING)
+        .map(|v| v.as_bytes().to_vec());
+    let request_host = headers
+        .get(axum::http::header::HOST)
+        .map(|value| value.as_bytes().to_vec())
+        .unwrap_or_default();
+    let request_uri = request
+        .uri()
+        .path_and_query()
+        .map_or_else(|| path.clone(), |p| p.as_str().to_string());
+    let http_origin = headers
+        .get(axum::http::header::ORIGIN)
+        .map(|value| value.as_bytes().to_vec());
+    let asset_etag = if_none_match.map(<[u8]>::to_vec);
+    let asset_range = range.map(<[u8]>::to_vec);
+    let method_override = headers
+        .get("x-http-method-override")
+        .map(|v| v.as_bytes().to_vec());
+    // PHP's cookie parser: `;`-separated pairs, URL-decoded values; the first
+    // occurrence of a name wins. Name mangling of `.`/space is not ported and
+    // such names are kept verbatim.
+    let mut cookies: Vec<(Vec<u8>, Vec<u8>)> = Vec::new();
+    for value in headers.get_all(axum::http::header::COOKIE) {
+        for pair in value.as_bytes().split(|c| *c == b';') {
+            let pair = pair.trim_ascii();
+            let (name, value) = match pair.iter().position(|c| *c == b'=') {
+                Some(at) => (&pair[..at], &pair[at + 1..]),
+                None => (pair, &b""[..]),
+            };
+            let name = oxipress_php::functions::urldecode(name.trim_ascii());
+            if !name.is_empty() && !cookies.iter().any(|(n, _)| *n == name) {
+                cookies.push((name, oxipress_php::functions::urldecode(value)));
+            }
+        }
+    }
+    let wp_nonce = headers
+        .get("x-wp-nonce")
+        .map(|value| value.as_bytes().to_vec());
+    let accept = headers
+        .get(axum::http::header::ACCEPT)
+        .map(|value| value.as_bytes().to_vec());
+    let request_headers: Vec<(String, Vec<u8>)> = [
+        "content-disposition",
+        "content-md5",
+        "authorization",
+        "if-none-match",
+        "if-modified-since",
+        "x-forwarded-proto",
+    ]
+    .iter()
+    .filter_map(|name| {
+        headers
+            .get(*name)
+            .map(|value| (name.to_string(), value.as_bytes().to_vec()))
+    })
+    .collect();
+    let content_type = headers
+        .get(axum::http::header::CONTENT_TYPE)
+        .map(|value| value.as_bytes().to_vec());
+
+    let max_body = boot.server_limits.max_body_bytes;
+    let body = if head
+        || (raw_method == "GET"
+            && !headers.contains_key(axum::http::header::CONTENT_LENGTH)
+            && !headers.contains_key(axum::http::header::TRANSFER_ENCODING))
+    {
+        Vec::new()
+    } else {
+        match axum::body::to_bytes(request.into_body(), max_body).await {
+            Ok(body) => body.to_vec(),
+            Err(_) => return StatusCode::PAYLOAD_TOO_LARGE.into_response(),
+        }
+    };
+    let (sender, receiver) = tokio::sync::oneshot::channel();
+    let state = Arc::clone(boot);
+    boot.workers.spawn(move || {
+        let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(move || {
+            let mut flight_guard = flight_guard;
+            let prefers_html = accept.as_deref().is_some_and(accept_prefers_html);
+            let not_implemented = |function: &str, detail: Option<&str>| {
+                not_implemented_response(prefers_html, function, detail)
+            };
+            let asset_method = if head { "HEAD" } else { method.as_ref() };
+            if let Some(response) = assets::serve_with_cache(
+                &state.asset_root,
+                Some(&state.asset_cache),
+                asset_method,
+                &path,
+                &query,
+                asset_etag.as_deref(),
+                asset_range.as_deref(),
+                accepted_encodings,
+            ) {
+                return response;
+            }
+            // Subdirectory multisite static asset rewrite:
+            // `^([_0-9a-zA-Z-]+/)?(wp-(content|admin|includes).*) -> /$2`
+            if let Some(stripped_asset_path) = subdirectory_multisite_asset_tail(&state, &path)
+                && let Some(response) = assets::serve_with_cache(
+                    &state.asset_root,
+                    Some(&state.asset_cache),
+                    asset_method,
+                    stripped_asset_path,
+                    &query,
+                    asset_etag.as_deref(),
+                    asset_range.as_deref(),
+                    accepted_encodings,
+                )
+            {
+                return response;
+            }
+            let connection = if state.shared_cache.is_some() && !setup_pending {
+                state.database.lazy_connection()
+            } else {
+                match state.database.connection() {
+                    Ok(connection) => connection,
+                    Err(error) => {
+                        tracing::error!(%error, "Database checkout failed");
+                        return (
+                            StatusCode::SERVICE_UNAVAILABLE,
+                            Json(json!({"code":"oxipress_database_unavailable"})),
+                        )
+                            .into_response();
+                    }
+                }
+            };
+            let sql_debug = sql_debug_mode();
+            let mut ctx = Ctx {
+                installing: state.setup.as_ref().is_some_and(install::Setup::pending),
+                request_uri: request_uri.into_bytes(),
+                request_host,
+                request_ip,
+                user_agent,
+                http_referer,
+                http_accept_encoding,
+                http_origin,
+                method_override,
+                cookies,
+                wp_nonce,
+                authorization,
+                rest_body: (body, content_type),
+                request_headers,
+                accept,
+                ..Ctx::booted(&state, &method, connection)
+            };
+            if sql_debug == SqlDebugMode::Log {
+                ctx.connection.set_record_queries(true);
+            }
+            ctx.theme.mobile = mobile;
+            match ie {
+                Some(ie) => ctx.theme.is_ie = ie,
+                None => ctx.theme.chrome_frame = true,
+            }
+            let installing = state.setup.as_ref().is_some_and(install::Setup::pending);
+            // Multisite bootstrap (`wp-includes/ms-settings.php`): resolve current
+            // network and site from `wp_site`/`wp_blogs` and strip sub-site path
+            // prefix on subdirectory installs before plugin load & route dispatch.
+            let mut effective_path = path.clone();
+            if state.multisite.enabled && !installing {
+                let ms_cfg = oxipress_query::ms_load::MsBootstrapConfig {
+                    subdomain_install: state.multisite.subdomain_install,
+                    domain_current_site: state.multisite.domain_current_site.clone(),
+                    path_current_site: state.multisite.path_current_site.clone(),
+                    site_id_current_site: state.multisite.site_id_current_site,
+                    blog_id_current_site: state.multisite.blog_id_current_site,
+                };
+                let host_str = String::from_utf8_lossy(&ctx.request_host).into_owned();
+                match oxipress_query::ms_load::ms_load_current_site_and_network(
+                    &mut ctx, &ms_cfg, &host_str, &path,
+                ) {
+                    Ok(resolved) => {
+                        effective_path = resolved.strip_from_path(&path).into_owned();
+                        ctx.apply_resolved_site(&resolved);
+                        ms::constants::ms_subdomain_constants(&mut ctx);
+                        let is_admin = effective_path.starts_with("/wp-admin/");
+                        let is_network_admin = effective_path.starts_with("/wp-admin/network");
+                        let blocked = if resolved.status == oxipress_query::ms_load::SiteStatus::NotFound {
+                            Some(ms::load::ms_not_installed(
+                                &mut ctx,
+                                &host_str,
+                                &path,
+                                is_admin,
+                            ))
+                        } else if is_network_admin {
+                            // The network admin screens require a super admin,
+                            // whom `ms_site_check()` lets through.
+                            None
+                        } else {
+                            ms::load::ms_site_check(&mut ctx).transpose()
+                        };
+                        match blocked {
+                            None => {}
+                            Some(Ok(feed)) => {
+                                return build_dynamic_response(
+                                    feed.status,
+                                    feed.headers,
+                                    bytes::Bytes::from(feed.body),
+                                    head,
+                                    accepted_encodings,
+                                );
+                            }
+                            Some(Err(error)) => {
+                                tracing::error!(%error, path, "Multisite site check failed");
+                                return StatusCode::INTERNAL_SERVER_ERROR.into_response();
+                            }
+                        }
+                        ms::constants::ms_upload_constants(&mut ctx);
+                        ms::constants::ms_cookie_constants(&mut ctx);
+                        ms::constants::ms_file_constants(&mut ctx);
+                    }
+                    Err(error) => {
+                        tracing::error!(%error, path, "Multisite site resolution failed");
+                        return (
+                            StatusCode::INTERNAL_SERVER_ERROR,
+                            Json(json!({"code": "oxipress_multisite_error"})),
+                        )
+                            .into_response();
+                    }
+                }
+            }
+            if !installing && !state.plugins.is_empty() {
+                let active = match active_plugin_files(&mut ctx) {
+                    Ok(active) => active,
+                    Err(error) => {
+                        tracing::error!(%error, "Could not read active plugins");
+                        return not_implemented("active_plugins", Some(&error.to_string()));
+                    }
+                };
+                if !active.is_empty() {
+                    if active.iter().any(|file| !ctx.is_plugin_installed(file)) {
+                        return not_implemented(
+                            "an uncompiled active plugin",
+                            Some(
+                                "One or more active plugins are not compiled into this Oxipress server.",
+                            ),
+                        );
+                    }
+                    ctx.loaded_plugin_files = active.clone();
+                    let errors = state.plugins.load_active(&active, &mut ctx);
+                    if !errors.is_empty() {
+                        for error in errors {
+                            tracing::error!(%error, path, "Compiled plugin failed during load");
+                        }
+                        return StatusCode::INTERNAL_SERVER_ERROR.into_response();
+                    }
+                    oxipress_sdk::hooks::do_action(&mut ctx, oxipress_sdk::hooks::PLUGINS_LOADED, &[]);
+                }
+            }
+            if !installing && let Err(error) = admin::theme_switch::wp_widgets_init(&mut ctx) {
+                tracing::warn!(%error, path, "WordPress behavior is not implemented");
+                return not_implemented("wp_widgets_init", Some(&error));
+            }
+            let routed = if !installing && ctx.is_multisite && effective_path.contains("/newbloguser/") {
+                // maybe_add_existing_user_to_blog() on init.
+                ms::functions::maybe_add_existing_user_to_blog(&mut ctx)
+            } else if effective_path == "/wp-admin/setup-config.php" {
+                setup_config::config_exists(&query, &ctx.rest_body.0, ctx.rest_body.1.as_deref())
+                    .map(Some)
+            } else if effective_path == "/wp-admin/install.php" {
+                install::serve(&mut ctx, &state, &query)
+            } else if state.setup.as_ref().is_some_and(install::Setup::pending) {
+                install::wp_not_installed(&mut ctx)
+            } else {
+                dispatch(&mut ctx, &effective_path, &query)
+            };
+            let mut response = match routed {
+                Ok(Some(mut feed)) => {
+                    if state.server_limits.bundle_admin_scripts
+                        && feed.status == 200
+                        && effective_path.starts_with("/wp-admin/")
+                        && feed.body.len() > 256
+                        && feed.headers.iter().any(|(k, v)| {
+                            k.eq_ignore_ascii_case("content-type")
+                                && v.to_ascii_lowercase().starts_with("text/html")
+                        })
+                    {
+                        feed.body = js_bundle::bundle_admin_html(
+                            feed.body,
+                            &state.asset_cache,
+                            &state.js_bundles,
+                        );
+                    }
+                    if ctx
+                        .plugin_extensions
+                        .security_policy
+                        .as_ref()
+                        .is_some_and(|p| p.security_headers)
+                    {
+                        for (name, val) in [
+                            ("X-Content-Type-Options", "nosniff"),
+                            ("X-Frame-Options", "SAMEORIGIN"),
+                            ("Referrer-Policy", "strict-origin-when-cross-origin"),
+                            (
+                                "Permissions-Policy",
+                                "camera=(), microphone=(), geolocation=()",
+                            ),
+                        ] {
+                            if !feed
+                                .headers
+                                .iter()
+                                .any(|(k, _)| k.eq_ignore_ascii_case(name))
+                            {
+                                feed.headers.push((name.to_owned(), val.to_owned()));
+                            }
+                        }
+                    }
+                    let body_bytes = bytes::Bytes::from(feed.body);
+                    if let Some(guard) = flight_guard.take() {
+                        if oxipress_cache::page_cache::is_response_cacheable(
+                            feed.status,
+                            &feed.headers,
+                            body_bytes.len(),
+                        ) && guard.is_stamp_valid()
+                            && let Some(cached) = guard.finish_store(
+                                feed.status,
+                                feed.headers.clone(),
+                                body_bytes.clone(),
+                            )
+                        {
+                            build_cached_page_response(&cached, head, accepted_encodings, false)
+                        } else {
+                            build_dynamic_response(
+                                feed.status,
+                                feed.headers,
+                                body_bytes,
+                                head,
+                                accepted_encodings,
+                            )
+                        }
+                    } else {
+                        build_dynamic_response(
+                            feed.status,
+                            feed.headers,
+                            body_bytes,
+                            head,
+                            accepted_encodings,
+                        )
+                    }
+                }
+                Ok(None) => not_implemented("dispatch_entry_point", None),
+                Err(error) => {
+                    tracing::warn!(%error, path, "WordPress behavior is not implemented");
+                    not_implemented("dispatch_entry_point", Some(&error))
+                }
+            };
+            if sql_debug != SqlDebugMode::Off {
+                let count = ctx.connection.query_count();
+                if let Ok(value) = axum::http::HeaderValue::from_str(&count.to_string()) {
+                    response.headers_mut().insert(
+                        axum::http::HeaderName::from_static("x-oxipress-sql-count"),
+                        value,
+                    );
+                }
+                if sql_debug == SqlDebugMode::Log {
+                    log_request_sql(
+                        &path,
+                        &query,
+                        response.status().as_u16(),
+                        ctx.connection.queries(),
+                    );
+                }
+            }
+            response
+        }));
+        match outcome {
+            Ok(response) => {
+                let _ = sender.send(response);
+            }
+            Err(_) => {
+                tracing::error!("Request handler panicked; recovered at request boundary");
+                let _ = sender.send(
+                    (
+                        StatusCode::INTERNAL_SERVER_ERROR,
+                        Json(json!({"code": "oxipress_internal_error"})),
+                    )
+                        .into_response(),
+                );
+            }
+        }
+    });
+    match tokio::time::timeout(request_timeout, receiver).await {
+        Ok(Ok(response)) if head => {
+            let (parts, _) = response.into_parts();
+            axum::response::Response::from_parts(parts, axum::body::Body::empty())
+        }
+        Ok(Ok(response)) => response,
+        Ok(Err(_)) => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
+        Err(_) => {
+            tracing::error!("Request timed out after {}s", request_timeout.as_secs());
+            (
+                StatusCode::GATEWAY_TIMEOUT,
+                Json(json!({"code": "oxipress_request_timeout"})),
+            )
+                .into_response()
+        }
+    }
+}
+
+/// Returns `true` when an `Accept` header prefers HTML (`text/html` with a
+/// positive quality value at least as high as any JSON media range). API,
+/// JSON, and default test requests without `text/html` return `false`.
+fn accept_prefers_html(accept: &[u8]) -> bool {
+    let accept = String::from_utf8_lossy(accept);
+    let mut html_q: Option<f32> = None;
+    let mut json_q: Option<f32> = None;
+    for raw_item in accept.split(',') {
+        let mut parts = raw_item.split(';');
+        let media = parts.next().unwrap_or("").trim().to_ascii_lowercase();
+        if media.is_empty() {
+            continue;
+        }
+        let mut q = 1.0_f32;
+        for param in parts {
+            let param = param.trim();
+            if let Some((k, v)) = param.split_once('=')
+                && k.trim().eq_ignore_ascii_case("q")
+                && let Ok(parsed) = v.trim().parse::<f32>()
+            {
+                q = parsed;
+            }
+        }
+        if media == "text/html" {
+            html_q = Some(html_q.map_or(q, |prev| prev.max(q)));
+        } else if media == "application/json"
+            || (media.starts_with("application/") && media.ends_with("+json"))
+        {
+            json_q = Some(json_q.map_or(q, |prev| prev.max(q)));
+        }
+    }
+    html_q.is_some_and(|hq| hq > 0.0 && json_q.is_none_or(|jq| hq >= jq))
+}
+
+fn escape_html_text(input: &str) -> String {
+    let mut out = String::with_capacity(input.len());
+    for ch in input.chars() {
+        match ch {
+            '&' => out.push_str("&amp;"),
+            '<' => out.push_str("&lt;"),
+            '>' => out.push_str("&gt;"),
+            '"' => out.push_str("&quot;"),
+            '\'' => out.push_str("&#039;"),
+            _ => out.push(ch),
+        }
+    }
+    out
+}
+
+/// Builds a `501 Not Implemented` response: styled WordPress-like HTML for
+/// browsers (`Accept: text/html`), or the standard JSON payload for API/test
+/// clients.
+fn not_implemented_response(
+    prefers_html: bool,
+    function: &str,
+    detail: Option<&str>,
+) -> axum::response::Response {
+    if !prefers_html {
+        return (
+            StatusCode::NOT_IMPLEMENTED,
+            Json(json!({"code": "oxipress_not_implemented", "function": function})),
+        )
+            .into_response();
+    }
+    let reason = detail
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or("This WordPress feature or endpoint is not yet implemented in Oxipress.");
+    let escaped_reason = escape_html_text(reason);
+    let style = include_str!("wp_die_style.html");
+    let html = format!(
+        "<!DOCTYPE html>\n\
+<html lang=\"en-US\">\n\
+<head>\n\
+\t<meta http-equiv=\"Content-Type\" content=\"text/html; charset=UTF-8\" />\n\
+\t<meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0\" />\n\
+\t<meta name=\"robots\" content=\"noindex, nofollow\" />\n\
+\t<title>Feature Not Yet Supported &rsaquo; Oxipress</title>\n\
+{style}\n\
+</head>\n\
+<body id=\"error-page\">\n\
+\t<h1>Feature Not Yet Supported</h1>\n\
+\t<div class=\"wp-die-message\">\n\
+\t\t<p>Sorry, this request uses a WordPress feature that is not yet implemented in Oxipress.</p>\n\
+\t\t<p><code>{escaped_reason}</code></p>\n\
+\t</div>\n\
+\t<p>\n\
+\t\t<a class=\"button button-large\" href=\"javascript:history.back()\">&laquo; Go Back</a>\n\
+\t\t<a class=\"button button-large\" href=\"/wp-admin/\">Back to Dashboard</a>\n\
+\t</p>\n\
+</body>\n\
+</html>\n"
+    );
+    (
+        StatusCode::NOT_IMPLEMENTED,
+        [
+            (axum::http::header::CONTENT_TYPE, "text/html; charset=UTF-8"),
+            (
+                axum::http::header::CACHE_CONTROL,
+                "no-cache, must-revalidate, max-age=0, no-store, private",
+            ),
+        ],
+        html,
+    )
+        .into_response()
+}
+
+/// The front controller's state: the booted site, or setup-config.php
+/// until a configuration file exists.
+struct Front {
+    boot: std::sync::RwLock<Option<Arc<Boot>>>,
+    boot_fast: std::sync::OnceLock<Arc<Boot>>,
+    setup_config: Option<setup_config::SetupConfig>,
+    started_at: std::time::Instant,
+}
+
+async fn health_endpoint(State(front): State<Arc<Front>>) -> impl IntoResponse {
+    let uptime_seconds = front.started_at.elapsed().as_secs();
+    let boot = front.boot.read().expect("front lock").clone();
+    let Some(boot) = boot else {
+        return (
+            StatusCode::OK,
+            Json(json!({
+                "service": "oxipress",
+                "status": "setup",
+                "version": env!("CARGO_PKG_VERSION"),
+                "uptime_seconds": uptime_seconds,
+                "db_ready": false,
+                "cache": {"shared": false},
+            })),
+        );
+    };
+    let setup_pending = boot.setup.as_ref().is_some_and(install::Setup::pending);
+    let db = Arc::clone(&boot.database);
+    let db_ready = tokio::task::spawn_blocking(move || db.ping().is_ok())
+        .await
+        .unwrap_or(false);
+    let cache = match &boot.shared_cache {
+        Some(shared) => {
+            let stats = shared.stats();
+            json!({
+                "shared": true,
+                "entries": stats.entries,
+                "max_entries": stats.max_entries,
+                "ttl_secs": stats.ttl_secs,
+                "hits": stats.hits,
+                "misses": stats.misses,
+                "evictions": stats.evictions,
+                "invalidations": stats.invalidations,
+                "write_epoch": stats.write_epoch,
+            })
+        }
+        None => json!({"shared": false}),
+    };
+    let page_cache_json = match &boot.page_cache {
+        Some(pc) => {
+            let s = pc.stats();
+            json!({
+                "enabled": true,
+                "entries": s.entries,
+                "max_entries": s.max_entries,
+                "ttl_secs": s.ttl_secs,
+                "hits": s.hits,
+                "hits_304": s.hits_304,
+                "misses": s.misses,
+                "coalesced": s.coalesced,
+                "stores": s.stores,
+                "bypasses": s.bypasses,
+                "evictions": s.evictions,
+                "write_epoch": s.write_epoch,
+            })
+        }
+        None => json!({"enabled": false}),
+    };
+    let (code, status) = if setup_pending {
+        (StatusCode::OK, "setup")
+    } else if db_ready {
+        (StatusCode::OK, "ok")
+    } else {
+        (StatusCode::SERVICE_UNAVAILABLE, "degraded")
+    };
+    (
+        code,
+        Json(json!({
+            "service": "oxipress",
+            "status": status,
+            "version": env!("CARGO_PKG_VERSION"),
+            "uptime_seconds": uptime_seconds,
+            "db_ready": db_ready,
+            "cache": cache,
+            "page_cache": page_cache_json,
+        })),
+    )
+}
+
+async fn front_entry(
+    State(front): State<Arc<Front>>,
+    request: Request,
+) -> axum::response::Response {
+    if let Some(boot) = front.boot_fast.get() {
+        return entry_point(boot, request).await.into_response();
+    }
+    let boot = front.boot.read().expect("front lock").clone();
+    match boot {
+        Some(boot) => {
+            let _ = front.boot_fast.set(Arc::clone(&boot));
+            entry_point(&boot, request).await.into_response()
+        }
+        None => setup_config::entry(front, request).await,
+    }
+}
+
+/// Extract the real client IP behind reverse proxies (Cloudflare, Vercel, Caddy/Nginx).
+fn extract_client_ip(headers: &axum::http::HeaderMap) -> Option<String> {
+    for name in ["cf-connecting-ip", "x-real-ip", "x-forwarded-for"] {
+        if let Some(val) = headers.get(name).and_then(|v| v.to_str().ok()) {
+            let candidate = val.split(',').next().unwrap_or("").trim();
+            if candidate.parse::<std::net::IpAddr>().is_ok() {
+                return Some(candidate.to_owned());
+            }
+        }
+    }
+    None
+}
+
+/// Extensions (compiled plugins, classic themes, CLI/XML-RPC dispatchers, and
+/// build-time discovery tables) registered by the thin `oxipress` binary crate at startup.
+pub use oxipress_feeds::Response;
+
+/// Handler function for optional HTTP/AJAX extension endpoints registered by the binary crate.
+pub type RequestHandler = fn(&mut Ctx, &str) -> Result<Option<Response>, String>;
+
+pub struct RuntimeExtensions {
+    pub plugins: Arc<oxipress_sdk::PluginRegistry<Ctx>>,
+    pub classic_themes: &'static [&'static dyn oxipress_theme::classic::Theme<Ctx>],
+    pub discovered_plugins: &'static [oxipress_sdk::DiscoveredExtension],
+    pub discovered_themes: &'static [oxipress_sdk::DiscoveredExtension],
+    pub cli_main: Option<fn(Vec<String>) -> i32>,
+    pub xmlrpc_serve: Option<RequestHandler>,
+    pub extra_admin_screens: &'static [&'static [admin::routes::Screen]],
+    pub extra_admin_ajax: Option<RequestHandler>,
+}
+
+static RUNTIME_EXTENSIONS: std::sync::OnceLock<RuntimeExtensions> = std::sync::OnceLock::new();
+
+pub(crate) fn extra_admin_screens() -> &'static [&'static [admin::routes::Screen]] {
+    RUNTIME_EXTENSIONS
+        .get()
+        .map(|ext| ext.extra_admin_screens)
+        .unwrap_or(&[])
+}
+
+pub(crate) fn dispatch_extra_admin_ajax(
+    ctx: &mut Ctx,
+    query: &str,
+) -> Result<Option<Response>, String> {
+    if let Some(handler) = RUNTIME_EXTENSIONS
+        .get()
+        .and_then(|ext| ext.extra_admin_ajax)
+    {
+        handler(ctx, query)
+    } else {
+        Ok(None)
+    }
+}
+
+/// Compiled-in Rust plugin registry registered by the binary crate (SPEC §9.4).
+fn compiled_plugins() -> Arc<oxipress_sdk::PluginRegistry<Ctx>> {
+    RUNTIME_EXTENSIONS
+        .get()
+        .map(|ext| Arc::clone(&ext.plugins))
+        .unwrap_or_else(|| Arc::new(oxipress_sdk::PluginRegistry::new()))
+}
+
+/// Compiled-in classic themes registered by the binary crate (ADR 0014).
+pub(crate) fn classic_themes() -> &'static [&'static dyn oxipress_theme::classic::Theme<Ctx>] {
+    RUNTIME_EXTENSIONS
+        .get()
+        .map(|ext| ext.classic_themes)
+        .unwrap_or(&[])
+}
+
+impl Ctx {
+    /// Compiled-in plugins whose corresponding entry exists in the active site's
+    /// `wp-content/plugins/` directory.
+    pub fn installed_plugins(&self) -> Vec<oxipress_sdk::PluginMeta> {
+        let Some(root) = login::INSTALL_ROOT.get() else {
+            return Vec::new();
+        };
+        let plugins_dir = root.join("wp-content/plugins");
+        if !plugins_dir.is_dir() {
+            return Vec::new();
+        }
+        self.plugins
+            .list()
+            .into_iter()
+            .filter(|meta| {
+                plugins_dir.join(&meta.file).exists() || plugins_dir.join(&meta.slug).exists()
+            })
+            .collect()
+    }
+
+    /// True if `file` names a compiled-in plugin installed in the active site root.
+    pub(crate) fn is_plugin_installed(&self, file: &str) -> bool {
+        let Some(meta) = self.plugins.meta(file) else {
+            return false;
+        };
+        let Some(root) = login::INSTALL_ROOT.get() else {
+            return false;
+        };
+        let plugins_dir = root.join("wp-content/plugins");
+        plugins_dir.join(&meta.file).exists() || plugins_dir.join(&meta.slug).exists()
+    }
+}
+
+impl oxipress_sdk::ExtensionContext for Ctx {
+    fn extensions(&mut self) -> &mut oxipress_sdk::ExtensionRegistry<Self> {
+        &mut self.plugin_extensions
+    }
+
+    fn extensions_ref(&self) -> &oxipress_sdk::ExtensionRegistry<Self> {
+        &self.plugin_extensions
+    }
+
+    fn on_register_shortcode(&mut self, tag: &str) {
+        let _ = self.feed.shortcodes.registry.add(
+            tag.as_bytes(),
+            oxipress_php::Value::String(format!("oxipress_plugin_shortcode_{tag}").into_bytes()),
+        );
+    }
+}
+
+impl oxipress_sdk::PluginHost for Ctx {
+    fn host_site_url(&mut self) -> String {
+        login::site_url(self, "", None)
+            .map(|b| String::from_utf8_lossy(&b).into_owned())
+            .unwrap_or_default()
+    }
+
+    fn host_admin_url(&mut self, path: &str) -> String {
+        login::admin_url(self, path, "admin")
+            .map(|b| String::from_utf8_lossy(&b).into_owned())
+            .unwrap_or_else(|_| format!("/wp-admin/{path}"))
+    }
+
+    fn host_current_user_can(&mut self, cap: &str) -> bool {
+        oxipress_auth::capabilities::current_user_can(self, cap.as_bytes(), &[]).unwrap_or(false)
+    }
+
+    fn host_create_nonce(&mut self, action: &str) -> String {
+        admin::page::nonce(self, action).unwrap_or_default()
+    }
+
+    fn host_verify_nonce(&mut self, nonce: &str, action: &str) -> bool {
+        admin::media_ajax::verify_nonce(self, nonce.as_bytes(), action).unwrap_or(false)
+    }
+
+    fn host_shared_state(&self) -> &oxipress_sdk::SharedStateMap {
+        &self.shared_state
+    }
+
+    fn host_current_post_id(&mut self) -> Option<i64> {
+        self.feed
+            .post
+            .as_ref()
+            .map(oxipress_query::wp_query::post_id)
+            .filter(|&id| id > 0)
+    }
+
+    fn host_post_type(&mut self, post_id: i64) -> Option<String> {
+        if post_id <= 0 {
+            return None;
+        }
+        let row = oxipress_query::cache::get_post(self, post_id).ok()??;
+        let pt = oxipress_query::wp_query::post_field(&row, "post_type")?;
+        Some(String::from_utf8_lossy(pt).into_owned())
+    }
+
+    fn host_get_post_meta(&mut self, post_id: i64, key: &str) -> Option<String> {
+        if post_id <= 0 {
+            return None;
+        }
+        let values = oxipress_query::cache::get_meta_values(
+            self,
+            oxipress_cache::MetaGroup::Post,
+            post_id,
+            key.as_bytes(),
+        )
+        .ok()?;
+        values
+            .into_iter()
+            .next()
+            .map(|b| String::from_utf8_lossy(&b).into_owned())
+    }
+
+    fn host_update_post_meta(
+        &mut self,
+        post_id: i64,
+        key: &str,
+        value: &str,
+    ) -> Result<(), String> {
+        if post_id <= 0 {
+            return Err("Invalid post ID".into());
+        }
+        oxipress_rest::media_writes::set_meta(
+            self,
+            post_id,
+            key,
+            &oxipress_php::Value::String(value.as_bytes().to_vec()),
+        )
+        .map_err(|e| e.to_string())
+    }
+
+    fn host_delete_post_meta(&mut self, post_id: i64, key: &str) -> Result<(), String> {
+        if post_id <= 0 {
+            return Ok(());
+        }
+        let p = oxipress_query::QueryContext::table_prefix(self);
+        let esc_key = String::from_utf8_lossy(&oxipress_db::esc_sql(key.as_bytes())).into_owned();
+        oxipress_query::QueryContext::query_rows(
+            self,
+            &format!(
+                "DELETE FROM {p}postmeta WHERE post_id = {post_id} AND meta_key = '{esc_key}'"
+            ),
+        )
+        .map_err(|e| e.to_string())?;
+        let _ = self
+            .cache
+            .delete(&oxipress_php::Value::Int(post_id), b"post_meta");
+        Ok(())
+    }
+
+    fn host_attachment_info(&mut self, attachment_id: i64) -> Option<oxipress_sdk::HostAttachmentInfo> {
+        if attachment_id <= 0 {
+            return None;
+        }
+        let row = oxipress_query::cache::get_post(self, attachment_id).ok()??;
+        if oxipress_query::wp_query::post_field(&row, "post_type") != Some(b"attachment") {
+            return None;
+        }
+        let url = oxipress_feeds::FeedContext::attachment_url(self, attachment_id)
+            .ok()
+            .flatten()
+            .map(|b| String::from_utf8_lossy(&b).into_owned())
+            .unwrap_or_else(|| {
+                String::from_utf8_lossy(&oxipress_feeds::content::field(&row, "guid")).into_owned()
+            });
+        let title =
+            String::from_utf8_lossy(&oxipress_feeds::content::field(&row, "post_title")).into_owned();
+        let alt = self
+            .host_get_post_meta(attachment_id, "_wp_attachment_image_alt")
+            .unwrap_or_default();
+        let mut width = 0u32;
+        let mut height = 0u32;
+        if let Some(meta_raw) = self.host_get_post_meta(attachment_id, "_wp_attachment_metadata")
+            && let oxipress_php::Value::Array(arr) =
+                oxipress_php::storage::maybe_unserialize_php(meta_raw.as_bytes())
+        {
+            if let Some(w) = arr.get(&oxipress_php::Key::from_bytes(b"width".to_vec())) {
+                width = u32::try_from(w.to_int()).unwrap_or(0);
+            }
+            if let Some(h) = arr.get(&oxipress_php::Key::from_bytes(b"height".to_vec())) {
+                height = u32::try_from(h.to_int()).unwrap_or(0);
+            }
+        }
+        Some(oxipress_sdk::HostAttachmentInfo {
+            id: attachment_id,
+            url,
+            alt,
+            title,
+            width,
+            height,
+        })
+    }
+
+    fn host_post_summary(&mut self, post_id: i64) -> Option<oxipress_sdk::HostPostSummary> {
+        if post_id <= 0 {
+            return None;
+        }
+        let p = oxipress_query::QueryContext::table_prefix(self);
+        let row = oxipress_query::QueryContext::query_rows(
+            self,
+            &format!("SELECT * FROM {p}posts WHERE ID = {post_id} LIMIT 1"),
+        )
+        .ok()?
+        .into_iter()
+        .next()?;
+        let url = oxipress_feeds::content::get_permalink(self, &row)
+            .ok()
+            .map(|b| String::from_utf8_lossy(&b).into_owned())
+            .unwrap_or_default();
+        Some(oxipress_sdk::HostPostSummary {
+            id: post_id,
+            title: String::from_utf8_lossy(&oxipress_feeds::content::field(&row, "post_title"))
+                .into_owned(),
+            url,
+            post_type: String::from_utf8_lossy(&oxipress_feeds::content::field(&row, "post_type"))
+                .into_owned(),
+            status: String::from_utf8_lossy(&oxipress_feeds::content::field(&row, "post_status"))
+                .into_owned(),
+        })
+    }
+
+    fn host_list_posts(&mut self, limit: usize) -> Vec<oxipress_sdk::HostPostSummary> {
+        let p = oxipress_query::QueryContext::table_prefix(self);
+        let Ok(rows) = oxipress_query::QueryContext::query_rows(
+            self,
+            &format!(
+                "SELECT * FROM {p}posts WHERE post_type IN ('post', 'page') AND post_status NOT IN ('auto-draft', 'trash', 'inherit') ORDER BY ID DESC LIMIT {limit}"
+            ),
+        ) else {
+            return Vec::new();
+        };
+        let mut out = Vec::with_capacity(rows.len());
+        for row in rows {
+            let id = oxipress_query::wp_query::post_id(&row);
+            let url = oxipress_feeds::content::get_permalink(self, &row)
+                .ok()
+                .map(|b| String::from_utf8_lossy(&b).into_owned())
+                .unwrap_or_default();
+            out.push(oxipress_sdk::HostPostSummary {
+                id,
+                title: String::from_utf8_lossy(&oxipress_feeds::content::field(&row, "post_title"))
+                    .into_owned(),
+                url,
+                post_type: String::from_utf8_lossy(&oxipress_feeds::content::field(&row, "post_type"))
+                    .into_owned(),
+                status: String::from_utf8_lossy(&oxipress_feeds::content::field(&row, "post_status"))
+                    .into_owned(),
+            });
+        }
+        out
+    }
+
+    fn host_theme_json_dirs(&mut self) -> Vec<std::path::PathBuf> {
+        let Some(root) = login::INSTALL_ROOT.get() else {
+            return Vec::new();
+        };
+        let stylesheet = match oxipress_options::get(self, "stylesheet", None) {
+            Ok(oxipress_php::Value::String(s)) => String::from_utf8_lossy(&s).into_owned(),
+            _ => return Vec::new(),
+        };
+        if stylesheet.is_empty()
+            || stylesheet.contains("..")
+            || stylesheet.contains('/')
+            || stylesheet.contains('\\')
+        {
+            return Vec::new();
+        }
+        let direct = root.join("wp-content/themes").join(&stylesheet);
+        let theme_root = if direct.is_dir() {
+            direct
+        } else {
+            let assets = root.join("assets/wp-content/themes").join(&stylesheet);
+            if assets.is_dir() { assets } else { direct }
+        };
+        vec![theme_root.join("oxipress-cf-json"), theme_root.join("acf-json")]
+    }
+}
+
+/// Extract active plugin files from `active_sitewide_plugins` (in multisite)
+/// plus the current blog's `active_plugins` option.
+fn active_plugin_files(ctx: &mut Ctx) -> Result<Vec<String>, String> {
+    let mut files = Vec::new();
+    if ctx.is_multisite {
+        for file in ms::load::wp_get_active_network_plugins(ctx) {
+            if !files.contains(&file) {
+                files.push(file);
+            }
+        }
+    }
+    let value = oxipress_options::get(ctx, "active_plugins", None).map_err(|e| e.to_string())?;
+    let oxipress_php::Value::Array(active) = value else {
+        return Err("active_plugins is not an array".into());
+    };
+    for (_, value) in active.iter() {
+        let file = match value {
+            oxipress_php::Value::String(file) => std::str::from_utf8(file)
+                .map(str::to_owned)
+                .map_err(|e| e.to_string())?,
+            _ => return Err("active_plugins contains a non-string entry".into()),
+        };
+        if !files.contains(&file) {
+            files.push(file);
+        }
+    }
+    Ok(files)
+}
+
+/// Boot the site from its configuration file: an installed database, or
+/// setup mode (wp-admin/install.php) for an empty one. Any other unmarked
+/// database is refused (SPEC §5.1). Must run inside the Tokio runtime.
+fn start(
+    config_path: &std::path::Path,
+    asset_root: &std::path::Path,
+    workers: u16,
+) -> Result<Arc<Boot>, Box<dyn std::error::Error + Send + Sync>> {
+    let boot = boot(config_path, asset_root, workers)?;
+    // Verify multisite global tables exist before serving when multisite is enabled
+    // on an already-installed database (matching WordPress ms-settings.php).
+    if boot.multisite.enabled && boot.setup.is_none() {
+        let mut conn = boot.database.connection()?;
+        if !boot.database.has_multisite_tables(&mut conn)? {
+            return Err(
+                "Multisite is enabled in oxipress.toml, but multisite network tables are missing; \
+                 run `oxipress install --multisite` or `oxipress wp core multisite-convert` first"
+                    .into(),
+            );
+        }
+    }
+    // DISABLE_WP_CRON turns off the in-process scheduler, as it turns
+    // off spawn_cron(); wp-cron.php still answers. In setup mode it
+    // starts once install.php has installed the site.
+    if !boot.disable_wp_cron && boot.setup.is_none() {
+        cron::spawn_scheduler(Arc::clone(&boot));
+    }
+    Ok(boot)
+}
+
+impl Boot {
+    /// Present when the site database is empty and setup mode is active.
+    pub fn is_setup(&self) -> bool {
+        self.setup.is_some()
+    }
+}
+
+/// [`start`] without the in-process cron scheduler (`oxipress wp`).
+pub fn boot(
+    config_path: &std::path::Path,
+    asset_root: &std::path::Path,
+    workers: u16,
+) -> Result<Arc<Boot>, Box<dyn std::error::Error + Send + Sync>> {
+    let config = config::Config::read(config_path)?;
+    for name in &config.themes.installed {
+        if !classic_themes()
+            .iter()
+            .any(|theme| theme.stylesheet() == name)
+        {
+            return Err(format!(
+                "[themes] installed names {name:?}, which is not a compiled classic theme"
+            )
+            .into());
+        }
+    }
+    let _ = admin::INSTALLED_CLASSIC_THEMES.set(config.themes.installed.clone());
+    let disable_cron = config
+        .constant("DISABLE_WP_CRON")
+        .is_some_and(config::Constant::to_bool);
+    let (database, setup) = match oxipress_db::Database::connect(&config.database) {
+        Ok(database) => (database, None),
+        Err(error) => match oxipress_db::Database::open_empty(&config.database)? {
+            Some(database) => {
+                tracing::info!("Empty database: serving wp-admin/install.php");
+                let defined = |name: &str| config.constant(name).is_some();
+                let setup = install::Setup {
+                    database: config.database.clone(),
+                    force_ssl_admin: matches!(
+                        config.wordpress.get("FORCE_SSL_ADMIN"),
+                        Some(config::Constant::Bool(true))
+                    ),
+                    do_not_upgrade_global_tables: defined("DO_NOT_UPGRADE_GLOBAL_TABLES"),
+                    site_url_constant: defined("WP_SITEURL") || defined("WP_HOME"),
+                    installed: Default::default(),
+                    cron: !disable_cron,
+                    runtime: tokio::runtime::Handle::current(),
+                };
+                (database, Some(setup))
+            }
+            None => return Err(error.into()),
+        },
+    };
+    let mut hooks = oxipress_hooks::Registry::default();
+    oxipress_options::register_autoload_filter(&mut hooks);
+    oxipress_formatting::kses::register_defaults(&mut hooks);
+    oxipress_blocks::render::register_defaults(&mut hooks);
+    oxipress_feeds::content::register_defaults(&mut hooks);
+    oxipress_theme::classic::post_template::register_defaults(&mut hooks);
+    oxipress_auth::capabilities::register_defaults(&mut hooks, database.prefix());
+    // user_register's wp_maybe_update_user_counts (registration).
+    oxipress_model::user::register_defaults(&mut hooks);
+    if config.is_multisite() {
+        ms::filters::register(&mut hooks);
+    }
+    let secrets = Arc::new(config.secrets());
+    let unported_login_constant = LOGIN_CONSTANTS
+        .iter()
+        .copied()
+        .find(|name| config.constant(name).is_some());
+    let shared_cache: Option<Arc<dyn oxipress_cache::PersistentCache>> = if config.cache.shared {
+        let cache = Arc::new(oxipress_cache::SharedObjectCache::new(
+            oxipress_cache::SharedCacheConfig {
+                max_entries: config.cache.max_entries,
+                ttl_secs: config.cache.ttl_secs,
+            },
+        ));
+        Some(cache)
+    } else {
+        None
+    };
+    let page_cache: Option<Arc<oxipress_cache::PageCache>> = if config.cache.page_cache {
+        let shared_epochs = shared_cache.as_ref().and_then(|c| c.page_epochs_arc());
+        Some(Arc::new(oxipress_cache::PageCache::with_epochs(
+            oxipress_cache::PageCacheConfig {
+                max_entries: config.cache.page_cache_max_entries,
+                ttl_secs: config.cache.page_cache_ttl_secs,
+            },
+            shared_epochs,
+        )))
+    } else {
+        None
+    };
+    let database = if shared_cache.is_some() || page_cache.is_some() {
+        let observer_cache = shared_cache.clone();
+        let observer_page = page_cache.clone();
+        database.with_write_observer(Arc::new(move |sql| {
+            if let Some(shared) = &observer_cache {
+                shared.invalidate_sql(sql);
+            } else if let Some(pc) = &observer_page {
+                pc.invalidate_sql(sql);
+            }
+        }))
+    } else {
+        database
+    };
+    let asset_revalidation = if shared_cache.is_some() || page_cache.is_some() {
+        std::time::Duration::from_secs(2)
+    } else {
+        std::time::Duration::ZERO
+    };
+    let storage = Arc::new(oxipress_media::storage::UploadStorage::new(
+        config.storage.clone(),
+    )?);
+    let boot = Arc::new(Boot {
+        mail: Arc::new(config.mail.clone()),
+        multisite: config.multisite_config(),
+        asset_root: asset_root.to_path_buf(),
+        asset_cache: Arc::new(
+            assets::AssetCache::with_revalidation(asset_root, asset_revalidation)
+                .with_storage(Arc::clone(&storage)),
+        ),
+        storage,
+        js_bundles: Arc::new(js_bundle::JsBundleCache::new()),
+        secrets,
+        unported_login_constant,
+        unported_write_constant: WRITE_CONSTANTS
+            .iter()
+            .copied()
+            .find(|name| config.constant(name).is_some()),
+        disable_wp_cron: disable_cron,
+        wp_constants: Arc::new(config.wordpress.clone()),
+        block_external_http: config
+            .constant("WP_HTTP_BLOCK_EXTERNAL")
+            .is_some_and(config::Constant::to_bool),
+        database: Arc::new(database),
+        shared_cache,
+        page_cache,
+        server_limits: config.server.clone(),
+        hooks: Arc::new(hooks),
+        plugins: compiled_plugins(),
+        shared_state: oxipress_sdk::SharedStateMap::new(),
+        entities: Arc::new(oxipress_formatting::entities::EntityTables::default()),
+        workers: rayon::ThreadPoolBuilder::new()
+            .num_threads(usize::from(workers))
+            .thread_name(|i| format!("oxipress-request-{i}"))
+            .build()?,
+        setup,
+    });
+    Ok(boot)
+}
+
+async fn shutdown() {
+    let ctrl_c = async {
+        if let Err(error) = tokio::signal::ctrl_c().await {
+            tracing::error!(%error, "Failed to listen for SIGINT");
+        }
+    };
+    #[cfg(unix)]
+    let terminate = async {
+        match tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()) {
+            Ok(mut signal) => {
+                signal.recv().await;
+            }
+            Err(error) => {
+                tracing::error!(%error, "Failed to listen for SIGTERM");
+                std::future::pending::<()>().await;
+            }
+        }
+    };
+    #[cfg(not(unix))]
+    let terminate = std::future::pending::<()>();
+
+    tokio::select! {
+        () = ctrl_c => tracing::info!("Received SIGINT, shutting down gracefully"),
+        () = terminate => tracing::info!("Received SIGTERM, shutting down gracefully"),
+    }
+}
+
+/// vars.php's browser detection, reduced to `$is_IE`. Chrome Frame agents
+/// (whose result depends on a filter and adds a header) give None.
+fn is_ie(user_agent: Option<&[u8]>) -> Option<bool> {
+    let Some(ua) = user_agent else {
+        return Some(false);
+    };
+    let has = |s: &[u8]| ua.windows(s.len()).any(|w| w == s);
+    let has_i = |s: &[u8]| ua.windows(s.len()).any(|w| w.eq_ignore_ascii_case(s));
+    Some(
+        if has(b"Lynx") || has(b"Edg") || has(b"Opera") || has(b"OPR/") {
+            false
+        } else if has_i(b"chrome") {
+            if has_i(b"chromeframe") {
+                return None;
+            }
+            false
+        } else if has_i(b"safari") {
+            false
+        } else if (has(b"MSIE") || has(b"Trident")) && has(b"Win") {
+            true
+        } else {
+            has(b"MSIE") && has(b"Mac")
+        },
+    )
+}
+
+/// `oxipress serve`: boot the site (or setup-config.php without a configuration
+/// file) and answer HTTP on `listen` until shutdown.
+async fn serve(
+    config: &std::path::Path,
+    listen: SocketAddr,
+    workers: u16,
+    root: &std::path::Path,
+    pid_file: Option<&std::path::Path>,
+) -> Result<(), Box<dyn std::error::Error>> {
+    use axum::serve::ListenerExt as _;
+    let asset_root = root.canonicalize()?;
+    let _ = login::INSTALL_ROOT.set(asset_root.clone());
+    // Without a configuration file, setup-config.php writes one and
+    // the site boots from it (SPEC §4.5).
+    let front = Arc::new(Front {
+        boot: std::sync::RwLock::new(None),
+        boot_fast: std::sync::OnceLock::new(),
+        setup_config: (!config.exists()).then(|| setup_config::SetupConfig {
+            config_path: config.to_path_buf(),
+            asset_root: asset_root.clone(),
+            workers,
+            runtime: tokio::runtime::Handle::current(),
+            failed: std::sync::Mutex::new(None),
+        }),
+        started_at: std::time::Instant::now(),
+    });
+    if front.setup_config.is_some() {
+        tracing::info!("No configuration file: serving wp-admin/setup-config.php");
+    } else {
+        let boot = start(config, &asset_root, workers)
+            .map_err(|error| -> Box<dyn std::error::Error> { error })?;
+        let _ = front.boot_fast.set(Arc::clone(&boot));
+        *front.boot.write().expect("front lock") = Some(boot);
+    }
+    let app = Router::new()
+        .route("/__oxipress/health", get(health_endpoint))
+        .fallback(front_entry)
+        .layer(DefaultBodyLimit::max(8 * 1024 * 1024))
+        .with_state(front);
+    let listener = tokio::net::TcpListener::bind(listen)
+        .await?
+        .tap_io(|tcp_stream| {
+            let _ = tcp_stream.set_nodelay(true);
+        });
+    let _pid_guard = match pid_file {
+        Some(path) => Some(ops::PidFileGuard::create(path)?),
+        None => None,
+    };
+    tracing::info!(%listen, workers, "HTTP front end listening");
+    axum::serve(
+        listener,
+        app.into_make_service_with_connect_info::<SocketAddr>(),
+    )
+    .with_graceful_shutdown(shutdown())
+    .await?;
+    Ok(())
+}
+
+/// Entry point invoked by the thin `oxipress` binary after registering compiled-in
+/// plugins and classic themes.
+pub async fn run_cli(extensions: RuntimeExtensions) -> Result<(), Box<dyn std::error::Error>> {
+    let _ = RUNTIME_EXTENSIONS.set(extensions);
+    run().await
+}
+
+async fn run() -> Result<(), Box<dyn std::error::Error>> {
+    let args = Args::parse();
+    // WP-CLI output is compared byte for byte: no log lines on stdout.
+    if let Command::Wp { args } = args.command {
+        let Some(cli_main) = RUNTIME_EXTENSIONS.get().and_then(|ext| ext.cli_main) else {
+            eprintln!(
+                "oxipress: WP-CLI (`oxipress wp`) was not compiled into this binary (rebuild with `--features cli`)"
+            );
+            std::process::exit(1);
+        };
+        std::process::exit(cli_main(args));
+    }
+    tracing_subscriber::fmt()
+        .json()
+        .with_env_filter(
+            tracing_subscriber::EnvFilter::try_from_default_env()
+                .unwrap_or_else(|_| "oxipress=info".into()),
+        )
+        .init();
+    match args.command {
+        Command::Wp { .. } => unreachable!("handled before logging starts"),
+        Command::Serve {
+            config,
+            listen,
+            workers,
+            root,
+            pid_file,
+        } => serve(&config, listen, workers, &root, pid_file.as_deref()).await?,
+        Command::InstallSchema { config } => tooling::install_schema(&config)?,
+        Command::Install {
+            config,
+            url,
+            title,
+            admin_user,
+            admin_email,
+            admin_password_stdin,
+            private,
+            multisite,
+            subdomains,
+            network_title,
+        } => tooling::install(
+            &config,
+            &url,
+            &title,
+            &admin_user,
+            &admin_email,
+            admin_password_stdin,
+            private,
+            multisite,
+            subdomains,
+            network_title.as_deref(),
+        )?,
+        Command::Import {
+            config,
+            file,
+            user,
+            authors,
+            import_attachment_metadata,
+            fetch_attachments,
+            debug,
+        } => tooling::import_wxr(
+            &config,
+            &file,
+            user,
+            &authors,
+            import_attachment_metadata,
+            fetch_attachments,
+            debug,
+        )?,
+        Command::New { kind } => match kind {
+            NewCommand::Plugin { name, root } => {
+                tooling::new_extension(tooling::ExtensionKind::Plugin, &name, &root)?
+            }
+            NewCommand::Theme { name, root } => {
+                tooling::new_extension(tooling::ExtensionKind::Theme, &name, &root)?
+            }
+        },
+        Command::Doctor { config, root } => tooling::doctor(&config, &root)?,
+        Command::Build { release } => tooling::build_site(release)?,
+        Command::Bench {
+            config,
+            root,
+            url,
+            paths,
+            requests,
+            concurrency,
+            warmup,
+            runs,
+            workers,
+            host,
+            json,
+        } => ops::bench(ops::BenchOptions {
+            config,
+            root,
+            url,
+            paths,
+            requests,
+            concurrency,
+            warmup,
+            runs,
+            workers,
+            host,
+            json,
+        })?,
+        Command::Restart {
+            pid_file,
+            binary,
+            config,
+            root,
+            listen,
+            workers,
+            timeout_secs,
+            dry_run,
+        } => ops::restart(ops::RestartOptions {
+            pid_file,
+            binary,
+            config,
+            root,
+            listen,
+            workers,
+            timeout_secs,
+            dry_run,
+        })?,
+    }
+    Ok(())
+}
+
+impl oxipress_model::RowContext for Ctx {
+    fn insert_row(
+        &mut self,
+        table: &str,
+        fields: &[(&str, oxipress_model::Field)],
+    ) -> Result<u64, oxipress_model::ModelError> {
+        let id = self
+            .database
+            .insert_row(&mut self.connection, table, fields)
+            .map_err(|_| oxipress_model::ModelError::Database)?;
+        oxipress_query::cache::invalidate_table_write(&mut self.cache, table);
+        Ok(id)
+    }
+    fn update_rows(
+        &mut self,
+        table: &str,
+        set: &[(&str, oxipress_model::Field)],
+        conditions: &[(&str, oxipress_model::Field)],
+    ) -> Result<u64, oxipress_model::ModelError> {
+        let count = self
+            .database
+            .update_rows(&mut self.connection, table, set, conditions)
+            .map_err(|_| oxipress_model::ModelError::Database)?;
+        oxipress_query::cache::invalidate_table_write(&mut self.cache, table);
+        Ok(count)
+    }
+    fn delete_rows(
+        &mut self,
+        table: &str,
+        conditions: &[(&str, oxipress_model::Field)],
+    ) -> Result<u64, oxipress_model::ModelError> {
+        let count = self
+            .database
+            .delete_rows(&mut self.connection, table, conditions)
+            .map_err(|_| oxipress_model::ModelError::Database)?;
+        oxipress_query::cache::invalidate_table_write(&mut self.cache, table);
+        Ok(count)
+    }
+    fn select_column(
+        &mut self,
+        table: &str,
+        column: &str,
+        conditions: &[(&str, oxipress_model::Field)],
+        order_by: &str,
+    ) -> Result<Vec<Vec<u8>>, oxipress_model::ModelError> {
+        self.database
+            .select_column(&mut self.connection, table, column, conditions, order_by)
+            .map_err(|_| oxipress_model::ModelError::Database)
+    }
+    fn deferred_error(&mut self) -> &mut Option<oxipress_model::ModelError> {
+        &mut self.deferred
+    }
+}
+/// PHP json_encode shape for development comparisons: list arrays become JSON
+/// arrays, other arrays objects; byte strings are decoded lossily as UTF-8.
+pub fn php_json(value: &oxipress_php::Value) -> serde_json::Value {
+    use oxipress_php::{Key, Value};
+    match value {
+        Value::Null => serde_json::Value::Null,
+        Value::Bool(b) => (*b).into(),
+        Value::Int(n) => (*n).into(),
+        Value::Float(n) => {
+            serde_json::Number::from_f64(*n).map_or(serde_json::Value::Null, Into::into)
+        }
+        Value::String(s) => String::from_utf8_lossy(s).into_owned().into(),
+        Value::Array(list) => {
+            let is_list = list
+                .iter()
+                .enumerate()
+                .all(|(i, (k, _))| *k == Key::Int(i as i64));
+            if is_list {
+                list.iter().map(|(_, v)| php_json(v)).collect()
+            } else {
+                serde_json::Value::Object(
+                    list.iter()
+                        .map(|(k, v)| {
+                            let k = match k {
+                                Key::Int(n) => n.to_string(),
+                                Key::String(s) => String::from_utf8_lossy(s).into_owned(),
+                            };
+                            (k, php_json(v))
+                        })
+                        .collect(),
+                )
+            }
+        }
+        Value::Object { properties, .. } => php_json(&Value::Array(properties.clone())),
+    }
+}
+
+fn option_text(ctx: &mut Ctx, name: &str) -> Vec<u8> {
+    match oxipress_options::get(ctx, name, None) {
+        Ok(oxipress_php::Value::String(s)) => s,
+        _ => Vec::new(),
+    }
+}
+impl oxipress_blocks::render::RenderContext for Ctx {
+    fn wp_unique_id(&mut self, prefix: &[u8]) -> Result<Vec<u8>, oxipress_blocks::render::RenderError> {
+        Ok(oxipress_theme::wp_unique_id(self, prefix))
+    }
+    fn image_lightbox(
+        &mut self,
+        block: &oxipress_blocks::Block,
+        content: &[u8],
+    ) -> Result<Option<Vec<u8>>, oxipress_blocks::render::RenderError> {
+        let context = oxipress_blocks::render::RenderContext::render_state(self)
+            .context
+            .clone();
+        oxipress_theme::lightbox::render(self, block, content, &context)
+            .map(Some)
+            .map_err(|error| oxipress_blocks::render::RenderError::Unsupported(error.to_string()))
+    }
+
+    fn process_interactivity(
+        &mut self,
+        block: &oxipress_blocks::Block,
+        content: &[u8],
+    ) -> Result<Option<Vec<u8>>, oxipress_blocks::render::RenderError> {
+        oxipress_theme::process_interactivity(self, block, content)
+            .map_err(|error| oxipress_blocks::render::RenderError::Unsupported(error.to_string()))
+    }
+    fn render_states_support(
+        &mut self,
+        block: &oxipress_php::Value,
+        content: &[u8],
+    ) -> Result<Option<Vec<u8>>, oxipress_blocks::render::RenderError> {
+        oxipress_theme::layout::states(self, block, content)
+            .map_err(|error| oxipress_blocks::render::RenderError::Unsupported(error.to_string()))
+    }
+    fn render_block_visibility(
+        &mut self,
+        viewport: &oxipress_php::Value,
+        content: &[u8],
+    ) -> Result<Option<Vec<u8>>, oxipress_blocks::render::RenderError> {
+        oxipress_theme::block_visibility::render(self, viewport, content)
+            .map(Some)
+            .map_err(|error| oxipress_blocks::render::RenderError::Unsupported(error.to_string()))
+    }
+    fn navigation_container_classes(
+        &mut self,
+        block: &oxipress_php::Value,
+        content: &[u8],
+    ) -> Result<Option<Vec<u8>>, oxipress_blocks::render::RenderError> {
+        oxipress_theme::layout::navigation_container(self, block, content)
+            .map_err(|error| oxipress_blocks::render::RenderError::Unsupported(error.to_string()))
+    }
+    fn global_duotone_enabled(
+        &mut self,
+        block_name: &[u8],
+    ) -> Result<Option<bool>, oxipress_blocks::render::RenderError> {
+        oxipress_theme::global_styles::has_global_duotone(self, &String::from_utf8_lossy(block_name))
+            .map(Some)
+            .map_err(|error| oxipress_blocks::render::RenderError::Unsupported(error.to_string()))
+    }
+
+    fn render_duotone_support(
+        &mut self,
+        block: &oxipress_php::Value,
+        content: &[u8],
+    ) -> Result<Option<Vec<u8>>, oxipress_blocks::render::RenderError> {
+        oxipress_theme::duotone::render(self, block, content)
+            .map_err(|error| oxipress_blocks::render::RenderError::Unsupported(error.to_string()))
+    }
+
+    fn render_layout_support(
+        &mut self,
+        block: &oxipress_php::Value,
+        content: &[u8],
+    ) -> Result<Option<Vec<u8>>, oxipress_blocks::render::RenderError> {
+        oxipress_theme::layout::wp_render_layout_support_flag(self, block, content)
+            .map_err(|error| oxipress_blocks::render::RenderError::Unsupported(error.to_string()))
+    }
+
+    fn block_style_variation(
+        &mut self,
+        block: oxipress_php::Value,
+    ) -> Result<oxipress_php::Value, oxipress_blocks::render::RenderError> {
+        oxipress_theme::variations::apply(self, block)
+            .map_err(|error| oxipress_blocks::render::RenderError::Unsupported(error.to_string()))
+    }
+
+    fn theme_has_theme_json(&mut self) -> bool {
+        oxipress_theme::classic::loaded(self).is_none()
+    }
+    fn render_typography_support(
+        &mut self,
+        block: &oxipress_php::Value,
+        content: &[u8],
+    ) -> Result<Option<Vec<u8>>, oxipress_blocks::render::RenderError> {
+        oxipress_theme::supports::render_typography(self, block, content)
+            .map(Some)
+            .map_err(|error| oxipress_blocks::render::RenderError::Unsupported(error.to_string()))
+    }
+
+    fn render_background_support(
+        &mut self,
+        block: &oxipress_php::Value,
+        content: &[u8],
+    ) -> Result<Option<Vec<u8>>, oxipress_blocks::render::RenderError> {
+        oxipress_theme::supports::render_background(self, block, content)
+            .map(Some)
+            .map_err(|error| oxipress_blocks::render::RenderError::Unsupported(error.to_string()))
+    }
+
+    fn render_position_support(
+        &mut self,
+        block: &oxipress_php::Value,
+        content: &[u8],
+    ) -> Result<Option<Vec<u8>>, oxipress_blocks::render::RenderError> {
+        oxipress_theme::supports::render_position(self, block, content)
+            .map(Some)
+            .map_err(|error| oxipress_blocks::render::RenderError::Unsupported(error.to_string()))
+    }
+
+    fn elements_support_styles(
+        &mut self,
+        block: oxipress_php::Value,
+    ) -> Result<oxipress_php::Value, oxipress_blocks::render::RenderError> {
+        oxipress_theme::elements::support_styles(self, block)
+            .map_err(|error| oxipress_blocks::render::RenderError::Unsupported(error.to_string()))
+    }
+
+    fn custom_css_support_styles(
+        &mut self,
+        block: oxipress_php::Value,
+    ) -> Result<oxipress_php::Value, oxipress_blocks::render::RenderError> {
+        oxipress_theme::custom_css::support_styles(self, block)
+            .map_err(|error| oxipress_blocks::render::RenderError::Unsupported(error.to_string()))
+    }
+
+    fn block_level_preset_styles(
+        &mut self,
+        block: &oxipress_php::Value,
+        class_name: &[u8],
+    ) -> Result<(), oxipress_blocks::render::RenderError> {
+        oxipress_theme::block_settings::preset_styles(self, block, &String::from_utf8_lossy(class_name))
+            .map_err(|error| oxipress_blocks::render::RenderError::Unsupported(error.to_string()))
+    }
+
+    fn render_dynamic_block(
+        &mut self,
+        block: &oxipress_blocks::Block,
+        content: &[u8],
+    ) -> Result<Option<Vec<u8>>, oxipress_blocks::render::RenderError> {
+        // WP_Block::render restores global $post after a render_callback.
+        let global_post = oxipress_feeds::FeedContext::feed_state(self).post.clone();
+        let rendered = oxipress_theme::blocks::render(self, block, content)
+            .map_err(|error| oxipress_blocks::render::RenderError::Unsupported(error.to_string()));
+        oxipress_feeds::FeedContext::feed_state(self).post = global_post;
+        rendered
+    }
+
+    fn plugin_block_bindings_source(
+        &mut self,
+        name: &[u8],
+    ) -> Result<bool, oxipress_blocks::render::RenderError> {
+        if self.plugin_extensions.block_binding_sources.is_empty() {
+            return Ok(false);
+        }
+        let Ok(name) = std::str::from_utf8(name) else {
+            return Ok(false);
+        };
+        Ok(self
+            .plugin_extensions
+            .find_block_binding_source(name)
+            .is_some())
+    }
+
+    fn plugin_block_bindings_value(
+        &mut self,
+        name: &[u8],
+        args: &oxipress_php::PhpArray,
+        context: &oxipress_php::PhpArray,
+        attribute: &str,
+    ) -> Result<Option<oxipress_php::Value>, oxipress_blocks::render::RenderError> {
+        let Ok(name) = std::str::from_utf8(name) else {
+            return Ok(None);
+        };
+        let Some(source) = self.plugin_extensions.find_block_binding_source(name) else {
+            return Ok(None);
+        };
+        Ok((source.get_value)(self, args, context, attribute))
+    }
+
+    fn theme_block_bindings_source(
+        &mut self,
+        name: &[u8],
+    ) -> Result<bool, oxipress_blocks::render::RenderError> {
+        // Of the bundled themes, only Twenty Twenty-Five's functions.php
+        // registers a source (twentytwentyfive_register_block_bindings).
+        let (stylesheet, _) = oxipress_theme::bundled::current(self)
+            .map_err(|error| oxipress_blocks::render::RenderError::Unsupported(error.to_string()))?;
+        Ok(stylesheet == "twentytwentyfive" && name == b"twentytwentyfive/format")
+    }
+    fn theme_block_bindings_value(
+        &mut self,
+        name: &[u8],
+        _args: &oxipress_php::PhpArray,
+        _attribute: &str,
+    ) -> Result<Option<oxipress_php::Value>, oxipress_blocks::render::RenderError> {
+        if name != b"twentytwentyfive/format" {
+            return Err(oxipress_blocks::render::RenderError::Unsupported(format!(
+                "block bindings: {} values",
+                String::from_utf8_lossy(name)
+            )));
+        }
+        // twentytwentyfive_format_binding: get_post_format() of the global
+        // post; the name of any format but 'standard', else nothing (null).
+        if self.feed.post.is_none() {
+            return Ok(None);
+        }
+        let format = oxipress_theme::classic::post::get_post_format(self)
+            .map_err(|error| oxipress_blocks::render::RenderError::Unsupported(error.to_string()))?;
+        Ok(match format {
+            Some(slug) if !slug.is_empty() && slug != b"standard" => Some(oxipress_php::Value::String(
+                oxipress_query::wp_query::get_post_format_string(&slug)
+                    .as_bytes()
+                    .to_vec(),
+            )),
+            _ => None,
+        })
+    }
+    fn post_data_value(
+        &mut self,
+        post_id: &oxipress_php::Value,
+        field: &[u8],
+    ) -> Result<Option<oxipress_php::Value>, oxipress_blocks::render::RenderError> {
+        oxipress_theme::blocks::post_data_value_of(self, post_id, field)
+            .map(|value| value.map(oxipress_php::Value::String))
+            .map_err(|error| oxipress_blocks::render::RenderError::Unsupported(error.to_string()))
+    }
+    fn post_meta_value(
+        &mut self,
+        post_id: &oxipress_php::Value,
+        meta_key: &[u8],
+    ) -> Result<Option<oxipress_php::Value>, oxipress_blocks::render::RenderError> {
+        oxipress_theme::blocks::post_meta_value_of(self, post_id, meta_key)
+            .map_err(|error| oxipress_blocks::render::RenderError::Unsupported(error.to_string()))
+    }
+    fn term_data_value(
+        &mut self,
+        term_id: &oxipress_php::Value,
+        taxonomy: &oxipress_php::Value,
+        field: &[u8],
+    ) -> Result<Option<oxipress_php::Value>, oxipress_blocks::render::RenderError> {
+        oxipress_theme::blocks::term_data_value_of(self, term_id, taxonomy, field)
+            .map(|value| value.map(oxipress_php::Value::String))
+            .map_err(|error| oxipress_blocks::render::RenderError::Unsupported(error.to_string()))
+    }
+    fn kses_post(&mut self, data: &[u8]) -> Result<Vec<u8>, oxipress_blocks::render::RenderError> {
+        oxipress_theme::classic::general::wp_kses_post(self, data)
+            .map_err(|error| oxipress_blocks::render::RenderError::Unsupported(error.to_string()))
+    }
+    fn set_html_attribute(
+        &mut self,
+        processor: &mut oxipress_html::tag_processor::TagProcessor,
+        name: &[u8],
+        value: oxipress_html::tag_processor::AttributeValue,
+    ) -> Result<bool, oxipress_blocks::render::RenderError> {
+        oxipress_formatting::html_api::set_attribute(self, processor, name, value)
+            .map_err(|error| oxipress_blocks::render::RenderError::Unsupported(format!("{error:?}")))
+    }
+    fn render_state(&mut self) -> &mut oxipress_blocks::render::RenderState {
+        &mut self.render
+    }
+    fn current_post(&self) -> Option<(i64, Vec<u8>)> {
+        self.feed.post.as_ref().map(|post| {
+            (
+                oxipress_query::wp_query::post_id(post),
+                oxipress_query::wp_query::post_field(post, "post_type")
+                    .unwrap_or_default()
+                    .to_vec(),
+            )
+        })
+    }
+}
+impl oxipress_rest::RestContext for Ctx {
+    fn set_current_user(&mut self, user_id: u64) {
+        self.current_user = user_id;
+    }
+    fn http_origin(&self) -> Option<Vec<u8>> {
+        self.http_origin.clone()
+    }
+    fn method_override(&self) -> Option<Vec<u8>> {
+        self.method_override.clone()
+    }
+    fn request_method(&self) -> &str {
+        &self.method
+    }
+    fn cookie(&self, name: &[u8]) -> Option<&[u8]> {
+        self.cookies
+            .iter()
+            .find(|(n, _)| n == name)
+            .map(|(_, v)| v.as_slice())
+    }
+    fn cookie_names(&self) -> Vec<&[u8]> {
+        self.cookies.iter().map(|(n, _)| n.as_slice()).collect()
+    }
+    fn wp_nonce_header(&self) -> Option<&[u8]> {
+        self.wp_nonce.as_deref()
+    }
+    fn has_authorization(&self) -> bool {
+        self.authorization
+    }
+    fn is_ssl(&self) -> bool {
+        self.request_headers
+            .iter()
+            .find(|(n, _)| n == "x-forwarded-proto")
+            .is_some_and(|(_, v)| v.eq_ignore_ascii_case(b"https"))
+    }
+    fn request_body(&self) -> (&[u8], Option<&[u8]>) {
+        (&self.rest_body.0, self.rest_body.1.as_deref())
+    }
+    fn remote_addr(&self) -> Option<Vec<u8>> {
+        self.request_ip.clone().map(String::into_bytes)
+    }
+    fn request_header(&self, name: &str) -> Option<Vec<u8>> {
+        self.request_headers
+            .iter()
+            .find(|(n, _)| n == name)
+            .map(|(_, v)| v.clone())
+    }
+    fn uploads_basedir(&self) -> Option<std::path::PathBuf> {
+        login::INSTALL_ROOT
+            .get()
+            .map(|root| root.join("wp-content").join("uploads"))
+    }
+    fn on_upload_written(&self, abs_path: &std::path::Path, data: &[u8]) {
+        if !self.storage.is_remote() {
+            return;
+        }
+        let Some(base) = self.uploads_basedir() else {
+            return;
+        };
+        let Ok(rel) = abs_path.strip_prefix(&base) else {
+            return;
+        };
+        let rel_str = rel.to_string_lossy().replace('\\', "/");
+        let ext = abs_path
+            .extension()
+            .and_then(|e| e.to_str())
+            .unwrap_or("")
+            .to_ascii_lowercase();
+        let content_type = oxipress_media::mime::allowed_mime_types(true)
+            .into_iter()
+            .find_map(|(exts, mime)| {
+                exts.split('|')
+                    .any(|e| e.eq_ignore_ascii_case(&ext))
+                    .then_some(mime)
+            })
+            .unwrap_or("application/octet-stream");
+        if let Err(err) = self.storage.put(&rel_str, data, content_type) {
+            tracing::warn!(%err, key = %rel_str, "failed to mirror upload to remote storage");
+        }
+    }
+    fn on_upload_deleted(&self, abs_path: &std::path::Path) {
+        if !self.storage.is_remote() {
+            return;
+        }
+        let Some(base) = self.uploads_basedir() else {
+            return;
+        };
+        let Ok(rel) = abs_path.strip_prefix(&base) else {
+            return;
+        };
+        let rel_str = rel.to_string_lossy().replace('\\', "/");
+        if let Err(err) = self.storage.delete(&rel_str) {
+            tracing::warn!(%err, key = %rel_str, "failed to delete upload from remote storage");
+        }
+    }
+    fn block_rest_user_enum(&self) -> bool {
+        self.plugin_extensions
+            .security_policy
+            .as_ref()
+            .is_some_and(|p| p.block_rest_user_enum)
+    }
+    fn disable_application_passwords(&self) -> bool {
+        self.plugin_extensions
+            .security_policy
+            .as_ref()
+            .is_some_and(|p| p.disable_app_passwords)
+    }
+    fn unported_write_constant(&self) -> Option<&'static str> {
+        self.unported_write_constant
+    }
+    fn site_health_test(&mut self, check: &str) -> Result<serde_json::Value, String> {
+        admin::site_health_test(self, check)
+    }
+    fn site_health_sizes(
+        &mut self,
+    ) -> Result<Result<serde_json::Value, serde_json::Value>, String> {
+        admin::site_health_sizes(self)
+    }
+    fn site_health_scheduled_check(&mut self, run: bool) -> Result<(), String> {
+        admin::site_health_scheduled_check(self, run)
+    }
+    fn generic_ping(&mut self) -> Result<(), String> {
+        comment_pings::generic_ping(self, 0).map(|_| ())
+    }
+    fn ms_transition_post_status(&mut self, new_status: &[u8], old_status: &[u8], post_type: &[u8]) {
+        if self.is_multisite {
+            ms::blogs::_update_blog_date_on_post_publish(self, new_status, old_status, post_type);
+            ms::blogs::_update_posts_count_on_transition_post_status(
+                self, new_status, old_status, post_type,
+            );
+        }
+    }
+    fn ms_delete_post(&mut self, post_id: i64) {
+        if self.is_multisite {
+            ms::blogs::_update_blog_date_on_post_delete(self, post_id);
+        }
+    }
+    fn ms_after_delete_post(&mut self, post_status: &[u8], post_type: &[u8]) {
+        if self.is_multisite {
+            ms::blogs::_update_posts_count_on_delete(self, post_status, post_type);
+        }
+    }
+    fn ms_deleted_user(&mut self, user_login: &[u8]) {
+        if self.is_multisite {
+            ms::functions::wp_delete_signup_on_user_delete(self, &String::from_utf8_lossy(user_login));
+        }
+    }
+    fn update_network_counts(&mut self) -> Result<(), String> {
+        ms::functions::wp_update_network_counts(self, None);
+        Ok(())
+    }
+    fn available_languages(&mut self) -> Result<Vec<Vec<u8>>, String> {
+        login::get_available_languages(self)
+    }
+    fn has_compiled_plugins(&self) -> bool {
+        !self.installed_plugins().is_empty()
+    }
+    fn plugin_rest_post_fields(
+        &mut self,
+        post_id: i64,
+        post_type: &str,
+    ) -> Result<Vec<(String, oxipress_php::Value)>, oxipress_rest::RestError> {
+        if self.plugin_extensions.rest_post_fields.is_empty() {
+            return Ok(Vec::new());
+        }
+        let regs = self.plugin_extensions.rest_post_fields_for(post_type);
+        let mut out = Vec::new();
+        for reg in regs {
+            if let Some(value) = (reg.get_callback)(self, post_id, post_type) {
+                out.push((reg.field_name, value));
+            }
+        }
+        Ok(out)
+    }
+    fn plugin_rest_update_post_fields(
+        &mut self,
+        post_id: i64,
+        post_type: &str,
+        args: &oxipress_php::PhpArray,
+    ) -> Result<(), oxipress_rest::RestError> {
+        if !self.plugin_extensions.rest_post_fields.is_empty() {
+            let regs = self.plugin_extensions.rest_post_fields_for(post_type);
+            for reg in regs {
+                let Some(update) = reg.update_callback else {
+                    continue;
+                };
+                if let Some(val) = args
+                    .get(&oxipress_php::Key::from_bytes(
+                        reg.field_name.as_bytes().to_vec(),
+                    ))
+                    .cloned()
+                {
+                    update(self, post_id, post_type, &val)
+                        .map_err(oxipress_rest::RestError::Unsupported)?;
+                }
+            }
+        }
+        if !self.plugin_extensions.meta_boxes.is_empty() {
+            let boxes = self.plugin_extensions.meta_boxes_for(post_type);
+            for mb in boxes {
+                if let Some(save) = mb.save_post {
+                    save(self, post_id, args);
+                }
+            }
+        }
+        Ok(())
+    }
+    fn insert_rest_comment(
+        &mut self,
+        comment: &oxipress_rest::NewRestComment,
+    ) -> Result<oxipress_rest::CommentInsert, String> {
+        comment_post::insert_rest_comment(self, comment)
+    }
+    fn update_rest_comment(
+        &mut self,
+        update: &oxipress_rest::RestCommentUpdate,
+    ) -> Result<bool, String> {
+        comment_post::update_rest_comment(self, update)
+    }
+    fn comment_status_notify_check(
+        &mut self,
+        comment_id: i64,
+        status: &[u8],
+        approving: bool,
+    ) -> Result<(), String> {
+        if approving {
+            self.comment_status_notify = true;
+        }
+        if !self.comment_status_notify {
+            return Ok(());
+        }
+        comment_notify::status_check(self, comment_id, status)
+    }
+    fn comment_status_set(&mut self, comment_id: i64) -> Result<(), String> {
+        if !self.comment_status_notify {
+            return Ok(());
+        }
+        comment_notify::new_comment_notify_postauthor(self, comment_id)
+    }
+    fn rest_insert_comment(&mut self, comment_id: i64, creating: bool) -> Result<(), String> {
+        comment_notify::rest_insert_comment(self, comment_id, creating)
+    }
+}
+
+/// wp-admin/admin-ajax.php: requests with auth cookies (src/admin), logged-out
+/// POST requests (src/admin/ajax.rs), and anonymous GET requests whose action
+/// has no wp_ajax_nopriv_ handler: wp_die( '0', 400 ) through
+/// _ajax_wp_die_handler.
+fn admin_ajax(ctx: &mut Ctx, query: &str) -> Result<Option<oxipress_feeds::Response>, String> {
+    // A logged-in request dispatches wp_ajax_{action} after admin_init.
+    if ctx.cookies.iter().any(|(name, _)| {
+        name.starts_with(b"wordpress_logged_in_")
+            || name.starts_with(b"wordpress_sec_")
+            || name.starts_with(b"wordpress_")
+    }) {
+        return admin::ajax(ctx, query).map(Some);
+    }
+    // Logged-out POST requests: wp_ajax_nopriv_heartbeat (src/admin/ajax.rs).
+    if ctx.method == "POST" {
+        return admin::ajax_logged_out_post(ctx, query).map(Some);
+    }
+    if ctx.method != "GET" {
+        return Ok(None);
+    }
+    let Some(get) = oxipress_php::functions::parse_str(query.as_bytes()) else {
+        return Ok(None);
+    };
+    let action = get
+        .get(&oxipress_php::Key::from_bytes(b"action".to_vec()))
+        .cloned();
+    let charset = match oxipress_options::get(ctx, "blog_charset", None).map_err(|e| e.to_string())? {
+        oxipress_php::Value::String(s) => String::from_utf8_lossy(&s).into_owned(),
+        _ => String::new(),
+    };
+    let empty = match &action {
+        None => true,
+        Some(oxipress_php::Value::String(s)) => s.is_empty() || s == b"0",
+        Some(oxipress_php::Value::Array(_)) => true,
+        Some(value) => !value.to_bool(),
+    };
+    if !empty {
+        // Core registers these no-privilege handlers before dispatching.
+        if let Some(oxipress_php::Value::String(s)) = &action {
+            if s == b"heartbeat" {
+                return Err("admin-ajax.php no-privilege core actions".into());
+            }
+            if s == b"generate-password" {
+                if ctx.hooks.has("admin_init", None, None).to_bool() {
+                    return Err("admin_init callbacks for admin-ajax.php".into());
+                }
+                if ctx
+                    .hooks
+                    .has("wp_ajax_nopriv_generate-password", None, None)
+                    .to_bool()
+                {
+                    return Err("wp_ajax_nopriv_generate-password callbacks".into());
+                }
+                return Ok(Some(admin::utility_ajax::generate_password_ajax(ctx)?));
+            }
+        }
+        if ctx.hooks.has("admin_init", None, None).to_bool() {
+            return Err("admin_init callbacks for admin-ajax.php".into());
+        }
+    }
+    Ok(Some(oxipress_feeds::Response {
+        status: 400,
+        headers: vec![
+            (
+                "Content-Type".into(),
+                format!("text/html; charset={charset}"),
+            ),
+            ("X-Robots-Tag".into(), "noindex".into()),
+            ("Expires".into(), "Wed, 11 Jan 1984 05:00:00 GMT".into()),
+            (
+                "Cache-Control".into(),
+                "no-cache, must-revalidate, max-age=0, no-store, private".into(),
+            ),
+        ],
+        body: b"0".to_vec(),
+    }))
+}
+
+/// A PHP entry point outside wp-admin and index.php that answers by its own
+/// file name: the request path, whether only GET reaches it (other methods
+/// fall through to the routes below), and its handler with the query string.
+struct EntryPoint {
+    path: &'static str,
+    get_only: bool,
+    serve: fn(&mut Ctx, &str) -> Result<Option<oxipress_feeds::Response>, String>,
+}
+
+/// Root entry points dispatch() answers before admin::serve and index.php.
+const ENTRY_POINTS: &[EntryPoint] = &[
+    EntryPoint {
+        path: "/wp-admin/admin-ajax.php",
+        get_only: false,
+        serve: admin_ajax,
+    },
+    EntryPoint {
+        path: "/xmlrpc.php",
+        get_only: false,
+        serve: dispatch_xmlrpc,
+    },
+    EntryPoint {
+        path: "/wp-login.php",
+        get_only: false,
+        serve: login::serve,
+    },
+    EntryPoint {
+        path: "/wp-comments-post.php",
+        get_only: false,
+        serve: |ctx, _| comment_post::serve(ctx),
+    },
+    EntryPoint {
+        path: "/wp-cron.php",
+        get_only: false,
+        serve: cron::serve,
+    },
+    // wp-config.php and wp-load.php only bootstrap WordPress (wp-settings.php,
+    // init) and print nothing; PHP's default_mimetype and default_charset
+    // give the only header.
+    EntryPoint {
+        path: "/wp-config.php",
+        get_only: true,
+        serve: bootstrap_only,
+    },
+    EntryPoint {
+        path: "/wp-load.php",
+        get_only: true,
+        serve: bootstrap_only,
+    },
+    EntryPoint {
+        path: "/wp-links-opml.php",
+        get_only: false,
+        serve: |ctx, _| opml::serve(ctx),
+    },
+    EntryPoint {
+        path: "/wp-signup.php",
+        get_only: false,
+        serve: wp_signup::serve_signup,
+    },
+    EntryPoint {
+        path: "/wp-activate.php",
+        get_only: false,
+        serve: wp_signup::serve_activate,
+    },
+];
+
+fn dispatch_xmlrpc(ctx: &mut Ctx, query: &str) -> Result<Option<oxipress_feeds::Response>, String> {
+    if let Some(xmlrpc_serve) = RUNTIME_EXTENSIONS.get().and_then(|ext| ext.xmlrpc_serve) {
+        xmlrpc_serve(ctx, query)
+    } else {
+        Ok(Some(oxipress_feeds::Response {
+            status: 405,
+            headers: vec![("Content-Type".into(), "text/plain; charset=UTF-8".into())],
+            body: b"XML-RPC services are disabled in this build.\n".to_vec(),
+        }))
+    }
+}
+
+fn bootstrap_only(_: &mut Ctx, _: &str) -> Result<Option<oxipress_feeds::Response>, String> {
+    Ok(Some(oxipress_feeds::Response {
+        status: 200,
+        headers: vec![("Content-Type".into(), "text/html; charset=UTF-8".into())],
+        body: Vec::new(),
+    }))
+}
+
+fn dispatch(
+    ctx: &mut Ctx,
+    path: &str,
+    query: &str,
+) -> Result<Option<oxipress_feeds::Response>, String> {
+    // check_theme_switched() on init (priority 99) of every WordPress load.
+    admin::check_theme_switched(ctx)?;
+    if let Some(policy) = ctx.plugin_extensions.security_policy.clone() {
+        if policy.disable_xmlrpc && path == "/xmlrpc.php" {
+            let ip = ctx.request_ip.as_deref().unwrap_or("unknown");
+            if let Some(ref gate) = ctx.plugin_extensions.security_gate {
+                gate.record_block(ip, "", "xmlrpc", "blocked /xmlrpc.php (403)");
+            }
+            return Ok(Some(oxipress_feeds::Response {
+                status: 403,
+                headers: vec![
+                    ("Content-Type".into(), "text/plain; charset=UTF-8".into()),
+                    (
+                        "Cache-Control".into(),
+                        "no-cache, must-revalidate, max-age=0, no-store, private".into(),
+                    ),
+                ],
+                body: b"XML-RPC services are disabled on this site.".to_vec(),
+            }));
+        }
+        if let Some(ref slug) = policy.custom_login_slug {
+            let trimmed = path.trim_end_matches('/');
+            let logged_in = ctx
+                .cookies
+                .iter()
+                .any(|(n, _)| n.starts_with(b"wordpress_logged_in_"));
+            let is_hidden_login = matches!(trimmed, "/wp-login.php" | "/login" | "/login.php")
+                || (!logged_in && matches!(trimmed, "/admin" | "/dashboard" | "/wp-admin"));
+            if is_hidden_login {
+                let ip = ctx.request_ip.as_deref().unwrap_or("unknown");
+                if let Some(ref gate) = ctx.plugin_extensions.security_gate {
+                    gate.record_block(ip, "", "hidden-login", &format!("blocked {trimmed} (404)"));
+                }
+                return Ok(Some(oxipress_feeds::Response {
+                    status: 404,
+                    headers: vec![
+                        ("Content-Type".into(), "text/html; charset=UTF-8".into()),
+                        (
+                            "Cache-Control".into(),
+                            "no-cache, must-revalidate, max-age=0, no-store, private".into(),
+                        ),
+                    ],
+                    body: b"<!doctype html><html><head><title>404 Not Found</title></head><body><h1>404 Not Found</h1></body></html>".to_vec(),
+                }));
+            }
+            if trimmed.strip_prefix('/') == Some(slug.as_str()) {
+                return login::serve(ctx, query);
+            }
+        }
+    }
+    if let Some(entry) = ENTRY_POINTS
+        .iter()
+        .find(|entry| entry.path == path && (!entry.get_only || ctx.method == "GET"))
+    {
+        return (entry.serve)(ctx, query);
+    }
+    if let Some(response) = admin::serve(ctx, path, query)? {
+        return Ok(Some(response));
+    }
+    front::serve(ctx, path, query)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::ENTRY_POINTS;
+
+    /// dispatch() takes the first entry whose path matches, so a second entry
+    /// for the same path would never answer.
+    #[test]
+    fn entry_point_paths_are_unique() {
+        let mut paths: Vec<&str> = ENTRY_POINTS.iter().map(|e| e.path).collect();
+        let count = paths.len();
+        paths.sort_unstable();
+        paths.dedup();
+        assert_eq!(paths.len(), count, "duplicate path in ENTRY_POINTS");
+        assert!(ENTRY_POINTS.iter().all(|e| e.path.starts_with('/')));
+    }
+
+    #[test]
+    fn not_implemented_prefers_html_only_for_browser_accept() {
+        use super::{accept_prefers_html, not_implemented_response};
+        assert!(accept_prefers_html(
+            b"text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"
+        ));
+        assert!(accept_prefers_html(b"text/html"));
+        assert!(accept_prefers_html(b"text/html, application/json;q=0.5"));
+        assert!(!accept_prefers_html(b"application/json"));
+        assert!(!accept_prefers_html(b"application/json, text/plain, */*"));
+        assert!(!accept_prefers_html(b"*/*"));
+        assert!(!accept_prefers_html(b"application/json, text/html;q=0.5"));
+        assert!(!accept_prefers_html(b"text/html;q=0"));
+
+        let json_resp = not_implemented_response(false, "dispatch_entry_point", Some("reason"));
+        assert_eq!(json_resp.status(), axum::http::StatusCode::NOT_IMPLEMENTED);
+        assert_eq!(
+            json_resp.headers().get(axum::http::header::CONTENT_TYPE),
+            Some(&axum::http::HeaderValue::from_static("application/json"))
+        );
+
+        let html_resp = not_implemented_response(
+            true,
+            "dispatch_entry_point",
+            Some("custom <script> feature"),
+        );
+        assert_eq!(html_resp.status(), axum::http::StatusCode::NOT_IMPLEMENTED);
+        assert_eq!(
+            html_resp.headers().get(axum::http::header::CONTENT_TYPE),
+            Some(&axum::http::HeaderValue::from_static(
+                "text/html; charset=UTF-8"
+            ))
+        );
+    }
+
+    #[test]
+    fn multisite_super_admin_caps_and_grant_revoke() {
+        use std::collections::HashMap;
+        use oxipress_auth::capabilities::{
+            CapConstants, CapError, CapPost, CapState, CapTerm, CapabilityContext, MetaKind,
+            grant_super_admin_for, is_super_admin, revoke_super_admin_for, user_can,
+        };
+        use oxipress_cache::ObjectCache;
+        use oxipress_hooks::{HookContext, Hooks};
+        use oxipress_options::{Flags, OptionError, OptionsContext, OptionsWriteContext, Rows};
+        use oxipress_php::{Key, PhpArray, Value};
+
+        struct MockCapCtx {
+            hooks: Hooks<Self>,
+            cache: ObjectCache,
+            roles: oxipress_auth::roles::RoleState,
+            caps: CapState,
+            utf8: Option<bool>,
+            protocols: oxipress_formatting::protocols::ProtocolState,
+            kses: oxipress_formatting::kses::KsesState<OptionError>,
+            entities: oxipress_formatting::entities::EntityTables,
+            current_user: u64,
+            users: HashMap<u64, Vec<u8>>,
+            sitemeta: HashMap<(i64, Vec<u8>), Vec<u8>>,
+        }
+
+        impl HookContext for MockCapCtx {
+            fn hooks(&mut self) -> &mut Hooks<Self> {
+                &mut self.hooks
+            }
+        }
+        impl oxipress_formatting::protocols::ProtocolContext for MockCapCtx {
+            fn protocol_state(&mut self) -> &mut oxipress_formatting::protocols::ProtocolState {
+                &mut self.protocols
+            }
+        }
+        impl oxipress_formatting::url::UrlContext for MockCapCtx {
+            fn url_entity_tables(&self) -> &oxipress_formatting::entities::EntityTables {
+                &self.entities
+            }
+        }
+        impl oxipress_formatting::escaping::EscapeContext for MockCapCtx {
+            fn entity_tables(&self) -> &oxipress_formatting::entities::EntityTables {
+                &self.entities
+            }
+        }
+        impl oxipress_formatting::utf8::Utf8Context for MockCapCtx {
+            type Error = OptionError;
+            fn cached_utf8_charset(&mut self) -> &mut Option<bool> {
+                &mut self.utf8
+            }
+            fn blog_charset(&mut self) -> Result<Value, Self::Error> {
+                Ok(Value::String(b"UTF-8".to_vec()))
+            }
+        }
+        impl oxipress_formatting::kses::KsesContext for MockCapCtx {
+            fn kses_state(&mut self) -> &mut oxipress_formatting::kses::KsesState<Self::Error> {
+                &mut self.kses
+            }
+        }
+        impl oxipress_formatting::OptionSanitizeContext for MockCapCtx {}
+        impl OptionsContext for MockCapCtx {
+            fn cache(&mut self) -> &mut ObjectCache {
+                &mut self.cache
+            }
+            fn option_flags(&self) -> Flags {
+                Flags {
+                    multisite: true,
+                    ..Default::default()
+                }
+            }
+            fn option_rows(&mut self, _: Option<&[Vec<u8>]>) -> Result<Rows, OptionError> {
+                Ok(Vec::new())
+            }
+            fn option_rows_named(&mut self, _: &[Vec<u8>]) -> Result<Rows, OptionError> {
+                Ok(Vec::new())
+            }
+            fn option_value(&mut self, _: &[u8]) -> Result<Option<Vec<u8>>, OptionError> {
+                Ok(None)
+            }
+            fn network_option_value(
+                &mut self,
+                nid: i64,
+                name: &[u8],
+            ) -> Result<Option<Vec<u8>>, OptionError> {
+                Ok(self.sitemeta.get(&(nid, name.to_vec())).cloned())
+            }
+        }
+        impl OptionsWriteContext for MockCapCtx {
+            fn autoload_candidates(
+                &mut self,
+                _: &[Vec<u8>],
+                _: &[Vec<u8>],
+            ) -> Result<Vec<Vec<u8>>, OptionError> {
+                Ok(Vec::new())
+            }
+            fn set_autoload_rows(&mut self, _: &[Vec<u8>], _: &[u8]) -> Result<bool, OptionError> {
+                Ok(false)
+            }
+            fn update_option_row(
+                &mut self,
+                _: &[u8],
+                _: &[u8],
+                _: Option<&[u8]>,
+            ) -> Result<bool, OptionError> {
+                Ok(false)
+            }
+            fn insert_option_row(
+                &mut self,
+                _: &[u8],
+                _: &[u8],
+                _: &[u8],
+            ) -> Result<bool, OptionError> {
+                Ok(false)
+            }
+            fn option_autoload(&mut self, _: &[u8]) -> Result<Option<Vec<u8>>, OptionError> {
+                Ok(None)
+            }
+            fn delete_option_row(&mut self, _: &[u8]) -> Result<bool, OptionError> {
+                Ok(false)
+            }
+            fn insert_network_option_row(
+                &mut self,
+                nid: i64,
+                name: &[u8],
+                value: &[u8],
+            ) -> Result<bool, OptionError> {
+                self.sitemeta.insert((nid, name.to_vec()), value.to_vec());
+                Ok(true)
+            }
+            fn update_network_option_row(
+                &mut self,
+                nid: i64,
+                name: &[u8],
+                value: &[u8],
+            ) -> Result<bool, OptionError> {
+                self.sitemeta.insert((nid, name.to_vec()), value.to_vec());
+                Ok(true)
+            }
+            fn delete_network_option_row(
+                &mut self,
+                nid: i64,
+                name: &[u8],
+            ) -> Result<bool, OptionError> {
+                Ok(self.sitemeta.remove(&(nid, name.to_vec())).is_some())
+            }
+        }
+        impl oxipress_auth::roles::RoleContext for MockCapCtx {
+            fn role_state(&mut self) -> &mut oxipress_auth::roles::RoleState {
+                &mut self.roles
+            }
+            fn role_key(&self) -> String {
+                "wp_user_roles".into()
+            }
+        }
+        impl CapabilityContext for MockCapCtx {
+            fn cap_state(&mut self) -> &mut CapState {
+                &mut self.caps
+            }
+            fn cap_constants(&self) -> CapConstants {
+                CapConstants::default()
+            }
+            fn current_user_id(&self) -> u64 {
+                self.current_user
+            }
+            fn cap_key(&self) -> String {
+                "wp_capabilities".into()
+            }
+            fn cap_post(&mut self, _: u64) -> Result<Option<CapPost>, CapError> {
+                Ok(None)
+            }
+            fn cap_comment_post_id(&mut self, _: i64) -> Result<Option<Vec<u8>>, CapError> {
+                Ok(None)
+            }
+            fn cap_term_rows(&mut self, _: i64) -> Result<Vec<CapTerm>, CapError> {
+                Ok(Vec::new())
+            }
+            fn cap_user_exists(&mut self, id: u64) -> Result<bool, CapError> {
+                Ok(self.users.contains_key(&id))
+            }
+            fn cap_meta(
+                &mut self,
+                _: MetaKind,
+                _: u64,
+                _: &[u8],
+            ) -> Result<Option<Value>, CapError> {
+                Ok(None)
+            }
+            fn is_multisite(&self) -> bool {
+                true
+            }
+            fn cap_user_login(&mut self, id: u64) -> Result<Option<Vec<u8>>, CapError> {
+                Ok(self.users.get(&id).cloned())
+            }
+        }
+
+        let mut cache = ObjectCache::new(true, 1);
+        cache.add_global_groups(&[b"site-options".to_vec()]);
+        let mut users = HashMap::new();
+        users.insert(1, b"netadmin".to_vec());
+        users.insert(2, b"regular".to_vec());
+        let mut sitemeta = HashMap::new();
+        let mut admins = PhpArray::new();
+        admins.insert(Key::Int(0), Value::String(b"netadmin".to_vec()));
+        sitemeta.insert(
+            (1, b"site_admins".to_vec()),
+            oxipress_php::encode_stored(&Value::Array(admins)).unwrap(),
+        );
+        let mut ctx = MockCapCtx {
+            hooks: Hooks::default(),
+            cache,
+            roles: Default::default(),
+            caps: Default::default(),
+            utf8: Some(true),
+            protocols: Default::default(),
+            kses: Default::default(),
+            entities: Default::default(),
+            current_user: 1,
+            users,
+            sitemeta,
+        };
+
+        assert!(is_super_admin(&mut ctx, 0).unwrap());
+        assert!(is_super_admin(&mut ctx, 1).unwrap());
+        assert!(!is_super_admin(&mut ctx, 2).unwrap());
+        for cap in [
+            b"manage_network".as_slice(),
+            b"manage_sites",
+            b"create_sites",
+            b"delete_sites",
+            b"manage_network_users",
+            b"manage_network_themes",
+            b"manage_network_plugins",
+            b"manage_network_options",
+            b"upgrade_network",
+        ] {
+            assert!(user_can(&mut ctx, 1, cap, &[]).unwrap());
+            assert!(!user_can(&mut ctx, 2, cap, &[]).unwrap());
+        }
+        assert!(!user_can(&mut ctx, 1, b"do_not_allow", &[]).unwrap());
+        assert!(grant_super_admin_for(&mut ctx, 2).unwrap());
+        assert!(is_super_admin(&mut ctx, 2).unwrap());
+        assert!(user_can(&mut ctx, 2, b"manage_network", &[]).unwrap());
+        assert!(revoke_super_admin_for(&mut ctx, 2).unwrap());
+        assert!(!is_super_admin(&mut ctx, 2).unwrap());
+        assert!(!user_can(&mut ctx, 2, b"manage_network", &[]).unwrap());
+    }
+}

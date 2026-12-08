@@ -1,0 +1,18 @@
+[package]
+name = "oxipress-sdk"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Oxipress plugin and theme authoring SDK (SPEC §9)"
+
+[dependencies]
+oxipress-auth = { path = "../oxipress-auth" }
+oxipress-cache = { path = "../oxipress-cache" }
+oxipress-formatting = { path = "../oxipress-formatting" }
+oxipress-hooks = { path = "../oxipress-hooks" }
+oxipress-i18n = { path = "../oxipress-i18n" }
+oxipress-model = { path = "../oxipress-model" }
+oxipress-options = { path = "../oxipress-options" }
+oxipress-php = { path = "../oxipress-php" }
+oxipress-query = { path = "../oxipress-query" }
+oxipress-theme = { path = "../oxipress-theme" }

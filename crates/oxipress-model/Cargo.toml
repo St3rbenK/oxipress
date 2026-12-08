@@ -1,0 +1,19 @@
+[package]
+name = "oxipress-model"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+oxipress-php = { path = "../oxipress-php" }
+oxipress-cache = { path = "../oxipress-cache" }
+oxipress-hooks = { path = "../oxipress-hooks" }
+oxipress-options = { path = "../oxipress-options" }
+oxipress-formatting = { path = "../oxipress-formatting" }
+oxipress-auth = { path = "../oxipress-auth" }
+oxipress-db = { path = "../oxipress-db", default-features = false }
+oxipress-mime = { path = "../oxipress-mime" }
+chrono = { version = "0.4", default-features = false, features = ["std"] }
+chrono-tz = "0.10"
+serde_json.workspace = true
+base64 = "0.22"

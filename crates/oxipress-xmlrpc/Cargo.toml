@@ -1,0 +1,29 @@
+[package]
+name = "oxipress-xmlrpc"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "XML-RPC server (xmlrpc.php) for Oxipress"
+
+[lib]
+path = "mod.rs"
+
+[dependencies]
+oxipress-runtime = { path = "../oxipress-runtime" }
+oxipress-php = { path = "../oxipress-php" }
+oxipress-db = { path = "../oxipress-db", default-features = false }
+oxipress-hooks = { path = "../oxipress-hooks" }
+oxipress-options = { path = "../oxipress-options" }
+oxipress-formatting = { path = "../oxipress-formatting" }
+oxipress-auth = { path = "../oxipress-auth" }
+oxipress-model = { path = "../oxipress-model" }
+oxipress-query = { path = "../oxipress-query" }
+oxipress-feeds = { path = "../oxipress-feeds" }
+oxipress-rest = { path = "../oxipress-rest" }
+oxipress-media = { path = "../oxipress-media" }
+oxipress-http-client = { path = "../oxipress-http-client" }
+oxipress-theme = { path = "../oxipress-theme" }
+chrono = { version = "0.4", default-features = false, features = ["std"] }
+chrono-tz = "0.10"
+serde_json.workspace = true
+url = "2"

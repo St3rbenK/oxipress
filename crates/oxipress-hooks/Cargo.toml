@@ -1,0 +1,10 @@
+[package]
+name = "oxipress-hooks"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+indexmap = "2"
+serde_json.workspace = true
+oxipress-php = { path = "../oxipress-php" }

@@ -1,14 +1,14 @@
 #!/usr/bin/env bash
-# Build and package a self-contained, zero-Docker WPRS (wprs) release tarball.
+# Build and package a self-contained, zero-Docker Oxipress (oxipress) release tarball.
 #
 # Output:
-#   <out-dir>/wprs-<version>-<os>-<arch>.tar.gz
-#   <out-dir>/wprs-<version>-<os>-<arch>.tar.gz.sha256
+#   <out-dir>/oxipress-<version>-<os>-<arch>.tar.gz
+#   <out-dir>/oxipress-<version>-<os>-<arch>.tar.gz.sha256
 #
 # Examples:
 #   ./deploy/dist.sh
 #   ./deploy/dist.sh --slim
-#   ./deploy/dist.sh --no-build --binary target/release/wprs --slim
+#   ./deploy/dist.sh --no-build --binary target/release/oxipress --slim
 #   ./deploy/dist.sh --target aarch64-unknown-linux-gnu --version 0.2.0 --slim
 
 set -euo pipefail
@@ -29,15 +29,15 @@ usage() {
     cat <<'EOF'
 Usage: deploy/dist.sh [OPTIONS]
 
-Build and package a self-contained WPRS (wprs) release tarball with
+Build and package a self-contained Oxipress (oxipress) release tarball with
 SHA-256 checksum. Zero Docker required.
 
 Options:
   --version <ver>     Release version (default: workspace version in Cargo.toml)
   --target <triple>   Rust target triple (e.g. x86_64-unknown-linux-gnu,
                       aarch64-unknown-linux-gnu, aarch64-apple-darwin)
-  --binary <path>     Use a prebuilt wprs binary instead of running cargo build
-  --no-build          Skip cargo build (expects binary in target/[<target>/]release/wprs)
+  --binary <path>     Use a prebuilt oxipress binary instead of running cargo build
+  --no-build          Skip cargo build (expects binary in target/[<target>/]release/oxipress)
   --slim              Strip .map files and unminified .js/.css where a .min.* sibling
                       exists (~43% smaller assets, 100% of production assets kept)
   --out-dir <dir>     Output directory (default: ./dist)
@@ -221,20 +221,20 @@ slim_assets() {
 RESOLVED_VERSION="$(detect_version)"
 read -r OS_NAME ARCH_NAME <<<"$(detect_os_arch)"
 
-BUNDLE_NAME="wprs-${RESOLVED_VERSION}-${OS_NAME}-${ARCH_NAME}"
+BUNDLE_NAME="oxipress-${RESOLVED_VERSION}-${OS_NAME}-${ARCH_NAME}"
 TARBALL_NAME="${BUNDLE_NAME}.tar.gz"
 TARBALL_PATH="${OUT_DIR}/${TARBALL_NAME}"
 CHECKSUM_PATH="${TARBALL_PATH}.sha256"
 
 if [[ -z "${BINARY_PATH}" ]]; then
     if [[ -n "${TARGET}" ]]; then
-        BINARY_PATH="${REPO_ROOT}/target/${TARGET}/release/wprs"
+        BINARY_PATH="${REPO_ROOT}/target/${TARGET}/release/oxipress"
     else
-        BINARY_PATH="${REPO_ROOT}/target/release/wprs"
+        BINARY_PATH="${REPO_ROOT}/target/release/oxipress"
     fi
 fi
 
-BUILD_CMD=(cargo build --release --locked -p wprs --bin wprs)
+BUILD_CMD=(cargo build --release --locked -p oxipress --bin oxipress)
 if [[ -n "${TARGET}" ]]; then
     BUILD_CMD+=(--target "${TARGET}")
 fi
@@ -252,11 +252,11 @@ if [[ "${DRY_RUN}" -eq 1 ]]; then
         log "[dry-run] Would reuse binary: ${BINARY_PATH}"
     fi
     log "[dry-run] Would stage ${BUNDLE_NAME}/ containing:"
-    log "[dry-run]   bin/wprs"
+    log "[dry-run]   bin/oxipress"
     log "[dry-run]   assets/ (from ${REPO_ROOT}/assets, slim=${SLIM})"
-    log "[dry-run]   wprs.toml.example"
-    log "[dry-run]   deploy/wprs.toml.prod.example"
-    log "[dry-run]   deploy/wprs.service"
+    log "[dry-run]   oxipress.toml.example"
+    log "[dry-run]   deploy/oxipress.toml.prod.example"
+    log "[dry-run]   deploy/oxipress.service"
     log "[dry-run]   deploy/Caddyfile"
     log "[dry-run]   deploy/nginx.conf"
     log "[dry-run]   deploy/install.sh"
@@ -279,7 +279,7 @@ fi
 [[ -f "${BINARY_PATH}" ]] || die "Binary not found at ${BINARY_PATH}"
 [[ -d "${REPO_ROOT}/assets" ]] || die "Static assets directory not found at ${REPO_ROOT}/assets"
 
-STAGE_PARENT="$(mktemp -d "${TMPDIR:-/tmp}/wprs-dist.XXXXXX")"
+STAGE_PARENT="$(mktemp -d "${TMPDIR:-/tmp}/oxipress-dist.XXXXXX")"
 cleanup() {
     rm -rf "${STAGE_PARENT}"
 }
@@ -289,15 +289,15 @@ STAGE_DIR="${STAGE_PARENT}/${BUNDLE_NAME}"
 mkdir -p "${STAGE_DIR}/bin" "${STAGE_DIR}/assets" "${STAGE_DIR}/deploy"
 
 log "Staging binary..."
-cp "${BINARY_PATH}" "${STAGE_DIR}/bin/wprs"
-chmod 0755 "${STAGE_DIR}/bin/wprs"
+cp "${BINARY_PATH}" "${STAGE_DIR}/bin/oxipress"
+chmod 0755 "${STAGE_DIR}/bin/oxipress"
 
 if [[ "${NO_STRIP}" -eq 0 ]] && command -v strip >/dev/null 2>&1; then
     # Ignore strip failures when cross-compiling with a host strip binary.
-    if strip "${STAGE_DIR}/bin/wprs" 2>/dev/null; then
-        log "Stripped debug symbols from bin/wprs"
+    if strip "${STAGE_DIR}/bin/oxipress" 2>/dev/null; then
+        log "Stripped debug symbols from bin/oxipress"
     else
-        log "Skipped stripping bin/wprs (cross-target or already stripped)"
+        log "Skipped stripping bin/oxipress (cross-target or already stripped)"
     fi
 fi
 
@@ -320,9 +320,9 @@ if [[ "${SLIM}" -eq 1 ]]; then
 fi
 
 log "Staging config and deployment templates..."
-cp "${REPO_ROOT}/wprs.toml.example" "${STAGE_DIR}/wprs.toml.example"
-cp "${REPO_ROOT}/deploy/wprs.toml.prod.example" "${STAGE_DIR}/deploy/wprs.toml.prod.example"
-cp "${REPO_ROOT}/deploy/wprs.service" "${STAGE_DIR}/deploy/wprs.service"
+cp "${REPO_ROOT}/oxipress.toml.example" "${STAGE_DIR}/oxipress.toml.example"
+cp "${REPO_ROOT}/deploy/oxipress.toml.prod.example" "${STAGE_DIR}/deploy/oxipress.toml.prod.example"
+cp "${REPO_ROOT}/deploy/oxipress.service" "${STAGE_DIR}/deploy/oxipress.service"
 cp "${REPO_ROOT}/deploy/Caddyfile" "${STAGE_DIR}/deploy/Caddyfile"
 cp "${REPO_ROOT}/deploy/nginx.conf" "${STAGE_DIR}/deploy/nginx.conf"
 cp "${REPO_ROOT}/deploy/install.sh" "${STAGE_DIR}/deploy/install.sh"

@@ -1,0 +1,29 @@
+[package]
+name = "oxipress-admin-screens"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Leaf wp-admin screens and AJAX handlers extracted from oxipress-runtime for parallel compilation"
+
+[dependencies]
+oxipress-runtime = { path = "../oxipress-runtime" }
+oxipress-admin = { path = "../oxipress-admin" }
+oxipress-auth = { path = "../oxipress-auth" }
+oxipress-cache = { path = "../oxipress-cache" }
+oxipress-db = { path = "../oxipress-db", default-features = false }
+oxipress-feeds = { path = "../oxipress-feeds" }
+oxipress-formatting = { path = "../oxipress-formatting" }
+oxipress-hooks = { path = "../oxipress-hooks" }
+oxipress-media = { path = "../oxipress-media" }
+oxipress-model = { path = "../oxipress-model" }
+oxipress-options = { path = "../oxipress-options" }
+oxipress-php = { path = "../oxipress-php" }
+oxipress-query = { path = "../oxipress-query" }
+oxipress-rest = { path = "../oxipress-rest" }
+oxipress-scripts = { path = "../oxipress-scripts" }
+oxipress-sdk = { path = "../oxipress-sdk" }
+oxipress-theme = { path = "../oxipress-theme" }
+chrono = { version = "0.4", default-features = false, features = ["std"] }
+chrono-tz = "0.10"
+serde.workspace = true
+serde_json.workspace = true

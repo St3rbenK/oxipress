@@ -1,0 +1,20 @@
+[package]
+name = "oxipress-feeds"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+oxipress-php = { path = "../oxipress-php" }
+oxipress-db = { path = "../oxipress-db", default-features = false }
+oxipress-hooks = { path = "../oxipress-hooks" }
+oxipress-options = { path = "../oxipress-options" }
+oxipress-formatting = { path = "../oxipress-formatting" }
+oxipress-blocks = { path = "../oxipress-blocks" }
+oxipress-html = { path = "../oxipress-html" }
+oxipress-query = { path = "../oxipress-query" }
+oxipress-model = { path = "../oxipress-model" }
+oxipress-media = { path = "../oxipress-media" }
+oxipress-i18n = { path = "../oxipress-i18n" }
+chrono = { version = "0.4", default-features = false, features = ["std"] }
+chrono-tz = "0.10"
