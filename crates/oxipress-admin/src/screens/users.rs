@@ -629,7 +629,7 @@ fn help(ctx: &mut Ctx, admin: &mut Admin) -> Result<()> {
     admin
         .screen
         .add_help(("action-links".into(), "Available Actions".into(), actions));
-    admin.screen.set_help_sidebar("<p><strong>For more information:</strong></p><p><a href=\"https://oxipress.dev/\">Documentation on Managing Users</a></p><p><a href=\"https://oxipress.dev/\">Descriptions of Roles and Capabilities</a></p><p><a href=\"https://oxipress.dev/\">Support forums</a></p>".into());
+    admin.screen.set_help_sidebar("<p><strong>For more information:</strong></p><p><a href=\"https://oxipress.github.io/\">Documentation on Managing Users</a></p><p><a href=\"https://oxipress.github.io/\">Descriptions of Roles and Capabilities</a></p><p><a href=\"https://oxipress.github.io/\">Support forums</a></p>".into());
     Ok(())
 }
 

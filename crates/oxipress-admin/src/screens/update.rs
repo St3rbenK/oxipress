@@ -10,7 +10,7 @@ use crate::Ctx;
 use oxipress_feeds::Response;
 use oxipress_php::{Key, Value};
 
-const API_FAILED: &str = "An unexpected error occurred. Something may be wrong with Oxipress or this server&#8217;s configuration. If you continue to have problems, please try the <a href=\"https://oxipress.dev/\">support forums</a>.";
+const API_FAILED: &str = "An unexpected error occurred. Something may be wrong with Oxipress or this server&#8217;s configuration. If you continue to have problems, please try the <a href=\"https://oxipress.github.io/\">support forums</a>.";
 
 fn text(value: Option<Value>) -> Result<Vec<u8>> {
     match value {

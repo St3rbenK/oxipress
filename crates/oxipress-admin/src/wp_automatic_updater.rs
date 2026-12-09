@@ -732,7 +732,7 @@ impl WpAutomaticUpdater {
                 "\n\nThe Oxipress team is willing to help you. Forward this email to {support_email} and the team will work with you to make sure your site is working."
             ));
         } else {
-            body.push_str("\n\nIf you experience any issues or need support, check the Oxipress documentation at https://oxipress.dev/");
+            body.push_str("\n\nIf you experience any issues or need support, check the Oxipress documentation at https://oxipress.github.io/");
         }
 
         if email_type != "success" || newer_version_available {
@@ -1070,7 +1070,7 @@ impl WpAutomaticUpdater {
             body.push("\n".into());
         }
 
-        body.push("If you experience any issues or need support, check the Oxipress documentation at https://oxipress.dev/.".into());
+        body.push("If you experience any issues or need support, check the Oxipress documentation at https://oxipress.github.io/.".into());
         body.push("https://wordpress.org/support/forums/".into());
         body.push("\nThe Oxipress Team".into());
 
@@ -1207,7 +1207,7 @@ impl WpAutomaticUpdater {
 
         let subject = if failures > 0 {
             body.push(
-                "BETA TESTING?\n=============\n\nThis debugging email is sent when you are using a development version of Oxipress.\n\nIf you think these failures might be due to a bug in Oxipress, please report it at https://oxipress.dev/.\n\nThanks! -- The Oxipress Team"
+                "BETA TESTING?\n=============\n\nThis debugging email is sent when you are using a development version of Oxipress.\n\nIf you think these failures might be due to a bug in Oxipress, please report it at https://oxipress.github.io/.\n\nThanks! -- The Oxipress Team"
                     .to_owned(),
             );
             body.push(String::new());

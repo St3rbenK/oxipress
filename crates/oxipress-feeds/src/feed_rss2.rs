@@ -869,14 +869,14 @@ pub fn the_generator_of<C: FeedContext>(ctx: &mut C, kind: &str) -> Result<Vec<u
     let generator = match kind {
         "rss2" => {
             let version = get_bloginfo_rss(ctx, "version")?;
-            let url = sanitize(ctx, [b"https://oxipress.dev/?v=".as_slice(), &version].concat())?;
+            let url = sanitize(ctx, [b"https://oxipress.github.io/?v=".as_slice(), &version].concat())?;
             [b"<generator>".as_slice(), &url, b"</generator>"].concat()
         }
         "atom" => {
             let version = get_bloginfo_rss(ctx, "version")?;
             let version = esc_attr(ctx, &version)?;
             [
-                b"<generator uri=\"https://oxipress.dev/\" version=\"".as_slice(),
+                b"<generator uri=\"https://oxipress.github.io/\" version=\"".as_slice(),
                 &version,
                 b"\">Oxipress</generator>",
             ]
@@ -884,7 +884,7 @@ pub fn the_generator_of<C: FeedContext>(ctx: &mut C, kind: &str) -> Result<Vec<u
         }
         "rdf" => {
             let version = get_bloginfo_rss(ctx, "version")?;
-            let url = sanitize(ctx, [b"https://oxipress.dev/?v=".as_slice(), &version].concat())?;
+            let url = sanitize(ctx, [b"https://oxipress.github.io/?v=".as_slice(), &version].concat())?;
             [
                 b"<admin:generatorAgent rdf:resource=\"".as_slice(),
                 &url,

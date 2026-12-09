@@ -368,7 +368,7 @@ pub(crate) fn prepare(
         "Attachment Details".into(),
         "<p>Clicking an item will display an Attachment Details dialog, which allows you to preview media and make quick edits. Any changes you make to the attachment details will be automatically saved.</p><p>Use the buttons at the top of the dialog, or <code>alt</code>/<code>option</code> plus the left or right arrow keys on your keyboard, to navigate between media items quickly.</p><p>You can also delete individual items and access the extended edit screen from the details dialog.</p>".into(),
     ));
-    admin.screen.set_help_sidebar("<p><strong>For more information:</strong></p><p><a href=\"https://oxipress.dev/\">Documentation on Media Library</a></p><p><a href=\"https://oxipress.dev/\">Support forums</a></p>".into());
+    admin.screen.set_help_sidebar("<p><strong>For more information:</strong></p><p><a href=\"https://oxipress.github.io/\">Documentation on Media Library</a></p><p><a href=\"https://oxipress.github.io/\">Support forums</a></p>".into());
     admin.title = "Media Library".into();
     admin.parent_file = "upload.php".into();
     Ok(Ok(Mode::Grid(message)))

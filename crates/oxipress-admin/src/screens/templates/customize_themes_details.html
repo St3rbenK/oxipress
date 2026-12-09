@@ -46,9 +46,9 @@
 								<h3 class="notice-title">Update Incompatible</h3>
 								<p>
 									<# if ( ! data.updateResponse.compatibleWP && ! data.updateResponse.compatiblePHP ) { #>
-										There is a new version of {{{ data.name }}} available, but it does not work with your versions of Oxipress and PHP. <a href="{UPDATE_CORE_URL}">Please update Oxipress</a>, and then <a href="https://oxipress.dev/">learn more about updating PHP</a>.									<# } else if ( ! data.updateResponse.compatibleWP ) { #>
+										There is a new version of {{{ data.name }}} available, but it does not work with your versions of Oxipress and PHP. <a href="{UPDATE_CORE_URL}">Please update Oxipress</a>, and then <a href="https://oxipress.github.io/">learn more about updating PHP</a>.									<# } else if ( ! data.updateResponse.compatibleWP ) { #>
 										There is a new version of {{{ data.name }}} available, but it does not work with your version of Oxipress. <a href="{UPDATE_CORE_URL}">Please update Oxipress</a>.									<# } else if ( ! data.updateResponse.compatiblePHP ) { #>
-										There is a new version of {{{ data.name }}} available, but it does not work with your version of PHP. <a href="https://oxipress.dev/">Learn more about updating PHP</a>.									<# } #>
+										There is a new version of {{{ data.name }}} available, but it does not work with your version of PHP. <a href="https://oxipress.github.io/">Learn more about updating PHP</a>.									<# } #>
 								</p>
 							</div>
 						<# } #>
@@ -62,9 +62,9 @@
 					<# if ( ! data.compatibleWP || ! data.compatiblePHP ) { #>
 						<div class="notice notice-error notice-alt notice-large"><p>
 							<# if ( ! data.compatibleWP && ! data.compatiblePHP ) { #>
-								This theme does not work with your versions of Oxipress and PHP. <a href="{UPDATE_CORE_URL}">Please update Oxipress</a>, and then <a href="https://oxipress.dev/">learn more about updating PHP</a>.							<# } else if ( ! data.compatibleWP ) { #>
+								This theme does not work with your versions of Oxipress and PHP. <a href="{UPDATE_CORE_URL}">Please update Oxipress</a>, and then <a href="https://oxipress.github.io/">learn more about updating PHP</a>.							<# } else if ( ! data.compatibleWP ) { #>
 								This theme does not work with your version of Oxipress. <a href="{UPDATE_CORE_URL}">Please update Oxipress</a>.							<# } else if ( ! data.compatiblePHP ) { #>
-								This theme does not work with your version of PHP. <a href="https://oxipress.dev/">Learn more about updating PHP</a>.							<# } #>
+								This theme does not work with your version of PHP. <a href="https://oxipress.github.io/">Learn more about updating PHP</a>.							<# } #>
 						</p></div>
 					<# } else if ( ! data.active && data.blockTheme ) { #>
 						<div class="notice notice-error notice-alt notice-large"><p>

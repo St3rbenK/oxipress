@@ -3118,7 +3118,7 @@ pub fn serve(ctx: &mut Ctx, query: &str) -> Result<Response> {
     // WP_Site_Health::get_instance().
     maybe_create_scheduled_event(ctx)?;
     admin.screen.add_help(("overview".into(), "Overview".into(), "<p>This screen allows you to obtain a health diagnosis of your site, and displays an overall rating of the status of your installation.</p><p>In the Status tab, you can see critical information about your Oxipress configuration, along with anything else that requires your attention.</p><p>In the Info tab, you will find all the details about the configuration of your Oxipress site, server, and database. There is also an export feature that allows you to copy all of the information about your site to the clipboard, to help solve problems on your site when obtaining support.</p>".into()));
-    admin.screen.set_help_sidebar("<p><strong>For more information:</strong></p><p><a href=\"https://oxipress.dev/\">Documentation on Site Health tool</a></p>".into());
+    admin.screen.set_help_sidebar("<p><strong>For more information:</strong></p><p><a href=\"https://oxipress.github.io/\">Documentation on Site Health tool</a></p>".into());
     // check_wp_version_check_exists(): core hooks wp_version_check.
     if get_text(&request, "health-check-test-wp_version_check").is_some()
         && admin.can(ctx, "update_core")?

@@ -91,7 +91,7 @@ pub fn get_the_generator<C: ThemeContext>(
             let version = oxipress_feeds::rss2::get_bloginfo_rss(ctx, "version")?;
             let version = esc_attr(ctx, &version)?;
             [
-                b"<generator uri=\"https://oxipress.dev/\" version=\"".as_slice(),
+                b"<generator uri=\"https://oxipress.github.io/\" version=\"".as_slice(),
                 &version,
                 b"\">Oxipress</generator>",
             ]
@@ -99,7 +99,7 @@ pub fn get_the_generator<C: ThemeContext>(
         }
         "rss2" | "rdf" => {
             let version = oxipress_feeds::rss2::get_bloginfo_rss(ctx, "version")?;
-            let url = sanitize(ctx, [b"https://oxipress.dev/?v=".as_slice(), &version].concat())?;
+            let url = sanitize(ctx, [b"https://oxipress.github.io/?v=".as_slice(), &version].concat())?;
             if kind == "rss2" {
                 [b"<generator>".as_slice(), &url, b"</generator>"].concat()
             } else {

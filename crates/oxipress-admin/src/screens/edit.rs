@@ -722,7 +722,7 @@ pub fn prepare(
                 .screen
                 .add_help((id.into(), title.into(), content.into()));
         }
-        admin.screen.set_help_sidebar("<p><strong>For more information:</strong></p><p><a href=\"https://oxipress.dev/\">Documentation on Managing Pages</a></p><p><a href=\"https://oxipress.dev/\">Support forums</a></p>".into());
+        admin.screen.set_help_sidebar("<p><strong>For more information:</strong></p><p><a href=\"https://oxipress.github.io/\">Documentation on Managing Pages</a></p><p><a href=\"https://oxipress.github.io/\">Support forums</a></p>".into());
     } else {
         admin.title = "Posts".into();
         if post_type == "post" {
@@ -737,7 +737,7 @@ pub fn prepare(
                 .screen
                 .add_help((id.into(), title.into(), content.into()));
         }
-        admin.screen.set_help_sidebar("<p><strong>For more information:</strong></p><p><a href=\"https://oxipress.dev/\">Documentation on Managing Posts</a></p><p><a href=\"https://oxipress.dev/\">Support forums</a></p>".into());
+        admin.screen.set_help_sidebar("<p><strong>For more information:</strong></p><p><a href=\"https://oxipress.github.io/\">Documentation on Managing Posts</a></p><p><a href=\"https://oxipress.github.io/\">Support forums</a></p>".into());
     }
     let (plural, filter) = match post_type.as_str() {
         "page" => ("Pages", "Filter pages list"),

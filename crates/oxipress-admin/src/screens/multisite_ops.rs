@@ -493,7 +493,7 @@ pub fn wp_install_defaults(
          (comment_post_ID, comment_author, comment_author_email, comment_author_url, \
           comment_author_IP, comment_date, comment_date_gmt, comment_content, comment_karma, \
           comment_approved, comment_agent, comment_type, comment_parent, user_id) \
-         VALUES (1, 'A Oxipress Commenter', 'commenter@oxipress.example', 'https://oxipress.dev/', \
+         VALUES (1, 'A Oxipress Commenter', 'commenter@oxipress.example', 'https://oxipress.github.io/', \
           '', NOW(), UTC_TIMESTAMP(), 'Hi, this is a comment.', 0, '1', '', 'comment', 0, 0)"
     ))
     .map_err(|e| e.to_string())?;

@@ -606,9 +606,9 @@ fn help(admin: &mut Admin, policy_guide: &str, k: Kind) {
     admin.screen.add_help((
         "plugin-data".into(),
         "Plugin Data".into(),
-        format!("<p>Many plugins may collect or store personal data either in the Oxipress database or remotely. Any Export Personal Data request should include data from plugins as well.</p><p>If you are not sure, check the plugin documentation or contact the plugin author to see if the plugin collects data and if it supports the Data Exporter tool. This information may be available in the <a href=\"{policy_guide}\">Privacy Policy Guide</a>.</p><p>If you are a plugin author, you can learn more about <a href=\"https://oxipress.dev/\">how to add the Personal Data Exporter to a plugin</a>.</p>"),
+        format!("<p>Many plugins may collect or store personal data either in the Oxipress database or remotely. Any Export Personal Data request should include data from plugins as well.</p><p>If you are not sure, check the plugin documentation or contact the plugin author to see if the plugin collects data and if it supports the Data Exporter tool. This information may be available in the <a href=\"{policy_guide}\">Privacy Policy Guide</a>.</p><p>If you are a plugin author, you can learn more about <a href=\"https://oxipress.github.io/\">how to add the Personal Data Exporter to a plugin</a>.</p>"),
     ));
-    admin.screen.set_help_sidebar("<p><strong>For more information:</strong></p><p><a href=\"https://oxipress.dev/\">Documentation on Export Personal Data</a></p><p><a href=\"https://oxipress.dev/\">Support forums</a></p>".into());
+    admin.screen.set_help_sidebar("<p><strong>For more information:</strong></p><p><a href=\"https://oxipress.github.io/\">Documentation on Export Personal Data</a></p><p><a href=\"https://oxipress.github.io/\">Support forums</a></p>".into());
 }
 
 fn help_erase(admin: &mut Admin, policy_guide: &str) {
@@ -625,9 +625,9 @@ fn help_erase(admin: &mut Admin, policy_guide: &str) {
     admin.screen.add_help((
         "plugin-data".into(),
         "Plugin Data".into(),
-        format!("<p>Many plugins may collect or store personal data either in the Oxipress database or remotely. Any Erase Personal Data request should delete data from plugins as well.</p><p>If you are not sure, check the plugin documentation or contact the plugin author to see if the plugin collects data and if it supports the Data Eraser tool. This information may be available in the <a href=\"{policy_guide}\">Privacy Policy Guide</a>.</p><p>If you are a plugin author, you can learn more about <a href=\"https://oxipress.dev/\">how to add the Personal Data Eraser to a plugin</a>.</p>"),
+        format!("<p>Many plugins may collect or store personal data either in the Oxipress database or remotely. Any Erase Personal Data request should delete data from plugins as well.</p><p>If you are not sure, check the plugin documentation or contact the plugin author to see if the plugin collects data and if it supports the Data Eraser tool. This information may be available in the <a href=\"{policy_guide}\">Privacy Policy Guide</a>.</p><p>If you are a plugin author, you can learn more about <a href=\"https://oxipress.github.io/\">how to add the Personal Data Eraser to a plugin</a>.</p>"),
     ));
-    admin.screen.set_help_sidebar("<p><strong>For more information:</strong></p><p><a href=\"https://oxipress.dev/\">Documentation on Erase Personal Data</a></p><p><a href=\"https://oxipress.dev/\">Support forums</a></p>".into());
+    admin.screen.set_help_sidebar("<p><strong>For more information:</strong></p><p><a href=\"https://oxipress.github.io/\">Documentation on Erase Personal Data</a></p><p><a href=\"https://oxipress.github.io/\">Support forums</a></p>".into());
 }
 
 /// The export requests (prepare_items without search, sorting, filters or

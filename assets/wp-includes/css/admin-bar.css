@@ -1196,8 +1196,8 @@ html:lang(he-il) .rtl #wpadminbar * {
   width: 20px;
   height: 20px;
   background-color: currentColor;
-  -webkit-mask: url(/wp-includes/images/oxipress-icon.svg) no-repeat center / 18px 18px;
-  mask: url(/wp-includes/images/oxipress-icon.svg) no-repeat center / 18px 18px;
+  -webkit-mask: url(/wp-includes/images/oxipress-icon.svg) no-repeat center / 20px 20px;
+  mask: url(/wp-includes/images/oxipress-icon.svg) no-repeat center / 20px 20px;
   top: 2px;
 }
 #wpadminbar .quicklinks li div.blavatar:before {

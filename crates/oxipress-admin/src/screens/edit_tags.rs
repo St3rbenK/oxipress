@@ -876,7 +876,7 @@ fn help(admin: &mut Admin, tax: &Tax) {
             "Overview".into(),
             "<p>You can create groups of links by using Link Categories. Link Category names must be unique and Link Categories are separate from the categories you use for posts.</p><p>You can delete Link Categories in the Bulk Action pull-down, but that action does not delete the links within the category. Instead, it moves them to the default Link Category.</p>".into(),
         ));
-        admin.screen.set_help_sidebar("<p><strong>For more information:</strong></p><p><a href=\"https://oxipress.dev/\">Documentation on Link Categories</a></p><p><a href=\"https://oxipress.dev/\">Support forums</a></p>".into());
+        admin.screen.set_help_sidebar("<p><strong>For more information:</strong></p><p><a href=\"https://oxipress.github.io/\">Documentation on Link Categories</a></p><p><a href=\"https://oxipress.github.io/\">Support forums</a></p>".into());
         return;
     }
     if !matches!(tax.name, "category" | "post_tag") {
@@ -914,12 +914,12 @@ fn help(admin: &mut Admin, tax: &Tax) {
         adding,
     ));
     let docs = if category {
-        "<a href=\"https://oxipress.dev/\">Documentation on Categories</a>"
+        "<a href=\"https://oxipress.github.io/\">Documentation on Categories</a>"
     } else {
-        "<a href=\"https://oxipress.dev/\">Documentation on Tags</a>"
+        "<a href=\"https://oxipress.github.io/\">Documentation on Tags</a>"
     };
     admin.screen.set_help_sidebar(format!(
-        "<p><strong>For more information:</strong></p><p>{docs}</p><p><a href=\"https://oxipress.dev/\">Support forums</a></p>"
+        "<p><strong>For more information:</strong></p><p>{docs}</p><p><a href=\"https://oxipress.github.io/\">Support forums</a></p>"
     ));
 }
 

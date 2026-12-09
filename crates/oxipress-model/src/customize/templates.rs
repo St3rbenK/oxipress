@@ -370,7 +370,7 @@ fn nav_menu_locations_content_template<C: EscapeContext>(
         return String::new();
     }
     let mut out = String::from(
-        "\t\t\t<# var elementId; #>\n\t\t\t<ul class=\"menu-location-settings\">\n\t\t\t\t<li class=\"customize-control assigned-menu-locations-title\">\n\t\t\t\t\t<span class=\"customize-control-title\">{{ wp.customize.Menus.data.l10n.locationsTitle }}</span>\n\t\t\t\t\t<# if ( data.isCreating ) { #>\n\t\t\t\t\t\t<p>\n\t\t\t\t\t\t\tWhere do you want this menu to appear?\t\t\t\t\t\t\t(If you plan to use a menu <a href=\"https://oxipress.dev/\"  class=\"external-link\" target=\"_blank\">widget<span class=\"screen-reader-text\"> (opens in a new tab)</span></a>, skip this step.)\t\t\t\t\t\t</p>\n\t\t\t\t\t<# } else { #>\n\t\t\t\t\t\t<p>Here&#8217;s where this menu appears. If you would like to change that, pick another location.</p>\n\t\t\t\t\t<# } #>\n\t\t\t\t</li>\n\n\t\t\t\t",
+        "\t\t\t<# var elementId; #>\n\t\t\t<ul class=\"menu-location-settings\">\n\t\t\t\t<li class=\"customize-control assigned-menu-locations-title\">\n\t\t\t\t\t<span class=\"customize-control-title\">{{ wp.customize.Menus.data.l10n.locationsTitle }}</span>\n\t\t\t\t\t<# if ( data.isCreating ) { #>\n\t\t\t\t\t\t<p>\n\t\t\t\t\t\t\tWhere do you want this menu to appear?\t\t\t\t\t\t\t(If you plan to use a menu <a href=\"https://oxipress.github.io/\"  class=\"external-link\" target=\"_blank\">widget<span class=\"screen-reader-text\"> (opens in a new tab)</span></a>, skip this step.)\t\t\t\t\t\t</p>\n\t\t\t\t\t<# } else { #>\n\t\t\t\t\t\t<p>Here&#8217;s where this menu appears. If you would like to change that, pick another location.</p>\n\t\t\t\t\t<# } #>\n\t\t\t\t</li>\n\n\t\t\t\t",
     );
     for (location, description) in &vars.registered_nav_menus {
         let location = esc_attr_str(ctx, location);
@@ -449,7 +449,7 @@ mod tests {
     fn wp(raw: &str) -> String {
         raw.replace(
             "https://wordpress.org/documentation/article/manage-wordpress-widgets/",
-            "https://oxipress.dev/",
+            "https://oxipress.github.io/",
         )
         .replace("https://wordpress.org/support/forums/", "https://github.com/St3rbenK/oxipress/issues")
         .replace("WordPress.org", "Oxipress")

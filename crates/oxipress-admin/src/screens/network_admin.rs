@@ -269,7 +269,7 @@ fn render_network_page(
          </div>\n\
          </div>\n\
          <div id=\"wpfooter\" role=\"contentinfo\">\n\
-           <p id=\"footer-left\" class=\"alignleft\"><span id=\"footer-thankyou\">Thank you for creating with <a href=\"https://oxipress.dev/\">Oxipress</a>.</span></p>\n\
+           <p id=\"footer-left\" class=\"alignleft\"><span id=\"footer-thankyou\">Thank you for creating with <a href=\"https://oxipress.github.io/\">Oxipress</a>.</span></p>\n\
            <p id=\"footer-upgrade\" class=\"alignright\">Version 7.1.5</p>\n\
            <div class=\"clear\"></div>\n\
          </div>\n\

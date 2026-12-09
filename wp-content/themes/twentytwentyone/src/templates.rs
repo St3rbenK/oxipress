@@ -189,7 +189,7 @@ fn footer<C: ThemeContext + 'static>(ctx: &mut C, _: &PhpArray) -> Result<(), Th
     general::the_privacy_policy_link(ctx, "<div class=\"privacy-policy\">", "</div>")?;
     echo(
         ctx,
-        "\n\t\t\t<div class=\"powered-by\">\n\t\t\t\tProudly powered by <a href=\"https://oxipress.dev/\">Oxipress</a>.\t\t\t</div><!-- .powered-by -->\n\n\t\t</div><!-- .site-info -->\n\t</footer><!-- #colophon -->\n\n</div><!-- #page -->\n\n",
+        "\n\t\t\t<div class=\"powered-by\">\n\t\t\t\tProudly powered by <a href=\"https://oxipress.github.io/\">Oxipress</a>.\t\t\t</div><!-- .powered-by -->\n\n\t\t</div><!-- .site-info -->\n\t</footer><!-- #colophon -->\n\n</div><!-- #page -->\n\n",
     );
     head::wp_footer(ctx)?;
     echo(ctx, "\n</body>\n</html>\n");

@@ -442,7 +442,7 @@ const PROFILE_HELP: &str = "<p>Your profile contains information about you (your
 
 pub fn user_help_sidebar(_article: &str, label: &str) -> String {
     format!(
-        "<p><strong>For more information:</strong></p><p><a href=\"https://oxipress.dev/\">{label}</a></p><p><a href=\"https://oxipress.dev/\">Support forums</a></p>"
+        "<p><strong>For more information:</strong></p><p><a href=\"https://oxipress.github.io/\">{label}</a></p><p><a href=\"https://oxipress.github.io/\">Support forums</a></p>"
     )
 }
 
@@ -693,7 +693,7 @@ pub fn render(ctx: &mut Ctx, admin: &mut Admin, profile: &Profile) -> Result<Str
     out.push_str("\t\t\t\t\t\t</td>\n\t\t\t\t\t</tr>\n\t\t\t\t\t\n\t\t\t\t\t");
     if !(own && !user_can_edit) {
         let value = user.edit(ctx, "comment_shortcuts")?;
-        out.push_str(&format!("\t\t\t\t\t<tr class=\"user-comment-shortcuts-wrap\">\n\t\t\t\t\t\t<th scope=\"row\">Keyboard Shortcuts</th>\n\t\t\t\t\t\t<td>\n\t\t\t\t\t\t\t<label for=\"comment_shortcuts\">\n\t\t\t\t\t\t\t\t<input type=\"checkbox\" name=\"comment_shortcuts\" id=\"comment_shortcuts\" value=\"true\" {} />\n\t\t\t\t\t\t\t\tEnable keyboard shortcuts for comment moderation.\t\t\t\t\t\t\t</label>\n\t\t\t\t\t\t\t<a href=\"https://oxipress.dev/\">Documentation on Keyboard Shortcuts</a>\t\t\t\t\t\t</td>\n\t\t\t\t\t</tr>\n\t\t\t\t\t", checked(b"true", value.as_bytes())));
+        out.push_str(&format!("\t\t\t\t\t<tr class=\"user-comment-shortcuts-wrap\">\n\t\t\t\t\t\t<th scope=\"row\">Keyboard Shortcuts</th>\n\t\t\t\t\t\t<td>\n\t\t\t\t\t\t\t<label for=\"comment_shortcuts\">\n\t\t\t\t\t\t\t\t<input type=\"checkbox\" name=\"comment_shortcuts\" id=\"comment_shortcuts\" value=\"true\" {} />\n\t\t\t\t\t\t\t\tEnable keyboard shortcuts for comment moderation.\t\t\t\t\t\t\t</label>\n\t\t\t\t\t\t\t<a href=\"https://oxipress.github.io/\">Documentation on Keyboard Shortcuts</a>\t\t\t\t\t\t</td>\n\t\t\t\t\t</tr>\n\t\t\t\t\t", checked(b"true", value.as_bytes())));
     }
     // _get_admin_bar_pref( 'front', $user_id ).
     let front = match user_option(ctx, user_id, "show_admin_bar_front")? {
@@ -855,7 +855,7 @@ pub fn render(ctx: &mut Ctx, admin: &mut Admin, profile: &Profile) -> Result<Str
         out.push_str(&section);
         templates
     } else {
-        out.push_str("\t\t\t\t\t\t</table>\n\n\t\t\t\t\t\t\t\t\t\t\t<div class=\"application-passwords hide-if-no-js\" id=\"application-passwords-section\">\n\t\t\t\t\t\t\t<h2>Application Passwords</h2>\n\t\t\t\t\t\t\t<p>Application passwords allow authentication via non-interactive systems, such as XML-RPC or the REST API, without providing your actual password. Application passwords can be easily revoked. They cannot be used for traditional logins to your website.</p>\n\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t<p>The application password feature requires HTTPS, which is not enabled on this site.</p>\n\t\t\t\t\t\t\t\t<p>\n\t\t\t\t\t\t\t\t\tIf this is a development website, you can <a href=\"https://oxipress.dev/\">set the environment type accordingly</a> to enable application passwords.\t\t\t\t\t\t\t\t</p>\n\t\t\t\t\t\t\t\t\t\t\t\t\t</div>\n\t\t\t\t\t\n\t\t\t\t\t\n\t\t\t\t\t\n\t\t\t\t");
+        out.push_str("\t\t\t\t\t\t</table>\n\n\t\t\t\t\t\t\t\t\t\t\t<div class=\"application-passwords hide-if-no-js\" id=\"application-passwords-section\">\n\t\t\t\t\t\t\t<h2>Application Passwords</h2>\n\t\t\t\t\t\t\t<p>Application passwords allow authentication via non-interactive systems, such as XML-RPC or the REST API, without providing your actual password. Application passwords can be easily revoked. They cannot be used for traditional logins to your website.</p>\n\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t<p>The application password feature requires HTTPS, which is not enabled on this site.</p>\n\t\t\t\t\t\t\t\t<p>\n\t\t\t\t\t\t\t\t\tIf this is a development website, you can <a href=\"https://oxipress.github.io/\">set the environment type accordingly</a> to enable application passwords.\t\t\t\t\t\t\t\t</p>\n\t\t\t\t\t\t\t\t\t\t\t\t\t</div>\n\t\t\t\t\t\n\t\t\t\t\t\n\t\t\t\t\t\n\t\t\t\t");
         String::new()
     };
     // Additional Capabilities: capabilities that are not registered roles.

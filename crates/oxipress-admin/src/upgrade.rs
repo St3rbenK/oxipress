@@ -300,7 +300,7 @@ pub fn wp_new_blog_notification<C: SiteInstallContext>(
         password,
         b"\nLog in here: ",
         &login_url,
-        b"\n\nWe hope you enjoy your new site. Thanks!\n\n--The Oxipress Team\nhttps://oxipress.dev/\n",
+        b"\n\nWe hope you enjoy your new site. Thanks!\n\n--The Oxipress Team\nhttps://oxipress.github.io/\n",
     ]
     .concat();
     let mut installed_email = PhpArray::new();
@@ -539,7 +539,7 @@ fn install_defaults<C: SiteInstallContext>(
                 "comment_author_email",
                 Field::text("wapuu@wordpress.example"),
             ),
-            ("comment_author_url", Field::text("https://oxipress.dev/")),
+            ("comment_author_url", Field::text("https://oxipress.github.io/")),
             ("comment_date", Field::text(&now.0)),
             ("comment_date_gmt", Field::text(&now.1)),
             ("comment_content", Field::text(FIRST_COMMENT)),

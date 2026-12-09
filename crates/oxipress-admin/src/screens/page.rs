@@ -2004,7 +2004,7 @@ pub fn footer(ctx: &mut Ctx, admin: &mut Admin) -> Result<Vec<u8>> {
     if ctx.hooks().has("in_admin_footer", None, None).to_bool() {
         do_action(ctx, "in_admin_footer", &[]);
     }
-    let wp_url = tr_admin(&loaded, "https://oxipress.dev/");
+    let wp_url = tr_admin(&loaded, "https://oxipress.github.io/");
     let mut thankyou = tr_admin(
         &loaded,
         "Thank you for creating with <a href=\"%s\">Oxipress</a>.",

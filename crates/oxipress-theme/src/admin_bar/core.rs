@@ -439,8 +439,8 @@ fn wp_logo(admin: &str) -> Item {
         "wp-logo-external",
         "ab-sub-secondary ab-submenu",
         vec![
-            Item::new("wporg", "oxipress.dev", "https://oxipress.dev/"),
-            Item::new("documentation", "Documentation", "https://oxipress.dev/"),
+            Item::new("wporg", "oxipress.github.io", "https://oxipress.github.io/"),
+            Item::new("documentation", "Documentation", "https://oxipress.github.io/"),
             Item::new(
                 "support-forums",
                 "GitHub",

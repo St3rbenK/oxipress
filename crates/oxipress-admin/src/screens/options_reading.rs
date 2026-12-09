@@ -25,14 +25,14 @@ pub(crate) fn reading_prepare(
     admin.screen.add_help((
         "overview".into(),
         "Overview".into(),
-        "<p>This screen contains the settings that affect the display of your content.</p><p>You can choose what&#8217;s displayed on the homepage of your site. It can be posts in reverse chronological order (classic blog), or a fixed/static page. To set a static homepage, you first need to create two <a href=\"post-new.php?post_type=page\">Pages</a>. One will become the homepage, and the other will be where your posts are displayed.</p><p>You can also control the display of your content in RSS feeds, including the maximum number of posts to display and whether to show full text or an excerpt. <a href=\"https://oxipress.dev/\">Learn more about feeds</a>.</p><p>You must click the Save Changes button at the bottom of the screen for new settings to take effect.</p>".into(),
+        "<p>This screen contains the settings that affect the display of your content.</p><p>You can choose what&#8217;s displayed on the homepage of your site. It can be posts in reverse chronological order (classic blog), or a fixed/static page. To set a static homepage, you first need to create two <a href=\"post-new.php?post_type=page\">Pages</a>. One will become the homepage, and the other will be where your posts are displayed.</p><p>You can also control the display of your content in RSS feeds, including the maximum number of posts to display and whether to show full text or an excerpt. <a href=\"https://oxipress.github.io/\">Learn more about feeds</a>.</p><p>You must click the Save Changes button at the bottom of the screen for new settings to take effect.</p>".into(),
     ));
     admin.screen.add_help((
         "site-visibility".into(),
         "Search engine visibility".into(),
         "<p>You can choose whether or not your site will be crawled by robots, ping services, and spiders. If you want those services to ignore your site, click the checkbox next to &#8220;Discourage search engines from indexing this site&#8221; and click the Save Changes button at the bottom of the screen.</p><p>Note that even when set to discourage search engines, your site is still visible on the web and not all search engines adhere to this directive.</p><p>When this setting is in effect, a reminder is shown in the At a Glance box of the Dashboard that says, &#8220;Search engines discouraged&#8221;, to remind you that you have directed search engines to not crawl your site.</p>".into(),
     ));
-    admin.screen.set_help_sidebar("<p><strong>For more information:</strong></p><p><a href=\"https://oxipress.dev/\">Documentation on Reading Settings</a></p><p><a href=\"https://oxipress.dev/\">Support forums</a></p>".into());
+    admin.screen.set_help_sidebar("<p><strong>For more information:</strong></p><p><a href=\"https://oxipress.github.io/\">Documentation on Reading Settings</a></p><p><a href=\"https://oxipress.github.io/\">Support forums</a></p>".into());
     Ok(Ok(()))
 }
 
@@ -155,7 +155,7 @@ pub(crate) fn reading_render(ctx: &mut Ctx) -> Result<String> {
     out.push_str(&format!("<tr>\n<th scope=\"row\"><label for=\"posts_per_page\">Number of recent posts shown on archive pages</label></th>\n<td>\n<input name=\"posts_per_page\" type=\"number\" step=\"1\" min=\"1\" id=\"posts_per_page\" value=\"{}\" class=\"small-text\" />\n</td>\n</tr>\n", value(ctx, "posts_per_page")?));
     out.push_str(&format!("<tr>\n<th scope=\"row\"><label for=\"posts_per_rss\">Number of recent items shown in syndication feeds</label></th>\n<td><input name=\"posts_per_rss\" type=\"number\" step=\"1\" min=\"1\" id=\"posts_per_rss\" value=\"{}\" class=\"small-text\" /></td>\n</tr>\n\n", value(ctx, "posts_per_rss")?));
     let excerpt = option(ctx, "rss_use_excerpt")?;
-    out.push_str(&format!("<tr>\n<th scope=\"row\">For each post in a feed, include </th>\n<td><fieldset>\n\t<legend class=\"screen-reader-text\"><span>For each post in a feed, include</span></legend>\n\t<p>\n\t\t<label><input name=\"rss_use_excerpt\" type=\"radio\" value=\"0\" {}\t/> Full text</label><br />\n\t\t<label><input name=\"rss_use_excerpt\" type=\"radio\" value=\"1\" {} /> Excerpt</label>\n\t</p>\n\t<p class=\"description\">\n\t\tYour theme determines how content is displayed in browsers. <a href=\"https://oxipress.dev/\">Learn more about feeds</a>.\t</p>\n</fieldset></td>\n</tr>\n\n", checked("0", &excerpt), checked("1", &excerpt)));
+    out.push_str(&format!("<tr>\n<th scope=\"row\">For each post in a feed, include </th>\n<td><fieldset>\n\t<legend class=\"screen-reader-text\"><span>For each post in a feed, include</span></legend>\n\t<p>\n\t\t<label><input name=\"rss_use_excerpt\" type=\"radio\" value=\"0\" {}\t/> Full text</label><br />\n\t\t<label><input name=\"rss_use_excerpt\" type=\"radio\" value=\"1\" {} /> Excerpt</label>\n\t</p>\n\t<p class=\"description\">\n\t\tYour theme determines how content is displayed in browsers. <a href=\"https://oxipress.github.io/\">Learn more about feeds</a>.\t</p>\n</fieldset></td>\n</tr>\n\n", checked("0", &excerpt), checked("1", &excerpt)));
     let public = option(ctx, "blog_public")?;
     out.push_str(&format!("<tr class=\"option-site-visibility\">\n<th scope=\"row\">Search engine visibility </th>\n<td><fieldset>\n\t<legend class=\"screen-reader-text\"><span>Search engine visibility</span></legend>\n\t<label for=\"blog_public\"><input name=\"blog_public\" type=\"checkbox\" id=\"blog_public\" value=\"0\" {} />\n\tDiscourage search engines from indexing this site</label>\n\t<p class=\"description\">It is up to search engines to honor this request.</p>\n</fieldset></td>\n</tr>\n\n", checked("0", &public)));
     if !utf8_charset {
@@ -169,7 +169,7 @@ pub(crate) fn reading_render(ctx: &mut Ctx) -> Result<String> {
 /// options.php::options_reading_blog_charset(): the `blog_charset` settings field
 /// (the escaped option value in, the markup out).
 fn options_reading_blog_charset(escaped_charset: &str) -> String {
-    format!("<input name=\"blog_charset\" type=\"text\" id=\"blog_charset\" value=\"{escaped_charset}\" class=\"regular-text\" /><p class=\"description\">The <a href=\"https://oxipress.dev/\">character encoding</a> of your site (UTF-8 is recommended)</p>")
+    format!("<input name=\"blog_charset\" type=\"text\" id=\"blog_charset\" value=\"{escaped_charset}\" class=\"regular-text\" /><p class=\"description\">The <a href=\"https://oxipress.github.io/\">character encoding</a> of your site (UTF-8 is recommended)</p>")
 }
 
 /// The manage_options check every settings screen starts with, then its
@@ -188,7 +188,7 @@ fn settings_screen(
     admin.title = title.into();
     admin.parent_file = "options-general.php".into();
     admin.screen.set_help_sidebar(format!(
-        "<p><strong>For more information:</strong></p><p>{docs}</p><p><a href=\"https://oxipress.dev/\">Support forums</a></p>"
+        "<p><strong>For more information:</strong></p><p>{docs}</p><p><a href=\"https://oxipress.github.io/\">Support forums</a></p>"
     ));
     Ok(Ok(()))
 }
@@ -221,7 +221,7 @@ pub(crate) fn discussion_prepare(
         ctx,
         admin,
         "Discussion Settings",
-        "<a href=\"https://oxipress.dev/\">Documentation on Discussion Settings</a>",
+        "<a href=\"https://oxipress.github.io/\">Documentation on Discussion Settings</a>",
     )? {
         return Ok(Err(message));
     }
@@ -413,7 +413,7 @@ pub(crate) fn media_prepare(
         ctx,
         admin,
         "Media Settings",
-        "<a href=\"https://oxipress.dev/\">Documentation on Media Settings</a>",
+        "<a href=\"https://oxipress.github.io/\">Documentation on Media Settings</a>",
     )? {
         return Ok(Err(message));
     }
@@ -470,7 +470,7 @@ pub(crate) fn writing_prepare(
         ctx,
         admin,
         "Writing Settings",
-        "<a href=\"https://oxipress.dev/\">Documentation on Writing Settings</a>",
+        "<a href=\"https://oxipress.github.io/\">Documentation on Writing Settings</a>",
     )? {
         return Ok(Err(message));
     }
@@ -615,9 +615,9 @@ pub(crate) fn writing_render(ctx: &mut Ctx) -> Result<String> {
     );
     if option_bytes(ctx, "blog_public")? == b"1" {
         let sites = super::edit::esc_textarea(&option_bytes(ctx, "ping_sites")?)?;
-        out.push_str(&format!("\n\t<p><label for=\"ping_sites\">\n\t\tWhen you publish a new post, Oxipress automatically notifies the following site update services. For more about this, see the <a href=\"https://oxipress.dev/\">Update Services</a> documentation article. Separate multiple service URLs with line breaks.\t</label></p>\n\n\t<textarea name=\"ping_sites\" id=\"ping_sites\" class=\"large-text code\" rows=\"3\">{}</textarea>\n\n\t", lossy(&sites)));
+        out.push_str(&format!("\n\t<p><label for=\"ping_sites\">\n\t\tWhen you publish a new post, Oxipress automatically notifies the following site update services. For more about this, see the <a href=\"https://oxipress.github.io/\">Update Services</a> documentation article. Separate multiple service URLs with line breaks.\t</label></p>\n\n\t<textarea name=\"ping_sites\" id=\"ping_sites\" class=\"large-text code\" rows=\"3\">{}</textarea>\n\n\t", lossy(&sites)));
     } else {
-        out.push_str("\n\t<p>\n\t\tOXIPRESS is not notifying any <a href=\"https://oxipress.dev/\">Update Services</a> because of your site&#8217;s <a href=\"options-reading.php\">visibility settings</a>.\t</p>\n\n\t");
+        out.push_str("\n\t<p>\n\t\tOXIPRESS is not notifying any <a href=\"https://oxipress.github.io/\">Update Services</a> because of your site&#8217;s <a href=\"options-reading.php\">visibility settings</a>.\t</p>\n\n\t");
     }
     out.push_str("\n\n<p class=\"submit\"><input type=\"submit\" name=\"submit\" id=\"submit\" class=\"button button-primary\" value=\"Save Changes\"  /></p>\n</form>\n</div>\n\n");
     Ok(out)

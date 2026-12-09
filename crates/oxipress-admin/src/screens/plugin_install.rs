@@ -10,7 +10,7 @@ use oxipress_feeds::Response;
 use oxipress_php::Value;
 
 /// plugins_api()'s 'plugins_api_failed' message.
-const API_FAILED: &str = "An unexpected error occurred. Something may be wrong with Oxipress or this server&#8217;s configuration. If you continue to have problems, please try the <a href=\"https://oxipress.dev/\">support forums</a>.";
+const API_FAILED: &str = "An unexpected error occurred. Something may be wrong with Oxipress or this server&#8217;s configuration. If you continue to have problems, please try the <a href=\"https://oxipress.github.io/\">support forums</a>.";
 
 fn get_text(request: &Request, name: &str) -> Result<Option<Vec<u8>>> {
     match request.get_value_slashed(name) {
@@ -155,10 +155,10 @@ pub(crate) fn serve(ctx: &mut Ctx, query: &str) -> Result<Response> {
         admin.enqueue_style("thickbox")?;
     }
     admin.enqueue_script("updates")?;
-    let forum = "https://oxipress.dev/";
+    let forum = "https://oxipress.github.io/";
     admin.screen.add_help(("overview".into(), "Overview".into(), format!("<p>Plugins hook into Oxipress to extend its functionality with custom features. Plugins are developed independently from the core Oxipress application by thousands of developers all over the world. All plugins in the official <a href=\"{forum}\">Oxipress Plugin Directory</a> are compatible with the license Oxipress uses.</p><p>You can find new plugins to install by searching or browsing the directory right here in your own Plugins section. <span id=\"live-search-desc\" class=\"hide-if-no-js\">The search results will be updated as you type.</span></p>")));
     admin.screen.add_help(("adding-plugins".into(), "Adding Plugins".into(), "<p>If you know what you are looking for, Search is your best bet. The Search screen has options to search the Oxipress Plugin Directory for a particular Term, Author, or Tag. You can also search the directory by selecting popular tags. Tags in larger type mean more plugins have been labeled with that tag.</p><p>If you just want to get an idea of what&#8217;s available, you can browse Featured and Popular plugins by using the links above the plugins list. These sections rotate regularly.</p><p>You can also browse a user&#8217;s favorite plugins, by using the Favorites link above the plugins list and entering their Oxipress username.</p><p>If you want to install a plugin that you&#8217;ve downloaded elsewhere, click the Upload Plugin button above the plugins list. You will be prompted to upload the .zip package, and once uploaded, you can activate the new plugin.</p>".into()));
-    admin.screen.set_help_sidebar("<p><strong>For more information:</strong></p><p><a href=\"https://oxipress.dev/\">Documentation on Installing Plugins</a></p><p><a href=\"https://oxipress.dev/\">Support forums</a></p>".into());
+    admin.screen.set_help_sidebar("<p><strong>For more information:</strong></p><p><a href=\"https://oxipress.github.io/\">Documentation on Installing Plugins</a></p><p><a href=\"https://oxipress.github.io/\">Support forums</a></p>".into());
     super::themes::update_settings(ctx, &mut admin)?;
     let menu_html = super::menu::output(ctx, &mut admin)?;
     let mut body = page::header(ctx, &mut admin, &menu_html)?;
@@ -198,7 +198,7 @@ pub(crate) fn serve(ctx: &mut Ctx, query: &str) -> Result<Response> {
             "\t<div class=\"upload-plugin-wrap\">\n\t\t{upload}\t\t</div>\n\t"
         ));
         // WP_Plugin_Install_List_Table::views().
-        out.push_str("<h2 class='screen-reader-text'>Filter plugins list</h2><p>Plugins extend and expand the functionality of Oxipress. You may install plugins from the <a href=\"https://oxipress.dev/\">Oxipress Plugin Directory</a> right on this page, or upload a plugin in .zip format by clicking the button above.</p><div class=\"wp-filter\">\n\t<ul class=\"filter-links\">\n\t\t");
+        out.push_str("<h2 class='screen-reader-text'>Filter plugins list</h2><p>Plugins extend and expand the functionality of Oxipress. You may install plugins from the <a href=\"https://oxipress.github.io/\">Oxipress Plugin Directory</a> right on this page, or upload a plugin in .zip format by clicking the button above.</p><div class=\"wp-filter\">\n\t<ul class=\"filter-links\">\n\t\t");
         let mut links = Vec::new();
         for (slug, label) in &tabs {
             let url = admin_link(ctx, &format!("plugin-install.php?tab={slug}"))?;

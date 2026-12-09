@@ -335,10 +335,10 @@ pub(crate) fn serve(ctx: &mut Ctx, query: &str) -> Result<Response> {
     ] {
         require_unhooked(ctx, hook)?;
     }
-    let mut sidebar = "<p><strong>For more information:</strong></p><p><a href=\"https://oxipress.dev/\">Documentation on Updating Oxipress</a></p><p><a href=\"https://oxipress.dev/\">Support forums</a></p>".to_string();
+    let mut sidebar = "<p><strong>For more information:</strong></p><p><a href=\"https://oxipress.github.io/\">Documentation on Updating Oxipress</a></p><p><a href=\"https://oxipress.github.io/\">Support forums</a></p>".to_string();
     if update_themes || update_plugins {
         admin.screen.add_help(("rollback-plugins-themes".into(), "Restore Plugin or Theme".into(), "<p>This feature will create a temporary backup of a plugin or theme before it is upgraded. This backup is used to restore the plugin or theme back to its previous state if there is an error during the update process.</p><p>On systems with fewer resources, this may lead to server timeouts or resource limits being reached. If you encounter an issue during the update process, please create a support forum topic and reference <strong>Rollback</strong> in the issue title.</p>".into()));
-        sidebar.push_str("<p><a href=\"https://oxipress.dev/\">Common Errors</a></p>");
+        sidebar.push_str("<p><a href=\"https://oxipress.github.io/\">Common Errors</a></p>");
     }
     admin.screen.set_help_sidebar(sidebar);
     match action.as_str() {

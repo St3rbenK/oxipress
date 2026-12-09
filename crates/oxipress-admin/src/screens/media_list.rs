@@ -310,7 +310,7 @@ pub(crate) fn prepare(ctx: &mut Ctx, admin: &mut Admin, args: &PhpArray) -> Resu
             .screen
             .add_help((id.into(), title.into(), content.into()));
     }
-    admin.screen.set_help_sidebar("<p><strong>For more information:</strong></p><p><a href=\"https://oxipress.dev/\">Documentation on Media Library</a></p><p><a href=\"https://oxipress.dev/\">Support forums</a></p>".into());
+    admin.screen.set_help_sidebar("<p><strong>For more information:</strong></p><p><a href=\"https://oxipress.github.io/\">Documentation on Media Library</a></p><p><a href=\"https://oxipress.github.io/\">Support forums</a></p>".into());
     let table = Table {
         args: args.clone(),
         mode,

@@ -248,7 +248,7 @@ pub fn authenticate(
             .iter()
             .any(|(name, v)| name == b"wordpress_test_cookie" && !v.is_empty() && v != b"0");
     let cookie_err_msg = |ctx: &mut Ctx| -> Result<Vec<u8>> {
-        let docs = login::tr(ctx, "https://oxipress.dev/")?;
+        let docs = login::tr(ctx, "https://oxipress.github.io/")?;
         let tpl = login::tr(
             ctx,
             "<strong>Error:</strong> Cookies are blocked or not supported by your browser. You must <a href=\"%s\">enable cookies</a> to use Oxipress.",

@@ -1020,7 +1020,7 @@ impl Login {
             }
         }
         let default_header_url =
-            oxipress_feeds::i18n::translate(ctx, "https://oxipress.dev/").map_err(|e| e.to_string())?;
+            oxipress_feeds::i18n::translate(ctx, "https://oxipress.github.io/").map_err(|e| e.to_string())?;
         let default_header_text =
             oxipress_feeds::i18n::translate(ctx, "Powered by Oxipress").map_err(|e| e.to_string())?;
         let header_url = filter(ctx, "login_headerurl", default_header_url.as_bytes(), &[])?;
@@ -1830,7 +1830,7 @@ impl Login {
         if !sent.to_bool() {
             let err_msg = tr(
                 ctx,
-                "<strong>Error:</strong> The email could not be sent. Your site may not be correctly configured to send emails. <a href=\"https://oxipress.dev/\">Get support for resetting your password</a>.",
+                "<strong>Error:</strong> The email could not be sent. Your site may not be correctly configured to send emails. <a href=\"https://oxipress.github.io/\">Get support for resetting your password</a>.",
             )?;
             errors.add(
                 "retrieve_password_email_failure",

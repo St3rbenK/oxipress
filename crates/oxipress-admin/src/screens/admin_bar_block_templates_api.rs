@@ -178,13 +178,13 @@ pub fn wp_admin_bar_wp_menu(ab_ctx: &AdminBarContext, bar: &mut AdminBar) {
     }
 
     for (id, title, href) in [
-        ("wporg", "Oxipress", "https://oxipress.dev/"),
+        ("wporg", "Oxipress", "https://oxipress.github.io/"),
         (
             "documentation",
             "Documentation",
             "https://wordpress.org/documentation/",
         ),
-        ("learn", "Documentation", "https://oxipress.dev/"),
+        ("learn", "Documentation", "https://oxipress.github.io/"),
         (
             "support-forums",
             "Support",

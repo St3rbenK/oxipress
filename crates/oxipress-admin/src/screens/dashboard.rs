@@ -158,11 +158,11 @@ fn setup(ctx: &mut Ctx, admin: &mut Admin) -> Result<Vec<Widget>> {
     if admin.can(ctx, "edit_posts")? {
         help.push_str("<p><strong>Quick Draft</strong> &mdash; Allows you to create a new post and save it as a draft. Also displays links to the 3 most recent draft posts you've started.</p>");
     }
-    help.push_str("<p><strong>Oxipress Events and News</strong> &mdash; Upcoming events near you as well as the latest news from the official Oxipress project and the <a href=\"https://oxipress.dev/\">Oxipress Planet</a>.</p>");
+    help.push_str("<p><strong>Oxipress Events and News</strong> &mdash; Upcoming events near you as well as the latest news from the official Oxipress project and the <a href=\"https://oxipress.github.io/\">Oxipress Planet</a>.</p>");
     admin
         .screen
         .add_help(("help-content".into(), "Content".into(), help));
-    admin.screen.set_help_sidebar("<p><strong>For more information:</strong></p><p><a href=\"https://oxipress.dev/\">Documentation on Dashboard</a></p><p><a href=\"https://oxipress.dev/\">Support forums</a></p><p><a href=\"https://oxipress.dev/\">Version 7.1.5</a></p>".into());
+    admin.screen.set_help_sidebar("<p><strong>For more information:</strong></p><p><a href=\"https://oxipress.github.io/\">Documentation on Dashboard</a></p><p><a href=\"https://oxipress.github.io/\">Support forums</a></p><p><a href=\"https://oxipress.github.io/\">Version 7.1.5</a></p>".into());
     Ok(widgets)
 }
 
@@ -221,7 +221,7 @@ fn classic_welcome_columns(ctx: &mut Ctx, admin: &mut Admin, panel: String) -> R
     let block_styles = format!(
         "\t\t\t\t\t\t\t<h3>Switch up your site&#8217;s look & feel with Styles</h3>\n\t\t\t\t<p>Tweak your site, or give it a whole new look! Get creative &#8212; how about a new color palette or font?</p>\n\t\t\t\t<a href=\"{site}/wp-admin/site-editor.php?p=%2Fstyles\">Edit styles</a>\n\t\t\t\t\t\t"
     );
-    let classic_styles = "\t\t\t\t<h3>Discover a new way to build your site.</h3>\n\t\t\t\t<p>There is a new kind of Oxipress theme, called a block theme, that lets you build the site you&#8217;ve always wanted &#8212; with blocks and styles.</p>\n\t\t\t\t<a href=\"https://oxipress.dev/\">Learn about block themes</a>\n\t\t\t";
+    let classic_styles = "\t\t\t\t<h3>Discover a new way to build your site.</h3>\n\t\t\t\t<p>There is a new kind of Oxipress theme, called a block theme, that lets you build the site you&#8217;ve always wanted &#8212; with blocks and styles.</p>\n\t\t\t\t<a href=\"https://oxipress.github.io/\">Learn about block themes</a>\n\t\t\t";
     Ok(panel
         .replace(&block_customize, &classic_customize)
         .replace(&block_styles, classic_styles))
@@ -1793,7 +1793,7 @@ pub fn primary_feeds(ctx: &mut Ctx, doing_ajax: bool) -> Result<String> {
         return Ok("<p class=\"widget-loading hide-if-no-js\">Loading&hellip;</p><div class=\"notice notice-error inline hide-if-js\"><p>This widget requires JavaScript.</p></div>".into());
     }
     let mut out = String::new();
-    for url in ["https://oxipress.dev/", "https://oxipress.dev/"] {
+    for url in ["https://oxipress.github.io/", "https://oxipress.github.io/"] {
         // wp_widget_rss_output(): fetch_feed()'s SimplePie error.
         let message = esc_html(
             ctx,
