@@ -604,7 +604,7 @@
 	padding-left: 26rem; /* Space for the background image. */
 	min-height: clamp(10rem, 25vw, 18.75rem);
 	border-radius: var(--border-radius);
-	background-image: url(../images/about-header-default.svg?ver=7.1);
+	background-image: url(../images/about-header-default.svg?ver=20261208);
 	background-repeat: no-repeat;
 	background-position: left center;
 	background-size: cover;
@@ -614,39 +614,39 @@
 }
 
 .credits-php .about__header {
-	background-image: url(../images/about-header-credits.svg?ver=7.1);
+	background-image: url(../images/about-header-credits.svg?ver=20261208);
 }
 
 .freedoms-php .about__header {
-	background-image: url(../images/about-header-freedoms.svg?ver=7.1);
+	background-image: url(../images/about-header-freedoms.svg?ver=20261208);
 }
 
 .privacy-php .about__header {
-	background-image: url(../images/about-header-privacy.svg?ver=7.1);
+	background-image: url(../images/about-header-privacy.svg?ver=20261208);
 }
 
 .contribute-php .about__header {
-	background-image: url(../images/about-header-get-involved.svg?ver=7.1);
+	background-image: url(../images/about-header-get-involved.svg?ver=20261208);
 }
 
 [dir="rtl"] .about__header {
-	background-image: url(../images/about-header-default-rtl.svg?ver=7.1);
+	background-image: url(../images/about-header-default-rtl.svg?ver=20261208);
 }
 
 [dir="rtl"] .credits-php .about__header {
-	background-image: url(../images/about-header-credits-rtl.svg?ver=7.1);
+	background-image: url(../images/about-header-credits-rtl.svg?ver=20261208);
 }
 
 [dir="rtl"] .freedoms-php .about__header {
-	background-image: url(../images/about-header-freedoms-rtl.svg?ver=7.1);
+	background-image: url(../images/about-header-freedoms-rtl.svg?ver=20261208);
 }
 
 [dir="rtl"] .privacy-php .about__header {
-	background-image: url(../images/about-header-privacy-rtl.svg?ver=7.1);
+	background-image: url(../images/about-header-privacy-rtl.svg?ver=20261208);
 }
 
 [dir="rtl"] .contribute-php .about__header {
-	background-image: url(../images/about-header-get-involved-rtl.svg?ver=7.1);
+	background-image: url(../images/about-header-get-involved-rtl.svg?ver=20261208);
 }
 
 .about__header-image {
